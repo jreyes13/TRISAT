@@ -30,15 +30,36 @@
     .font-mono { font-family: 'JetBrains Mono', monospace; }
     .glow-cyan { text-shadow: 0 0 20px rgba(0, 210, 255, 0.45); }
     .border-glow:hover { border-color: rgba(0, 210, 255, 0.4); box-shadow: 0 0 25px rgba(0, 210, 255, 0.15); }
+
+    [data-theme="light"] body { background-color: #f8fafc !important; color: #0f172a !important; }
+    [data-theme="light"] header { background-color: rgba(255, 255, 255, 0.94) !important; border-bottom-color: #e2e8f0 !important; }
+    [data-theme="light"] footer { background-color: #ffffff !important; border-top-color: #e2e8f0 !important; }
+    [data-theme="light"] .text-white { color: #0f172a !important; }
+    [data-theme="light"] .text-slate-300 { color: #334155 !important; }
+    [data-theme="light"] .text-slate-400 { color: #64748b !important; }
+    [data-theme="light"] .bg-space, [data-theme="light"] .bg-\[\#070a12\], [data-theme="light"] .bg-\[\#090d16\] { background-color: #f8fafc !important; }
+    [data-theme="light"] .bg-card, [data-theme="light"] .bg-\[\#0e1726\], [data-theme="light"] .bg-slate-900 { background-color: #ffffff !important; }
+    [data-theme="light"] .border-white\/10, [data-theme="light"] .border-white\/5 { border-color: #e2e8f0 !important; }
   </style>
+  <script>
+    (function() {
+      const savedTheme = localStorage.getItem('theme') || localStorage.getItem('jreyes13_theme') || 'dark';
+      if (savedTheme === 'light') {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.setAttribute('data-theme', 'light');
+      } else {
+        document.documentElement.classList.add('dark');
+      }
+    })();
+  </script>
 </head>
 <body class="selection:bg-cyan-500 selection:text-black min-h-screen flex flex-col justify-between">
   <!-- Top Navigation -->
   <header class="border-b border-white/10 bg-[#070a12]/80 backdrop-blur-md sticky top-0 z-50">
     <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
       <a href="/" class="flex items-center gap-3 group">
-        <img src="assets/app_icon.png" alt="TRISAT App Icon" class="w-10 h-10 rounded-xl border border-cyan-500/40 group-hover:border-cyan-400 transition-colors shadow-md shadow-cyan-950/40 object-cover">
-        <span class="text-xl font-extrabold tracking-wider text-white font-mono">TRI<span class="text-cyan-400">SAT</span></span>
+        <img src="assets/TRIsat_logo.svg" alt="TRISAT App Icon" class="w-10 h-10 rounded-xl border border-[#BA9857]/40 group-hover:border-[#BA9857] transition-colors shadow-md object-contain p-1 bg-slate-900/80">
+        <span class="text-xl font-extrabold tracking-wider font-mono"><span class="text-[#BA9857]">TRI</span><span class="text-cyan-400">SAT</span></span>
       </a>
       <nav class="flex items-center gap-4 sm:gap-6 text-sm font-medium">
         <a href="#triads" class="hidden sm:inline text-slate-300 hover:text-cyan-400 transition-colors">Architecture</a>
@@ -55,6 +76,7 @@
           <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
           GitHub
         </a>
+        <button id="btn-theme-toggle" class="p-2 rounded-lg text-slate-400 hover:text-cyan-400 transition text-base" title="Toggle theme">🌙</button>
       </nav>
     </div>
   </header>
@@ -218,5 +240,35 @@
       </div>
     </div>
   </footer>
+
+  <script>
+    (function() {
+      const themeBtn = document.getElementById('btn-theme-toggle');
+      if (!themeBtn) return;
+      const updateIcon = (isDark) => {
+        themeBtn.innerHTML = isDark ? '🌙' : '☀️';
+      };
+      const isDarkInit = !document.documentElement.getAttribute('data-theme');
+      updateIcon(isDarkInit);
+
+      themeBtn.addEventListener('click', () => {
+        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        const nextTheme = isLight ? 'dark' : 'light';
+        if (nextTheme === 'light') {
+          document.documentElement.setAttribute('data-theme', 'light');
+          document.documentElement.classList.remove('dark');
+          localStorage.setItem('theme', 'light');
+          localStorage.setItem('jreyes13_theme', 'light');
+          updateIcon(false);
+        } else {
+          document.documentElement.removeAttribute('data-theme');
+          document.documentElement.classList.add('dark');
+          localStorage.setItem('theme', 'dark');
+          localStorage.setItem('jreyes13_theme', 'dark');
+          updateIcon(true);
+        }
+      });
+    })();
+  </script>
 </body>
 </html>
