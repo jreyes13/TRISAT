@@ -32,18 +32,44 @@
     .border-glow:hover { border-color: rgba(0, 210, 255, 0.4); box-shadow: 0 0 25px rgba(0, 210, 255, 0.15); }
 
     [data-theme="light"] body { background-color: #f8fafc !important; color: #0f172a !important; }
-    [data-theme="light"] header { background-color: rgba(255, 255, 255, 0.94) !important; border-bottom-color: #e2e8f0 !important; }
-    [data-theme="light"] footer { background-color: #ffffff !important; border-top-color: #e2e8f0 !important; }
+    [data-theme="light"] header { background-color: rgba(255, 255, 255, 0.94) !important; border-bottom-color: #e2e8f0 !important; box-shadow: 0 1px 3px rgba(0,0,0,0.03); }
+    [data-theme="light"] footer { background-color: #ffffff !important; border-top-color: #e2e8f0 !important; color: #64748b !important; }
     [data-theme="light"] .text-white { color: #0f172a !important; }
+    [data-theme="light"] .text-slate-100,
+    [data-theme="light"] .text-slate-200 { color: #1e293b !important; }
     [data-theme="light"] .text-slate-300 { color: #334155 !important; }
     [data-theme="light"] .text-slate-400 { color: #64748b !important; }
-    [data-theme="light"] .bg-space, [data-theme="light"] .bg-\[\#070a12\], [data-theme="light"] .bg-\[\#090d16\] { background-color: #f8fafc !important; }
-    [data-theme="light"] .bg-card, [data-theme="light"] .bg-\[\#0e1726\], [data-theme="light"] .bg-slate-900 { background-color: #ffffff !important; }
+    [data-theme="light"] .text-cyan-300 { color: #0891b2 !important; }
+    [data-theme="light"] .text-cyan-400 { color: #0e7490 !important; }
+    [data-theme="light"] .text-emerald-300 { color: #059669 !important; }
+    [data-theme="light"] .text-emerald-400 { color: #047857 !important; }
+    [data-theme="light"] .text-purple-400 { color: #7e22ce !important; }
+    [data-theme="light"] .text-amber-400 { color: #b45309 !important; }
+    [data-theme="light"] .glow-cyan { text-shadow: none !important; }
+
+    [data-theme="light"] .bg-space,
+    [data-theme="light"] .bg-\[\#070a12\],
+    [data-theme="light"] .bg-\[\#090d16\],
+    [data-theme="light"] .bg-\[\#05070d\] { background-color: #f8fafc !important; }
+
+    [data-theme="light"] .bg-card,
+    [data-theme="light"] .bg-\[\#0e1726\],
+    [data-theme="light"] .bg-\[\#0e1726\]\/70,
+    [data-theme="light"] .bg-\[\#070a12\]\/80,
+    [data-theme="light"] .bg-slate-900,
+    [data-theme="light"] .bg-slate-900\/80 { background-color: #ffffff !important; border-color: #e2e8f0 !important; box-shadow: 0 4px 20px -2px rgba(0,0,0,0.05) !important; }
+
+    [data-theme="light"] .bg-cyan-950\/60 { background-color: #cffafe !important; border-color: #a5f3fc !important; color: #0e7490 !important; }
+    [data-theme="light"] .bg-amber-950\/60 { background-color: #fef3c7 !important; border-color: #fde68a !important; color: #92400e !important; }
+    [data-theme="light"] .bg-purple-950\/60 { background-color: #f3e8ff !important; border-color: #e9d5ff !important; color: #6b21a8 !important; }
+    [data-theme="light"] .bg-white\/5 { background-color: #f1f5f9 !important; border-color: #e2e8f0 !important; }
+    [data-theme="light"] .bg-white\/10 { background-color: #e2e8f0 !important; border-color: #cbd5e1 !important; }
+    [data-theme="light"] .bg-white\/\[0\.03\] { background-color: #f8fafc !important; border-color: #e2e8f0 !important; }
     [data-theme="light"] .border-white\/10, [data-theme="light"] .border-white\/5 { border-color: #e2e8f0 !important; }
   </style>
   <script>
     (function() {
-      const savedTheme = localStorage.getItem('theme') || localStorage.getItem('jreyes13_theme') || 'dark';
+      const savedTheme = localStorage.getItem('theme') || localStorage.getItem('jreyes13_theme') || localStorage.getItem('wine3ai_theme') || 'dark';
       if (savedTheme === 'light') {
         document.documentElement.classList.remove('dark');
         document.documentElement.setAttribute('data-theme', 'light');
@@ -259,12 +285,14 @@
           document.documentElement.classList.remove('dark');
           localStorage.setItem('theme', 'light');
           localStorage.setItem('jreyes13_theme', 'light');
+          localStorage.setItem('wine3ai_theme', 'light');
           updateIcon(false);
         } else {
           document.documentElement.removeAttribute('data-theme');
           document.documentElement.classList.add('dark');
           localStorage.setItem('theme', 'dark');
           localStorage.setItem('jreyes13_theme', 'dark');
+          localStorage.setItem('wine3ai_theme', 'dark');
           updateIcon(true);
         }
       });
