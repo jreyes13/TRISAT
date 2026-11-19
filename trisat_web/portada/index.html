@@ -84,7 +84,7 @@
   <header class="border-b border-white/10 bg-[#070a12]/80 backdrop-blur-md sticky top-0 z-50">
     <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
       <a href="/" class="flex items-center gap-3 group">
-        <img src="assets/TRIsat_logo.svg" alt="TRISAT App Icon" class="w-10 h-10 rounded-xl border border-[#BA9857]/40 group-hover:border-[#BA9857] transition-colors shadow-md object-contain p-1 bg-slate-900/80">
+        <img src="assets/TRIsat_logo.svg?v=20261119_v2" alt="TRISAT — Triqueta Oficial" class="w-11 h-11 rounded-xl border border-[#BA9857]/40 group-hover:border-[#BA9857] transition-colors shadow-md object-contain p-1 bg-slate-900/80">
         <span class="text-xl font-extrabold tracking-wider font-mono"><span class="text-[#BA9857]">TRI</span><span class="text-cyan-400">SAT</span></span>
       </a>
       <nav class="flex items-center gap-4 sm:gap-6 text-sm font-medium">
@@ -110,12 +110,25 @@
   <!-- Hero Section -->
   <main class="max-w-6xl mx-auto px-6 py-16 flex-1 w-full">
     <div class="text-center max-w-3xl mx-auto mb-16">
-      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono mb-6">
-        <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
-        Multiplatform GNSS Intelligence Application
+      <!-- Isotipo Triqueta Central Oficial TRISAT -->
+      <div class="flex flex-col items-center justify-center mb-6">
+        <div class="relative group cursor-pointer">
+          <div class="absolute -inset-2 bg-gradient-to-r from-[#BA9857] via-[#17576B] to-[#819B7E] rounded-full blur-2xl opacity-40 group-hover:opacity-75 transition duration-500"></div>
+          <img src="assets/TRIsat_logo.svg?v=20261119_v2" alt="TRISAT — Isotipo Oficial Triqueta" class="relative w-28 h-28 sm:w-36 sm:h-36 mx-auto drop-shadow-[0_15px_30px_rgba(23,87,107,0.5)] transition-all duration-300 group-hover:scale-105">
+        </div>
+        <!-- Suite Attribution Pill -->
+        <div class="mt-4 inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#0e1726]/90 border border-[#BA9857]/30 text-[11px] font-mono text-slate-300 shadow-sm">
+          <span class="w-2 h-2 rounded-full bg-[#BA9857] animate-pulse"></span>
+          <span>Suite Tecnológica jreyes13: <strong class="text-[#BA9857]">TRIsat</strong> · <strong class="text-[#B9995D]">ST3LLA</strong> · <strong class="text-[#B08D4B]">WINE³ai</strong></span>
+        </div>
       </div>
-      <h1 class="text-4xl sm:text-6xl font-black tracking-tight text-white mb-6">
-        TRISAT
+
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#17576B]/25 border border-[#17576B]/50 text-cyan-200 text-xs font-mono mb-6 shadow-inner">
+        <span class="w-2 h-2 rounded-full bg-[#BA9857]"></span>
+        Galileo OS-NMA · HAS PPP · Tri-Band RF & Multi-GNSS
+      </div>
+      <h1 class="text-4xl sm:text-6xl font-black tracking-tight text-white mb-6 font-mono flex items-baseline justify-center gap-1">
+        <span class="text-[#BA9857]">TRI</span><span class="text-cyan-400">SAT</span>
       </h1>
       <p class="text-xl text-cyan-400 font-mono mb-4 glow-cyan">
         Tri-band Real-time Integrity & Satellite Authentication Terminal
@@ -256,10 +269,11 @@
   <!-- Footer -->
   <footer class="border-t border-white/10 py-8 bg-[#05070d] text-center text-xs text-slate-500 font-mono">
     <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-      <div class="flex items-center gap-2">
-        <span>TRISAT</span>
+      <div class="flex items-center gap-2.5">
+        <img src="assets/TRIsat_logo.svg?v=20261119_v2" alt="TRISAT" class="w-5 h-5 object-contain">
+        <span class="font-bold text-slate-300"><span class="text-[#BA9857]">TRI</span><span class="text-cyan-400">SAT</span></span>
         <span>•</span>
-        <a href="https://jreyes13.net" class="text-slate-400 hover:text-cyan-400 transition-colors">jreyes13.net</a>
+        <a href="https://jreyes13.net" class="text-slate-400 hover:text-[#BA9857] transition-colors">Suite jreyes13.net</a>
       </div>
       <div>
         <span>Authenticated Earth Intelligence • Galileo OSNMA & HAS</span>
