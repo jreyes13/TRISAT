@@ -361,8 +361,40 @@ struct SettingsView: View {
                         .tint(.green)
                     }
                 }
+
+                // One-Click Hardware Commands (Parity with Windows & Linux cockpits)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Hardware Command Presets:")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+
+                    HStack(spacing: 8) {
+                        Button("Configure ZED-F9P") {
+                            macSerialManager.configureZedF9p()
+                        }
+                        .font(.caption2)
+                        .buttonStyle(.bordered)
+                        .disabled(!macSerialManager.isConnected)
+
+                        Button("SXblue Wake-up ($JBIN)") {
+                            macSerialManager.sendSxBlueWakeup()
+                        }
+                        .font(.caption2)
+                        .buttonStyle(.bordered)
+                        .disabled(!macSerialManager.isConnected)
+
+                        Button("ZED-F9P Factory Reset") {
+                            macSerialManager.factoryResetZedF9p()
+                        }
+                        .font(.caption2)
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+                        .disabled(!macSerialManager.isConnected)
+                    }
+                }
+                .padding(.top, 4)
             } else {
-                Text("No direct POSIX /dev/cu.usbserial ports found (Use 'Launch SXblue Daemon' above).")
+                Text("No direct POSIX /dev/cu.usbserial ports found (Connect receiver via USB or paired Bluetooth).")
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }
@@ -402,6 +434,25 @@ struct SettingsView: View {
                 if newValue == 1 {
                     bluetoothManager.startScanning(trisatOnly: false)
                 }
+            }
+
+            if viewModel.selectedMode == 2 {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Simulation Reference Site:")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+
+                    Picker("Reference Site", selection: $viewModel.selectedSitePreset) {
+                        ForEach(ReferenceSitePreset.defaults) { preset in
+                            Text(preset.name).tag(preset)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: viewModel.selectedSitePreset) { _ in
+                        viewModel.updateSatellites()
+                    }
+                }
+                .padding(.top, 4)
             }
         }
         .padding()
@@ -499,6 +550,14 @@ struct SettingsView: View {
                 Text("OSNMA Security Engine")
                     .font(.subheadline)
                     .fontWeight(.bold)
+                Spacer()
+                Text(viewModel.isAssistedOsnmaConnected ? "ASSISTED" : "AUTONOMOUS")
+                    .font(.system(size: 9, weight: .bold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(viewModel.isAssistedOsnmaConnected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2))
+                    .foregroundColor(viewModel.isAssistedOsnmaConnected ? .green : .orange)
+                    .cornerRadius(6)
             }
 
             HStack {
@@ -520,6 +579,30 @@ struct SettingsView: View {
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
             }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Assisted OSNMA Reference Server (:8095):")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+
+                HStack {
+                    TextField("http://127.0.0.1:8095", text: $viewModel.assistedOsnmaUrl)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                        .font(.system(size: 11, design: .monospaced))
+
+                    Button("Connect") {
+                        viewModel.connectAssistedOsnma()
+                    }
+                    .font(.caption2)
+                    .buttonStyle(.bordered)
+                }
+
+                Text("Status: \(viewModel.assistedOsnmaStatusText)")
+                    .font(.caption2)
+                    .foregroundColor(viewModel.isAssistedOsnmaConnected ? .green : .secondary)
+            }
         }
         .padding()
         .background(Color.gray.opacity(0.08))
@@ -530,8 +613,8 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: "info.circle.fill")
-                    .foregroundColor(.gray)
-                Text("About TRISAT iOS")
+                    .foregroundColor(.cyan)
+                Text("About TRISAT macOS")
                     .font(.subheadline)
                     .fontWeight(.bold)
             }
@@ -540,7 +623,7 @@ struct SettingsView: View {
                 Text("Application Version")
                     .font(.caption)
                 Spacer()
-                Text("v\(BuildInfo.version) (\(BuildInfo.buildNumber))")
+                Text("v\(BuildInfo.version) (\(BuildInfo.buildNumber)) · macOS Universal")
                     .font(.caption)
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
@@ -559,10 +642,16 @@ struct SettingsView: View {
                 Text("Target Architecture")
                     .font(.caption)
                 Spacer()
-                Text("Multiplatform (Android / iOS)")
+                Text("macOS (Apple Silicon & Intel 64-bit)")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
+
+            Text("Supports u-blox ZED-F9P (USB POSIX + UBX-RXM-SFRBX), Geneq SXblue (USB/Bluetooth RFCOMM), ESP32 Hybrid Bridge (BLE NUS + Wi-Fi UDP), TRISAT-SDR Dual-HackRF (:8085), Septentrio SBF Replay (:8090), and Assisted OSNMA Reference Engine.")
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
         }
         .padding()
         .background(Color.gray.opacity(0.08))

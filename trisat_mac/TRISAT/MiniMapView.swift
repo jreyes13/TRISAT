@@ -8,6 +8,7 @@ struct MapLocationItem: Identifiable {
 
 struct MiniMapView: View {
     let coordinate: CLLocationCoordinate2D?
+    var height: CGFloat = 160
 
     @State private var region = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 0, longitude: 0),
@@ -49,7 +50,7 @@ struct MiniMapView: View {
                 Map(coordinateRegion: $region, annotationItems: [MapLocationItem(coordinate: coord)]) { item in
                     MapMarker(coordinate: item.coordinate, tint: .cyan)
                 }
-                .frame(height: 160)
+                .frame(height: height)
                 .cornerRadius(12)
                 .onAppear {
                     region.center = coord
@@ -61,7 +62,7 @@ struct MiniMapView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12)
                         .fill(Color.black.opacity(0.25))
-                        .frame(height: 160)
+                        .frame(height: height)
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .strokeBorder(Color.orange.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [6]))
