@@ -8,6 +8,29 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-07 · Claude Code · Windows: live OSNMA tag verification, EUSPA Merkle loader fix, console auto-scroll, icon
+- **Changed:**
+  - `trisat_win/Trisat.Win/Controls/AutoScrollBehavior.cs` (new): the NMEA and SDR console lists follow the latest line and stop following only on real user input (wheel, click, keys, thumb drag).
+  - `trisat_win/Trisat.Win/Assets/trisat.ico`: the PNG-compressed entries crashed WPF at startup (`XamlParseException`, image unrecognized); re-encoded as 32bpp BMP/DIB entries.
+  - `trisat_win/Trisat.Core/Engines/OsnmaLiveVerifier.cs`: tags could never verify on live signals. Pages are now placed in GST from in-band time words (TOW = page start + 1 s) plus the arrival time, not the PC clock. DSM-KROOT is DSM_ID 0..11 (12..15 is DSM-PKR). The full MACK is parsed (Tag0, MACSEQ, Tag&Info, key at its real offset). Each TESLA key is checked at its own subframe GST. ADKD 0 and 4 tags of subframe S are verified with the key of S+30. Stale-data mismatches count as inconclusive, not as tamper. Without a verified KROOT the verifier reports HMAC consistency only, never authentication. `OsnmaLiveSummary` has new counters. The Windows `MainViewModel` passes the arrival timestamp to the verifier.
+  - `trisat_win/Trisat.Core/Parsers/EuspaOsnmaXmlLoader.cs`: the Merkle XML node is `j` = level and `i` = index (the loader had them swapped and picked a wrong root). The root level comes from `<N>`. The public key is checked as a leaf of the tree, and loading fails with `FormatException` if it is not one. If no public key file is given, the loader uses the key embedded in the Merkle file.
+  - Tests: `Fixtures/zedf9p_e1b_sfrbx_live.csv` (270 s live ZED-F9P E1-B capture) and the public EUSPA files `OSNMA_PublicKey/MerkleTree_20251210100000_newPKID_2.xml`. They cover:
+    - the unauthenticated, test-signed and tampered cases;
+    - the real Merkle leaf check;
+    - the real EUSPA PKID 2 key verifying the broadcast DSM-KROOT and authenticating 23 tags with 0 failures.
+- **Verified:**
+  - `dotnet test trisat_win/TrisatWin.sln`: 31 passed.
+  - `dotnet test trisat_linux/TrisatLinux.sln`: 9 Linux tests passed.
+  - The app ran on Windows against the ZED-F9P on `COM3`, with the console auto-scroll working.
+  - The OSNMA path was verified on the recorded capture with the real EUSPA key.
+- **Not verified:** no authenticated fix in the running app yet. The antenna was indoors and no I/NAV pages arrived; the maintainer will test outdoors.
+- **Follow-ups:**
+  - GDOP mixes the receiver DOP with a value computed from filtered satellites (maintainer deferred the fix).
+  - The "USB Serial Device" port opens at 19200 baud.
+  - SNTP is not synced at startup: with the PC clock about 7.7 s fast, the app raised a false TIME-SPOOFING alert until the user pressed "Sync SNTP".
+  - ADKD 12, MACSEQ checks and DSM-PKR are not implemented.
+  - The Linux `MainViewModel` does not yet pass the arrival timestamp or use the resolved page GST, so it falls back to the PC clock.
+
 ### 2026-12-07 · Antigravity · Windows/Linux Galileo SFRBX sigId filter, double-ingestion fix & ubxfwupdate docs
 
 - **Changed:**

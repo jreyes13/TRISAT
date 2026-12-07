@@ -64,6 +64,51 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void EuspaXml_RealFiles_PublicKeyIsVerifiedLeafOfMerkleTree()
+    {
+        var tree = EuspaOsnmaXmlLoader.LoadMerkleTreeFromFile(FixturePath(EuspaMerkleXml));
+        var pk = EuspaOsnmaXmlLoader.LoadPublicKeyFromFile(FixturePath(EuspaPublicKeyXml));
+
+        Assert.Equal("832E15EDE55655EAC6E399A539477B7C034CCE24C3C93FFC904ACD9BF842F04E", tree.RootHex);
+        Assert.Equal(4, tree.RootLevel);
+        Assert.Equal(2, pk.PublicKeyId);
+        Assert.Equal(1, pk.MerkleLeafIndex);
+        Assert.Equal("02219204B5CA6C46B623EEED6CDD2CDDB1F7D6A7532767E5B8DA0DE1EBD695FC99", pk.CompressedHex);
+        Assert.True(EuspaOsnmaXmlLoader.VerifyPublicKeyInMerkleTree(tree, pk));
+        Assert.Equal(pk.CompressedHex, tree.EmbeddedPublicKey?.CompressedHex);
+
+        // A key that is not in the tree must be rejected when both files are loaded together
+        var forged = pk with { CompressedHex = OsnmaEngine.AnnexANpkCompressed };
+        Assert.False(EuspaOsnmaXmlLoader.VerifyPublicKeyInMerkleTree(tree, forged));
+    }
+
+    [Fact]
+    public void LiveCapture_RealEuspaPublicKey_VerifiesBroadcastKrootAndAuthenticates()
+    {
+        var clock = new GstClockService();
+        clock.ApplyExternalNetworkUtc(DateTimeOffset.UtcNow.AddSeconds(-CapturePcClockAheadSeconds), "test (capture PC offset)");
+        var verifier = new OsnmaLiveVerifier(clock);
+        var material = verifier.LoadEuspaXmlKeys(FixturePath(EuspaMerkleXml), FixturePath(EuspaPublicKeyXml));
+        Assert.Equal(2, material.PublicKeyId);
+
+        DateTimeOffset last = default;
+        foreach (var (arrival, page) in LoadCapture())
+        {
+            verifier.IngestPage(page, nowUtcOverride: arrival);
+            last = arrival;
+        }
+
+        var summary = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: last);
+        output.WriteLine(summary.DetailText);
+        output.WriteLine($"kroot={summary.ActiveKrootHex} keys={summary.VerifiedTeslaKeys} tags={summary.VerifiedTags} failed={summary.FailedTags}");
+        Assert.True(summary.HasVerifiedKroot, "broadcast DSM-KROOT signature must verify with the EUSPA PKID 2 key");
+        Assert.False(summary.IsAssistedBootstrap);
+        Assert.True(summary.VerifiedTags > 0);
+        Assert.Equal(0, summary.FailedTags);
+        Assert.Equal(OsnmaReceptionStatus.Authenticated, summary.Status);
+    }
+
+    [Fact]
     public void LiveCapture_TamperedEphemeris_IsDetectedAsTagFailure()
     {
         // Flip one bit of M0 in every E03 WT1 page after the first two (CRC recomputed, so the page still looks valid)
@@ -108,9 +153,14 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         return (verifier, last);
     }
 
+    private const string EuspaMerkleXml = "OSNMA_MerkleTree_20251210100000_newPKID_2.xml";
+    private const string EuspaPublicKeyXml = "OSNMA_PublicKey_20251210100000_newPKID_2.xml";
+
+    private static string FixturePath(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
+
     private static IEnumerable<(DateTimeOffset Arrival, ParsedGalileoINavPage Page)> LoadCapture()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "zedf9p_e1b_sfrbx_live.csv");
+        var path = FixturePath("zedf9p_e1b_sfrbx_live.csv");
         foreach (var line in File.ReadLines(path))
         {
             if (line.Length == 0 || line[0] == '#')

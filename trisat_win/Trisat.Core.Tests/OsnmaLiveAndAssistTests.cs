@@ -109,7 +109,7 @@ public sealed class OsnmaLiveAndAssistTests
               <body>
                 <MerkleTree>
                   <HashFunction>SHA-256</HashFunction>
-                  <TreeNode><i>4</i><j>0</j><x_ji>{OsnmaEngine.AnnexAMerkleRoot}</x_ji></TreeNode>
+                  <TreeNode><j>4</j><i>0</i><x_ji>{OsnmaEngine.AnnexAMerkleRoot}</x_ji></TreeNode>
                 </MerkleTree>
               </body>
             </signalData>

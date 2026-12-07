@@ -15,12 +15,17 @@ public static class EuspaOsnmaXmlLoader
     public sealed record LoadedMerkleTree(
         string RootHex,
         string? HashFunction,
-        int NodeCount);
+        int NodeCount,
+        IReadOnlyDictionary<(int Level, int Index), string>? Nodes = null,
+        int RootLevel = 0,
+        LoadedPublicKey? EmbeddedPublicKey = null);
 
+    /// <param name="MerkleLeafIndex">Leaf index i of the key in the Merkle tree (EUSPA &lt;PublicKey&gt;&lt;i&gt;), if given.</param>
     public sealed record LoadedPublicKey(
         int PublicKeyId,
         string PublicKeyType,
-        string CompressedHex);
+        string CompressedHex,
+        int? MerkleLeafIndex = null);
 
     public static LoadedMerkleTree LoadMerkleTreeFromFile(string xmlPath)
         => ParseMerkleTreeXml(File.ReadAllText(xmlPath));
@@ -33,10 +38,13 @@ public static class EuspaOsnmaXmlLoader
         var doc = XDocument.Parse(xmlContent);
         var elements = doc.Descendants().ToList();
 
-        // Standard EUSPA format: <TreeNode> with <i>4</i>, <j>0</j>, <x_ji>HEX</x_ji>
+        // Standard EUSPA format: <TreeNode><j>level</j><i>index</i><x_ji>HEX</x_ji></TreeNode>
+        // (node x_{j,i}: j = level from the leaves (0) to the root (log2 N), i = index within the level).
+        // The file lists the root x_{4,0} and the authentication path of its public key.
         string? rootHex = null;
         int maxLevel = -1;
         int nodeCount = 0;
+        var nodes = new Dictionary<(int Level, int Index), string>();
 
         foreach (var node in elements.Where(e => e.Name.LocalName.Equals("TreeNode", StringComparison.OrdinalIgnoreCase)))
         {
@@ -51,8 +59,9 @@ public static class EuspaOsnmaXmlLoader
             var cleaned = CleanHex(valElem.Value);
             if (cleaned.Length != 64) continue;
 
-            if (int.TryParse(iStr, out int level) && int.TryParse(jStr, out int index))
+            if (int.TryParse(jStr, out int level) && int.TryParse(iStr, out int index))
             {
+                nodes[(level, index)] = cleaned;
                 if (level > maxLevel || (level == maxLevel && index == 0))
                 {
                     maxLevel = level;
@@ -62,6 +71,18 @@ public static class EuspaOsnmaXmlLoader
             else if (rootHex is null)
             {
                 rootHex = cleaned;
+            }
+        }
+
+        // N leaves => root at level log2(N)
+        var nStr = elements.FirstOrDefault(e => e.Name.LocalName.Equals("N", StringComparison.Ordinal))?.Value;
+        if (int.TryParse(nStr, out int leafCount) && leafCount > 1 && BitOperations.IsPow2(leafCount))
+        {
+            int rootLevel = BitOperations.Log2((uint)leafCount);
+            if (nodes.TryGetValue((rootLevel, 0), out var declaredRoot))
+            {
+                rootHex = declaredRoot;
+                maxLevel = rootLevel;
             }
         }
 
@@ -87,13 +108,63 @@ public static class EuspaOsnmaXmlLoader
             .FirstOrDefault(e => e.Name.LocalName.Equals("HashFunction", StringComparison.OrdinalIgnoreCase))
             ?.Value?.Trim();
 
-        return new LoadedMerkleTree(rootHex, hashFn, Math.Max(nodeCount, 1));
+        // The EUSPA Merkle Tree file also embeds the public key it authenticates
+        LoadedPublicKey? embedded = null;
+        var embeddedPk = elements.FirstOrDefault(e =>
+            e.Name.LocalName.Equals("PublicKey", StringComparison.OrdinalIgnoreCase) &&
+            e.Elements().Any(c => c.Name.LocalName.Equals("point", StringComparison.OrdinalIgnoreCase)));
+        if (embeddedPk is not null)
+        {
+            try { embedded = ParsePublicKeyElement(embeddedPk); }
+            catch (FormatException) { /* optional */ }
+        }
+
+        return new LoadedMerkleTree(rootHex, hashFn, Math.Max(nodeCount, 1), nodes, Math.Max(maxLevel, 0), embedded);
+    }
+
+    /// <summary>
+    /// Verifies that a public key is a leaf of the Merkle tree (OSNMA SIS ICD v1.1 Section 6.2):
+    /// m_i = NPKT (4b) || NPKID (4b) || NPK, x_{0,i} = SHA-256(m_i), x_{j+1,k} = SHA-256(x_{j,2k} || x_{j,2k+1}),
+    /// using the authentication path nodes listed in the Merkle Tree file.
+    /// </summary>
+    public static bool VerifyPublicKeyInMerkleTree(LoadedMerkleTree tree, LoadedPublicKey publicKey)
+    {
+        if (tree.Nodes is null || publicKey.MerkleLeafIndex is not int leafIndex || tree.RootLevel <= 0)
+            return false;
+
+        int npkt = publicKey.PublicKeyType.Contains("P-521", StringComparison.OrdinalIgnoreCase) ? 3 : 1;
+        var npk = Convert.FromHexString(publicKey.CompressedHex);
+        byte[] leaf = [(byte)((npkt << 4) | (publicKey.PublicKeyId & 0x0F)), .. npk];
+
+        byte[] cur = SHA256.HashData(leaf);
+        int idx = leafIndex;
+        for (int level = 0; level < tree.RootLevel; level++)
+        {
+            if (!tree.Nodes.TryGetValue((level, idx ^ 1), out var siblingHex))
+                return false;
+            var sibling = Convert.FromHexString(siblingHex);
+            cur = (idx & 1) == 0 ? SHA256.HashData([.. cur, .. sibling]) : SHA256.HashData([.. sibling, .. cur]);
+            idx >>= 1;
+        }
+        return string.Equals(Convert.ToHexString(cur), tree.RootHex, StringComparison.OrdinalIgnoreCase);
     }
 
     public static LoadedPublicKey ParsePublicKeyXml(string xmlContent)
     {
         var doc = XDocument.Parse(xmlContent);
-        var elements = doc.Descendants().ToList();
+        var scope = doc.Descendants().FirstOrDefault(e => e.Name.LocalName.Equals("PublicKey", StringComparison.OrdinalIgnoreCase))
+                    ?? doc.Root!;
+        return ParsePublicKeyElement(scope);
+    }
+
+    private static LoadedPublicKey ParsePublicKeyElement(XElement scope)
+    {
+        var elements = scope.DescendantsAndSelf().ToList();
+
+        int? leafIndex = null;
+        var iEl = scope.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("i", StringComparison.Ordinal));
+        if (iEl is not null && int.TryParse(iEl.Value.Trim(), out int li))
+            leafIndex = li;
 
         int pkid = 0;
         var pkidEl = elements.FirstOrDefault(e =>
@@ -120,9 +191,13 @@ public static class EuspaOsnmaXmlLoader
         string rawValue = pointEl.Value.Trim();
         string compressedHex = NormalizeToCompressedP256Hex(rawValue);
 
-        return new LoadedPublicKey(pkid, pkType, compressedHex);
+        return new LoadedPublicKey(pkid, pkType, compressedHex, leafIndex);
     }
 
+    /// <summary>
+    /// Loads the trust anchors. When a Merkle Tree file is given, the public key (from the Public Key file, or the one
+    /// embedded in the Merkle Tree file) must be a verified leaf of that tree, otherwise a FormatException is thrown.
+    /// </summary>
     public static OsnmaAssistMaterial LoadAssistMaterialFromXmlFiles(string? merkleTreeXmlPath, string? publicKeyXmlPath)
     {
         string? merkleRoot = null;
@@ -130,12 +205,24 @@ public static class EuspaOsnmaXmlLoader
         string? pkType = null;
         string? pkHex = null;
 
+        LoadedMerkleTree? tree = null;
         if (!string.IsNullOrWhiteSpace(merkleTreeXmlPath) && File.Exists(merkleTreeXmlPath))
-            merkleRoot = LoadMerkleTreeFromFile(merkleTreeXmlPath).RootHex;
-
-        if (!string.IsNullOrWhiteSpace(publicKeyXmlPath) && File.Exists(publicKeyXmlPath))
         {
-            var pk = LoadPublicKeyFromFile(publicKeyXmlPath);
+            tree = LoadMerkleTreeFromFile(merkleTreeXmlPath);
+            merkleRoot = tree.RootHex;
+        }
+
+        LoadedPublicKey? pk = null;
+        if (!string.IsNullOrWhiteSpace(publicKeyXmlPath) && File.Exists(publicKeyXmlPath))
+            pk = LoadPublicKeyFromFile(publicKeyXmlPath);
+        pk ??= tree?.EmbeddedPublicKey;
+
+        if (pk is not null)
+        {
+            if (tree is { Nodes.Count: > 1 } && pk.MerkleLeafIndex.HasValue && !VerifyPublicKeyInMerkleTree(tree, pk))
+                throw new FormatException(
+                    $"Public Key PKID={pk.PublicKeyId} is not a leaf of the Merkle Tree (root {tree.RootHex[..12]}...): wrong or mismatched files.");
+
             pkid = pk.PublicKeyId;
             pkType = pk.PublicKeyType;
             pkHex = pk.CompressedHex;
