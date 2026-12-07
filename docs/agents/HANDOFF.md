@@ -8,6 +8,18 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-07 · Antigravity · Windows/Linux Galileo SFRBX sigId filter, double-ingestion fix & ubxfwupdate docs
+
+- **Changed:**
+  - `trisat_win/Trisat.Core/Parsers/UbxF9pStream.cs`: `TryDecodeGalileoSfrbx` now filters Galileo `sigId` (`payload[2]`) and requires `numWords == 8` — accepting E1-C/M8-reserved (`0`), E1-B (`1`) as `GAL_E1`, and E5b-I (`5`) as `GAL_E5B` while rejecting E5a F/NAV (`3`/`4`), E5b-Q (`6`), etc. OSNMA bits are extracted only on E1-B (never on E5b-I), and E5b-I relay sentences emit `$GALE5,GAL_E5B,...` instead of `$GALINAV`. Added `FormatSfrbxTerminalLine(GalileoINavMessage)` for non-`$` diagnostic terminal output.
+  - `trisat_win/Trisat.Win/Services/WindowsSerialService.cs` and `trisat_linux/Trisat.Linux/Services/LinuxSerialService.cs`: emit `FormatSfrbxTerminalLine` on `NmeaLineReceived` instead of `$GALINAV` so live USB SFRBX pages are no longer double-ingested via `NmeaParser.TryParseNavigationSentence` (UDP `:9090` relay still forwards the NMEA sentence).
+  - `trisat_win/Trisat.Win/ViewModels/MainViewModel.cs` and `trisat_linux/Trisat.Linux/ViewModels/MainViewModel.cs`: `AddInavMessage` only feeds `GAL_E1` pages into `_liveOsnma`, `_assistStore`, and `_assistClient` (E5b/E6 pages stay in `InavMessages` only).
+  - `trisat_win/Trisat.Core.Tests/UbxF9pStreamTests.cs`: added `TryDecodeGalileoSfrbx_SigIdFiltering_KeepsOsnmaStrictlyOnE1B`.
+  - `docs/USER_MANUAL.md` §4: documented the verified Windows `ubxfwupdate.exe` CLI fallback (`\\.\COMx`, `-a 1 -t 0`, `--usb-alt 0`) for u-center GUI Safeboot `ERROR: Version is null` and `WriteFile err=22` issues.
+- **Verified:** `dotnet test trisat_linux/TrisatLinux.sln` (26 `Trisat.Core.Tests` + 9 `Trisat.Linux.Tests` passed), `dotnet test trisat_win/TrisatWin.sln -p:EnableWindowsTargeting=true` (26 passed), and `dotnet build trisat_win/Trisat.Win/Trisat.Win.csproj -p:EnableWindowsTargeting=true` (0 warnings, 0 errors).
+- **Not verified:** runtime execution of `trisat_win` on Windows 10/11 against the live ZED-F9P on `COM3` (this agent runs in a remote Linux VM without access to local Windows COM ports).
+- **Follow-ups:** maintainer to pull/commit changes and launch `trisat_win` locally on Windows against `COM3`.
+
 ### 2026-12-07 · Claude Code · trisat_mac build warnings
 
 - **Changed:** same fixes as in `trisat_ios`: `GnssViewModel.init` creates its defaults inside the main-actor initializer; 10 `onChange(of:perform:)` calls (including `SdrSbfToolsView`) moved to the iOS 17 / macOS 14 form; `MiniMapView` uses `Map(position:)` + `Marker` and follows longitude too; 4 redundant `_ =` removed in `MacSerialPortManager`. The app icon set now matches `trisat_ios` (one 1024 px iOS icon, generated Mac sizes; the invalid `"platform": "macos"` entry and the unused `AppIcon.png` / `TRISAT_logo_ios.jpg` removed). `trisat_mac` has no random-payload BLE bug.

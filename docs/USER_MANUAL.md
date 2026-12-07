@@ -153,7 +153,12 @@ It reports the firmware (`UBX-MON-VER`), whether Galileo E1/E5b and `UBX-RXM-SFR
 2. Use a Windows PC, or a Windows virtual machine on the Mac (Parallels, VMware Fusion or UTM) with the receiver's USB device passed through to the VM.
 3. In u-center: connect to the receiver's COM port, save the current configuration (*Tools → Receiver Configuration*, save to a file) if you changed it.
 4. *Tools → Firmware Update*: select the `.bin`, keep the default flash options (*Use chip erase*, *Enter safeboot before update*, *Send training sequence*), press *GO* and wait for "Firmware Update SUCCESS". Do not unplug the cable or let the computer sleep during the update.
-5. Reconnect on the Mac and run `python3 trisat_hw/zed_f9p/f9p_info.py` to confirm the new `FWVER`. A firmware update can reset the configuration: TRISAT re-enables NMEA and `UBX-RXM-SFRBX` on USB in RAM when it connects, and `f9p_factory_reset.py` restores the TRISAT defaults.
+   * **Windows CLI fallback (`ERROR: Version is null` or `WriteFile err=22`):** If the u-center GUI loses the COM port during Safeboot USB re-enumeration (`ERROR: Version is null`), or if `--usb-alt 1` triggers `WriteFile err=22` in Windows `usbser.sys`, close u-center and run `ubxfwupdate.exe` directly from the u-center installation directory (for example `C:\Program Files (x86)\u-blox\u-center_v25.03`) using the Windows device path `\\.\COMx`, training sequence disabled (`-t 0`), default USB mode (`--usb-alt 0`), and AutoBaud enabled (`-a 1`):
+     ```bat
+     ubxfwupdate.exe -p \\.\COM3 -b 9600:9600:115200 --no-fis 1 -s 1 -a 1 -t 0 -v 1 "C:\path\to\UBX_F9_100_HPG151_ZED_F9P.<hash>.bin"
+     ```
+     Replace `COM3` and the `.bin` path with your local port and downloaded firmware file.
+5. Reconnect and run `python3 trisat_hw/zed_f9p/f9p_info.py --port COM3` (or without `--port` on macOS/Linux) to confirm the new `FWVER`. A firmware update can reset the configuration: TRISAT re-enables NMEA and `UBX-RXM-SFRBX` on USB in RAM when it connects (or via **Configure ZED-F9P** in `trisat_win`), and `f9p_factory_reset.py` restores the TRISAT defaults in BBR/Flash.
 
 For configuration and monitoring on macOS without Windows, the open-source PyGPSClient (`pip install pygpsclient`) is a cross-platform alternative to u-center; it does not flash firmware.
 
