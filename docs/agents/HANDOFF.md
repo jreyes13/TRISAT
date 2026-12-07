@@ -8,6 +8,13 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-07 · Claude Code · trisat_ios build warnings
+
+- **Changed:** `BluetoothManager.parseInavJson` used 30 random bytes instead of the received `hex` payload and passed them on as a real (not simulated) I/NAV page; it now decodes the payload with `GalileoINavMessage.decodeHexPayload` and drops invalid frames. `GnssViewModel.init` creates its default repository and BLE manager inside the main-actor initializer (default arguments ran outside it; a Swift 6 error). `onChange(of:perform:)` moved to the iOS 17 / macOS 14 form; `MiniMapView` uses `Map(position:)` + `Marker` and now follows longitude changes too. App icon set: Mac sizes generated from `AppIcon1024.png` with `sips`, the invalid `"platform": "macos"` entry and the unused `AppIcon.png` / `TRISAT_logo_ios.jpg` removed. Two redundant `_ =` removed in `MacSerialPortManager`.
+- **Verified:** clean builds for macOS (arm64) and the iOS Simulator with zero compiler and asset-catalog warnings; the dashboard map checked in the iPhone Duo simulator.
+- **Not verified:** BLE JSON I/NAV path with a real ESP32/SDR stream.
+- **Follow-ups:** `trisat_mac` was not reviewed for warnings; its `project.pbxproj` has an uncommitted Xcode settings update from the maintainer.
+
 ### 2026-12-03 · Claude Code · trisat_ios macOS readability and adaptive dashboard
 
 - **Changed:** `ContentView.swift` adds a `Font` extension (`tCaption2`, `tCaption`, `tSubheadline`, `tHeadline`…, `scaled(size:)`, `styled(_:design:)`). On macOS the sizes are close to the Windows/Linux apps (caption2 12 pt, caption 13, subheadline 14, body 15, headline 16; fixed sizes × 1.25); iOS/iPadOS sizes are unchanged. Every `.font(...)` in the view files now uses these helpers. `DashboardView` measures the window: two columns from 760 pt wide, and the columns take the window height (minimum 640 pt, then the page scrolls), with the skyplot and the map filling the free height like the Windows star-sized grid. `SkyPlotView.height` and `MiniMapView.mapHeight` accept nil to fill; skyplot markers scale with the font.
