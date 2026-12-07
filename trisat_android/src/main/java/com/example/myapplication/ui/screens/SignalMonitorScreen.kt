@@ -99,6 +99,7 @@ fun SignalMonitorScreen(
     val isMockMode by gnssViewModel.isMockMode.collectAsState()
     val inavMessages by gnssViewModel.inavMessagesState.collectAsState()
     val hasInavSupport by gnssViewModel.hasInavSupportState.collectAsState()
+    val inavDiagnostics by gnssViewModel.inavDiagnosticsState.collectAsState()
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
 
     val satellites = gnssStatus.satellites
@@ -148,7 +149,8 @@ fun SignalMonitorScreen(
                 item {
                     GalileoInavDiagnosticCard(
                         hasInavSupport = hasInavSupport,
-                        inavMessages = inavMessages
+                        inavMessages = inavMessages,
+                        diagnostics = inavDiagnostics
                     )
                 }
 
@@ -212,7 +214,8 @@ fun SignalMonitorScreen(
             item {
                 GalileoInavDiagnosticCard(
                     hasInavSupport = hasInavSupport,
-                    inavMessages = inavMessages
+                    inavMessages = inavMessages,
+                    diagnostics = inavDiagnostics
                 )
             }
 
@@ -337,8 +340,10 @@ fun HeaderStatsCard(
 @Composable
 fun GalileoInavDiagnosticCard(
     hasInavSupport: Boolean,
-    inavMessages: List<com.example.myapplication.data.gnss.model.GalileoInavMessage>
+    inavMessages: List<com.example.myapplication.data.gnss.model.GalileoInavMessage>,
+    diagnostics: com.example.myapplication.data.gnss.model.InavDiagnostics
 ) {
+    val verdict = diagnostics.verdict
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -367,20 +372,54 @@ fun GalileoInavDiagnosticCard(
                 }
 
                 StatusBadge(
-                    text = if (hasInavSupport) "I/NAV CAPABLE (OSNMA OK)" else "NO I/NAV DETECTED",
-                    level = if (hasInavSupport) StatusLevel.SECURE else StatusLevel.WARNING
+                    text = verdict.label,
+                    level = if (verdict == com.example.myapplication.data.gnss.model.InavVerdict.OSNMA_RECEIVED) {
+                        StatusLevel.SECURE
+                    } else {
+                        StatusLevel.WARNING
+                    }
                 )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (!hasInavSupport) {
+            Text(
+                text = verdict.explanation,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Pages: ${diagnostics.pagesReceived} · CRC OK: ${diagnostics.crcValidPages} · " +
+                    "OSNMA ≠ 0: ${diagnostics.nonZeroOsnmaPages} · Unparsed: ${diagnostics.unparsedPages}",
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+            )
+            Text(
+                text = "Payload size: ${if (diagnostics.lastPayloadBytes > 0) "${diagnostics.lastPayloadBytes} bytes" else "—"} · " +
+                    "SVs with OSNMA: ${
+                        if (diagnostics.satellitesWithOsnma.isEmpty()) "—"
+                        else diagnostics.satellitesWithOsnma.sorted().joinToString(" ") { "E%02d".format(it) }
+                    }",
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+            )
+            diagnostics.lastOsnma40Hex?.let { hex ->
                 Text(
-                    text = "Searching for Galileo I/NAV pages... If you are outdoors under open sky and this badge remains orange, your phone's hardware driver or firmware does not expose raw I/NAV pages required for OSNMA verification.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Last OSNMA (E%02d): HKROOT %s · MACK %s".format(
+                        diagnostics.lastOsnmaSvid ?: 0, hex.take(2), hex.drop(2)
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.tertiary
                 )
-            } else {
+            }
+
+            if (hasInavSupport) {
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Text(
                     text = "Captured Galileo I/NAV Pages: ${inavMessages.size}",
                     style = MaterialTheme.typography.labelLarge,
