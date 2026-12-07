@@ -474,6 +474,7 @@
 
                                     <ListBox Grid.Row="1"
                                              ItemsSource="{Binding NmeaLines}"
+                                             controls:AutoScrollBehavior.IsEnabled="True"
                                              Foreground="#4ADE80"
                                              FontFamily="Consolas"
                                              FontSize="11"
@@ -919,6 +920,7 @@
                                 <TextBlock Grid.Row="0" Text="SDR / SBF PROCESS CONSOLE OUTPUT" FontWeight="Bold" FontSize="12" Foreground="{StaticResource CyanAccentBrush}" Margin="0,0,0,8" />
                                 <ListBox Grid.Row="1"
                                          ItemsSource="{Binding SdrConsoleLines}"
+                                         controls:AutoScrollBehavior.IsEnabled="True"
                                          Foreground="#93C5FD"
                                          FontFamily="Consolas"
                                          FontSize="11" />
