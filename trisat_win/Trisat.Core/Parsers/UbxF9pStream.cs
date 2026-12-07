@@ -290,7 +290,8 @@ public sealed class UbxF9pStream
                       | ((uint)frameBytes[1] << 8)
                       | ((uint)frameBytes[2] << 16)
                       | ((uint)frameBytes[3] << 24);
-            wordType = (int)((w0 >> 2) & 0x3F);
+            // Word type is bits 29..24 of the first word (MSB-first bits 2..7 of the even half-page).
+            wordType = (int)((w0 >> 24) & 0x3F);
             if (wordType == 0) wordType = 1;
         }
 

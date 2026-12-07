@@ -42,6 +42,7 @@ trisat_win/
     * `GET /api/osnma/satellites` — per-satellite OSNMA availability and authentication status
     * `POST /api/osnma/bitwise-check` — 2-second 40-bit OSNMA bitwise anti-spoofing cross-check
     * `POST /api/osnma/ingest` — reference page ingestion for external hardware bridges
+  * **Trust model:** the Assist server is not a trust anchor (plain HTTP, no authentication). Clients must first load the official EUSPA `PublicKey.xml` (and optionally `MerkleTree.xml`) locally. Remote bootstrap material is accepted only when its `DSM-KROOT` passes ECDSA P-256 and `P_DK` verification against that local key. Unsigned KROOT parameters, and Public Keys or Merkle Roots that differ from the local ones, are rejected.
 * **Integrated TRISAT-SDR & Septentrio SBF Replay Panel**:
   * Launch and monitor `trisat_sdr/main.py` (Dual-HackRF E1/E6/E5 bands + `:8085` Web Cockpit) and `trisat_sdr.replay_sbf` (with optional `MerkleTree.xml`, `PublicKey.xml`, and `OSNMAlib` path) directly from the **SDR & SBF Tools** tab.
 

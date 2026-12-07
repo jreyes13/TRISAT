@@ -1068,14 +1068,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _gstClock.ApplyExternalNetworkUtc(netUtc, $"Assisted OSNMA ({url})");
 
             var assistMat = await _assistClient.FetchAssistMaterialAsync(url);
+            string bootstrapNote = "no bootstrap material";
             if (assistMat is not null)
-                _liveOsnma.ApplyAssistMaterial(assistMat, isAssistedSource: true);
+            {
+                bool krootActivated = _liveOsnma.ApplyAssistMaterial(assistMat, isAssistedSource: true);
+                bootstrapNote = krootActivated
+                    ? "DSM-KROOT verified against local EUSPA Public Key"
+                    : $"bootstrap rejected: {_liveOsnma.LastAssistRejectionReason}";
+            }
 
             RunOnUi(() =>
             {
                 IsAssistClientConnected = true;
                 AssistClientStatusText = $"Connected ({url})";
-                AppendSystemLog($"[Assisted OSNMA] Connected to {url} (GST synced, Assisted OSNMA & 2s Bitwise cross-check enabled).");
+                AppendSystemLog($"[Assisted OSNMA] Connected to {url} (GST synced, 2s Bitwise cross-check enabled; {bootstrapNote}).");
                 RefreshThreats();
             });
         }

@@ -17,11 +17,11 @@ public sealed class UbxF9pStreamTests
         sfrbxPayload[0] = 2;  // Galileo
         sfrbxPayload[1] = 11; // SVID E11
         sfrbxPayload[4] = 8;  // 8 x 32-bit words
-        // Word 0: wordType = 4 encoded in bits 2..7 => 4 << 2 = 0x10
-        sfrbxPayload[8] = 0x10;
-        sfrbxPayload[9] = 0xAB;
-        sfrbxPayload[10] = 0xCD;
-        sfrbxPayload[11] = 0xEF;
+        // Word 0 (little-endian): even/odd=0, page type=0, wordType = 4 in bits 29..24 => MSB byte 0x04
+        sfrbxPayload[8] = 0xAB;
+        sfrbxPayload[9] = 0xCD;
+        sfrbxPayload[10] = 0xEF;
+        sfrbxPayload[11] = 0x04;
 
         var ubx = UbxF9pStream.BuildUbxMessage(0x02, 0x13, sfrbxPayload);
         var combined = new byte[] { 0x00, 0xFF }.Concat(nmea).Concat(ubx).ToArray();
