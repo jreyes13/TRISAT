@@ -18,12 +18,23 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     @Published var isConnected: Bool = false
     @Published var connectedPortName: String = "None"
     @Published var logText: String = ""
+    /// u-blox firmware from UBX-MON-VER (e.g. "FWVER=HPG 1.13 · PROTVER=27.12 · MOD=ZED-F9P").
+    @Published var receiverFirmware: String = ""
+    /// Galileo E1 I/NAV pages from UBX-RXM-SFRBX since the port was opened.
+    @Published var galileoPages: Int = 0
+    @Published var galileoCrcOkPages: Int = 0
+    @Published var galileoOsnmaPages: Int = 0
 
     private var fileDescriptor: Int32 = -1
     private var readSource: DispatchSourceRead?
     private var rfcommChannel: IOBluetoothRFCOMMChannel?
+    /// Only touched on the serial read queue / RFCOMM callback, never concurrently.
+    private var framer = SerialStreamFramer()
 
+    /// One complete text line per call (NMEA sentence, or a log line from an ESP32 bridge).
     var onLineReceived: ((String) -> Void)?
+    /// Galileo E1 I/NAV page from UBX-RXM-SFRBX: 32 bytes = 8 little-endian words, as received.
+    var onInavFrameReceived: ((GalileoINavMessage) -> Void)?
 
     override init() {
         super.init()
@@ -142,11 +153,7 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     func rfcommChannelData(_ rfcommChannel: IOBluetoothRFCOMMChannel!, data dataPointer: UnsafeMutableRawPointer!, length dataLength: Int) {
         guard dataLength > 0, let ptr = dataPointer else { return }
         let data = Data(bytes: ptr, count: dataLength)
-        if let text = String(data: data, encoding: .ascii) ?? String(data: data, encoding: .utf8) {
-            DispatchQueue.main.async {
-                self.onLineReceived?(text)
-            }
-        }
+        handleIncoming(data)
     }
 
     private func openPosixPort(path: String, baudRate: speed_t = speed_t(B115200)) -> Bool {
@@ -179,6 +186,7 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         self.connectedPortName = (path as NSString).lastPathComponent
         self.isConnected = true
         self.logText = "Connected to \(connectedPortName) at 115200 bps!"
+        resetStreamState()
 
         // Send wake-up command
         let wakeCmd = "\r\n$JASC,GPGGA,1\r\n$JASC,GALINAV,1\r\n"
@@ -195,15 +203,10 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
 
         source.setEventHandler { [weak self] in
-            var buffer = [UInt8](repeating: 0, count: 512)
+            var buffer = [UInt8](repeating: 0, count: 4096)
             let bytesRead = read(fd, &buffer, buffer.count)
             if bytesRead > 0 {
-                let data = Data(buffer[0..<bytesRead])
-                if let text = String(data: data, encoding: .ascii) ?? String(data: data, encoding: .utf8) {
-                    DispatchQueue.main.async {
-                        self?.onLineReceived?(text)
-                    }
-                }
+                self?.handleIncoming(Data(buffer[0..<bytesRead]))
             } else if bytesRead == 0 {
                 // Hardware disconnected
                 self?.closePort()
@@ -216,7 +219,98 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
         source.resume()
         self.readSource = source
+
+        // u-blox native USB (CDC-ACM): ask for the firmware version (read-only poll).
+        if path.contains("usbmodem") {
+            send(data: Data(Self.buildUbxMessage(msgClass: 0x0A, msgId: 0x04)))
+        }
         return true
+    }
+
+    // MARK: - Byte stream handling (NMEA text + binary UBX)
+
+    private func resetStreamState() {
+        framer = SerialStreamFramer()
+        receiverFirmware = ""
+        galileoPages = 0
+        galileoCrcOkPages = 0
+        galileoOsnmaPages = 0
+    }
+
+    /// Splits raw bytes into whole text lines and checksum-valid UBX messages. Binary UBX data
+    /// used to be decoded as ASCII text, which dropped or garbled NMEA sharing a read with it.
+    private func handleIncoming(_ data: Data) {
+        for frame in framer.feed(data) {
+            switch frame {
+            case .text(let line):
+                DispatchQueue.main.async { [weak self] in
+                    self?.onLineReceived?(line)
+                }
+            case .ubx(let msgClass, let msgId, let payload):
+                handleUbx(msgClass: msgClass, msgId: msgId, payload: payload)
+            }
+        }
+    }
+
+    private func handleUbx(msgClass: UInt8, msgId: UInt8, payload: [UInt8]) {
+        if msgClass == 0x0A && msgId == 0x04 {
+            let firmware = Self.parseMonVer(payload)
+            DispatchQueue.main.async { [weak self] in
+                self?.receiverFirmware = firmware
+            }
+            return
+        }
+        // UBX-RXM-SFRBX: gnssId, svId, sigId, freqId, numWords, chn, version, reserved, words...
+        guard msgClass == 0x02, msgId == 0x13, payload.count >= 40 else { return }
+        let gnssId = payload[0]
+        let svid = Int(payload[1])
+        let sigId = payload[2]
+        let numWords = Int(payload[4])
+        // Galileo E1 only (sigId 0 = E1-C / reserved on M8, 1 = E1-B); OSNMA is not broadcast on E5b.
+        guard gnssId == 2, (1...36).contains(svid), numWords == 8, sigId == 0 || sigId == 1 else { return }
+
+        let words = Data(payload[8..<40])
+        let parsed = GalileoINavBitParser.parseUbxSfrbx228(svid: svid, data: words)
+        let crcOk = parsed?.crcValid ?? false
+        let osnmaOk = crcOk && (parsed?.hasNonZeroOsnma ?? false)
+        let msg = GalileoINavMessage(
+            svid: svid,
+            submessageId: parsed?.wordType ?? 0,
+            data: words,
+            status: 0,
+            timestamp: Date()
+        )
+        // Terminal line only: not a $GALINAV sentence, so it is never parsed as a second page.
+        let line = String(
+            format: "[UBX-RXM-SFRBX] E%02d E1-B WT %d CRC %@ OSNMA %@",
+            svid, parsed?.wordType ?? 0, crcOk ? "OK" : "FAIL",
+            crcOk ? ((parsed?.hasNonZeroOsnma ?? false) ? (parsed?.osnma40Hex ?? "") : "ZERO") : "--"
+        )
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.galileoPages += 1
+            if crcOk { self.galileoCrcOkPages += 1 }
+            if osnmaOk { self.galileoOsnmaPages += 1 }
+            self.onInavFrameReceived?(msg)
+            self.onLineReceived?(line)
+        }
+    }
+
+    private static func parseMonVer(_ payload: [UInt8]) -> String {
+        func field(_ offset: Int, _ length: Int) -> String {
+            guard payload.count >= offset + length else { return "" }
+            let bytes = payload[offset..<(offset + length)].prefix { $0 != 0 }
+            return String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+        }
+        var parts: [String] = []
+        var offset = 40
+        while offset + 30 <= payload.count {
+            let ext = field(offset, 30)
+            if ext.hasPrefix("FWVER=") || ext.hasPrefix("PROTVER=") || ext.hasPrefix("MOD=") { parts.append(ext) }
+            offset += 30
+        }
+        if parts.isEmpty { parts.append(field(0, 30)) }
+        return parts.joined(separator: " · ")
     }
 
     func closePort() {
@@ -416,6 +510,84 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                 self?.logText = "[SXblue] Configured 1 Hz NMEA + Binary $JBIN Galileo pages & saved to NVRAM."
             }
         }
+    }
+}
+
+/// Splits a serial byte stream into complete text lines ($NMEA or [log] lines) and UBX messages
+/// with a valid Fletcher checksum. Chunks may be split anywhere. Swift counterpart of
+/// `trisat_hw/zed_f9p/f9p_stream.py` and Android `UbxNmeaFramer`.
+struct SerialStreamFramer {
+    enum Frame {
+        case text(String)
+        case ubx(msgClass: UInt8, msgId: UInt8, payload: [UInt8])
+    }
+
+    private var buffer: [UInt8] = []
+    private let maxLineLength = 512
+    private let maxUbxPayload = 8192
+
+    mutating func feed(_ data: Data) -> [Frame] {
+        buffer.append(contentsOf: data)
+        var frames: [Frame] = []
+        var pos = 0
+        scan: while pos < buffer.count {
+            let b = buffer[pos]
+            if b == 0xB5 {
+                guard pos + 1 < buffer.count else { break scan }
+                guard buffer[pos + 1] == 0x62 else { pos += 1; continue }
+                guard pos + 6 <= buffer.count else { break scan }
+                let len = Int(buffer[pos + 4]) | (Int(buffer[pos + 5]) << 8)
+                if len > maxUbxPayload { pos += 1; continue }
+                guard pos + 8 + len <= buffer.count else { break scan }
+                var ckA: UInt8 = 0
+                var ckB: UInt8 = 0
+                for i in (pos + 2)..<(pos + 6 + len) {
+                    ckA = ckA &+ buffer[i]
+                    ckB = ckB &+ ckA
+                }
+                if ckA == buffer[pos + 6 + len] && ckB == buffer[pos + 7 + len] {
+                    frames.append(.ubx(msgClass: buffer[pos + 2], msgId: buffer[pos + 3],
+                                       payload: Array(buffer[(pos + 6)..<(pos + 6 + len)])))
+                    pos += 8 + len
+                } else {
+                    pos += 1
+                }
+            } else if b == 0x24 || b == 0x5B { // '$' or '['
+                var end = -1
+                var invalid = false
+                var i = pos + 1
+                while i < buffer.count && i - pos < maxLineLength {
+                    let c = buffer[i]
+                    if c == 0x0A { end = i; break }
+                    if c != 0x0D && (c < 0x20 || c > 0x7E || c == 0x24) { invalid = true; break }
+                    i += 1
+                }
+                if end >= 0 {
+                    let line = String(decoding: buffer[pos..<end], as: UTF8.self)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if Self.lineIsValid(line) { frames.append(.text(line)) }
+                    pos = end + 1
+                } else if invalid || i - pos >= maxLineLength {
+                    pos += 1
+                } else {
+                    break scan
+                }
+            } else {
+                pos += 1
+            }
+        }
+        buffer.removeFirst(pos)
+        return frames
+    }
+
+    /// NMEA with a checksum must match it; lines without one ([log] lines, some vendors) pass.
+    static func lineIsValid(_ line: String) -> Bool {
+        guard line.hasPrefix("$"), let star = line.lastIndex(of: "*") else { return !line.isEmpty }
+        let hex = line[line.index(after: star)...]
+        guard hex.count == 2, let expected = UInt8(hex, radix: 16) else { return false }
+        var sum: UInt8 = 0
+        for byte in line.utf8.dropFirst().prefix(while: { $0 != 0x2A }) { sum ^= byte }
+        return sum == expected
     }
 }
 #endif

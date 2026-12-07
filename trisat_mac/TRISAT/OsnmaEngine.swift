@@ -82,7 +82,8 @@ enum GalileoINavBitParser {
             msb[base + 2] = raw[base + 1]
             msb[base + 3] = raw[base + 0]
         }
-        return parseLayout(svid: svid, bits: msb, oddOffsetBits: 114)
+        // u-blox puts the even half-page in words 0-3 and the odd half-page in words 4-7 (RTKLIB decode_enav).
+        return parseLayout(svid: svid, bits: msb, oddOffsetBits: 128)
     }
 
     static func parseFull240Bit(svid: Int, data: Data) -> ParsedGalileoINavPage? {

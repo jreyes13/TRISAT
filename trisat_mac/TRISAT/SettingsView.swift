@@ -136,6 +136,11 @@ struct SettingsView: View {
                     bluetoothManager.onNmeaLineReceived?(line)
                 }
             }
+            // Galileo E1 pages from UBX-RXM-SFRBX (direct USB u-blox), only in external-receiver mode.
+            macSerialManager.onInavFrameReceived = { msg in
+                guard viewModel.selectedMode == 1 else { return }
+                viewModel.handleInavMessage(msg)
+            }
             #endif
         }
     }
@@ -395,6 +400,17 @@ struct SettingsView: View {
                 .padding(.top, 4)
             } else {
                 Text("No direct POSIX /dev/cu.usbserial ports found (Connect receiver via USB or paired Bluetooth).")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+
+            if macSerialManager.isConnected && !macSerialManager.receiverFirmware.isEmpty {
+                Text("Receiver firmware: \(macSerialManager.receiverFirmware)")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+            if macSerialManager.isConnected {
+                Text("Galileo E1 SFRBX pages: \(macSerialManager.galileoPages) · CRC OK: \(macSerialManager.galileoCrcOkPages) · OSNMA ≠ 0: \(macSerialManager.galileoOsnmaPages)")
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }
