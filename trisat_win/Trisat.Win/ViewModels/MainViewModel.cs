@@ -1303,7 +1303,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (msg.IsSimulated)
             return;
 
-        // Feed live Galileo I/NAV frame into Phase 1/2/3 pipeline
+        // OSNMA is broadcast on Galileo E1-B only; keep E5b / E6 pages in the log without feeding OSNMA.
+        if (!string.Equals(msg.Band, "GAL_E1", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        // Feed live Galileo E1-B I/NAV frame into Phase 1/2/3 pipeline
         ParsedGalileoINavPage? parsed = null;
         if (msg.Data.Length >= 32)
             parsed = GalileoINavParser.TryParseUbxSfrbxPayload(msg.Svid, msg.Data);

@@ -244,7 +244,9 @@ public sealed partial class WindowsSerialService : IDisposable
                         if (decoded.HasValue)
                         {
                             InavFrameReceived?.Invoke(decoded.Value.Message);
-                            NmeaLineReceived?.Invoke(decoded.Value.GalinavSentence);
+                            // Emit a non-$ diagnostic line so the terminal displays the frame without
+                            // re-entering NmeaParser.TryParseNavigationSentence and double-ingesting it.
+                            NmeaLineReceived?.Invoke(UbxF9pStream.FormatSfrbxTerminalLine(decoded.Value.Message));
                             RelayLineIfEnabled(decoded.Value.GalinavSentence);
                         }
                     }

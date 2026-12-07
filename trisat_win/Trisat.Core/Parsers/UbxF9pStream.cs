@@ -227,8 +227,10 @@ public sealed class UbxF9pStream
     }
 
     /// <summary>
-    /// Decodes a validated UBX-RXM-SFRBX (Class 0x02, ID 0x13) Galileo packet into a GalileoINavMessage
-    /// and its corresponding $GALINAV sentence.
+    /// Decodes a validated UBX-RXM-SFRBX (Class 0x02, ID 0x13) Galileo I/NAV packet into a GalileoINavMessage
+    /// and its corresponding relay sentence ($GALINAV for E1-B, $GALE5 for E5b-I).
+    /// Accepts Galileo E1-C/M8-reserved (sigId 0), E1-B (sigId 1), and E5b-I (sigId 5) with 8 words.
+    /// OSNMA bits are only extracted on E1-B (never on E5b-I).
     /// </summary>
     public static (GalileoINavMessage Message, string GalinavSentence)? TryDecodeGalileoSfrbx(ReadOnlySpan<byte> ubxFrame)
     {
@@ -247,22 +249,27 @@ public sealed class UbxF9pStream
         var payload = ubxFrame.Slice(6, payloadLen);
         byte gnssId = payload[0];
         byte svId = payload[1];
+        byte sigId = payload[2];
         byte numWords = payload[4];
 
-        // Galileo gnssId == 2, nominal 8 words (250 bits I/NAV)
-        if (gnssId != 2 || svId < 1 || svId > 36 || numWords < 8)
+        // Galileo gnssId == 2, nominal 8 words (I/NAV).
+        if (gnssId != 2 || svId < 1 || svId > 36 || numWords != 8)
             return null;
 
-        int dataBytes = Math.Min(numWords * 4, 32);
+        // Galileo signal IDs on u-blox F9: 0 = E1-C (also reserved/0 on M8), 1 = E1-B, 5 = E5b-I.
+        // Reject E5a F/NAV (sigId 3/4), E5b-Q (6), E6, etc.
+        bool isE5b = sigId == 5;
+        if (sigId != 0 && sigId != 1 && !isE5b)
+            return null;
+
+        const int dataBytes = 32;
         if (payload.Length < 8 + dataBytes)
             return null;
 
         var frameBytes = payload.Slice(8, dataBytes).ToArray();
 
         // Attempt bit-exact Galileo OS SIS ICD v2.1 decoding (228-bit UBX-RXM-SFRBX layout + CRC-24Q + 40-bit OSNMA + GST)
-        var parsed = dataBytes >= 32
-            ? GalileoINavParser.TryParseUbxSfrbxPayload(svId, frameBytes)
-            : null;
+        var parsed = GalileoINavParser.TryParseUbxSfrbxPayload(svId, frameBytes);
 
         int wordType;
         string? hkrootHex = null;
@@ -275,7 +282,8 @@ public sealed class UbxF9pStream
         {
             wordType = parsed.WordType;
             crcValid = true;
-            if (parsed.HasNonZeroOsnma)
+            // OSNMA is broadcast on Galileo E1-B only, never on E5b-I.
+            if (!isE5b && parsed.HasNonZeroOsnma)
             {
                 hkrootHex = parsed.HkrootHex;
                 mackHex = parsed.MackHex;
@@ -295,10 +303,19 @@ public sealed class UbxF9pStream
             if (wordType == 0) wordType = 1;
         }
 
+        string band = isE5b ? "GAL_E5B" : "GAL_E1";
         var hex = Convert.ToHexString(frameBytes);
-        var sentenceBody = hkrootHex is not null && mackHex is not null
-            ? $"GALINAV,{svId},{wordType},{hex},{hkrootHex}{mackHex}"
-            : $"GALINAV,{svId},{wordType},{hex}";
+        string sentenceBody;
+        if (isE5b)
+        {
+            sentenceBody = $"GALE5,GAL_E5B,{svId},{wordType},{hex}";
+        }
+        else
+        {
+            sentenceBody = hkrootHex is not null && mackHex is not null
+                ? $"GALINAV,{svId},{wordType},{hex},{hkrootHex}{mackHex}"
+                : $"GALINAV,{svId},{wordType},{hex}";
+        }
         var sentence = NmeaParser.FormatSentence(sentenceBody);
 
         var msg = new GalileoINavMessage(
@@ -308,7 +325,7 @@ public sealed class UbxF9pStream
             Data: frameBytes,
             Status: crcValid ? 1 : 0,
             Timestamp: DateTimeOffset.UtcNow,
-            Band: "GAL_E1",
+            Band: band,
             OsnmaHkrootHex: hkrootHex,
             OsnmaMackHex: mackHex,
             IsSimulated: false,
@@ -317,6 +334,22 @@ public sealed class UbxF9pStream
             GstTow: gstTow);
 
         return (msg, sentence);
+    }
+
+    /// <summary>
+    /// Formats a non-NMEA diagnostic terminal line for a decoded UBX-RXM-SFRBX Galileo page.
+    /// Deliberately does not start with '$' so telemetry listeners log it without re-ingesting it as $GALINAV.
+    /// </summary>
+    public static string FormatSfrbxTerminalLine(GalileoINavMessage msg)
+    {
+        bool isE1 = string.Equals(msg.Band, "GAL_E1", StringComparison.OrdinalIgnoreCase);
+        string bandLabel = isE1 ? "E1-B" : msg.Band;
+        string crcLabel = msg.CrcValid ? "OK" : "FAIL";
+        string osnmaLabel = isE1 && msg.CrcValid
+            ? (msg.HasOsnmaField ? $"{msg.OsnmaHkrootHex}{msg.OsnmaMackHex}" : "ZERO")
+            : "--";
+
+        return $"[UBX-RXM-SFRBX] E{msg.Svid:00} {bandLabel} WT {msg.SubmessageId} CRC {crcLabel} OSNMA {osnmaLabel}";
     }
 
     private static int FindMessageStart(List<byte> buf, int startIndex)

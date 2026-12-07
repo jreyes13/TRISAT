@@ -1347,6 +1347,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (msg.IsSimulated)
             return;
 
+        // OSNMA is broadcast on Galileo E1-B only; keep E5b / E6 pages in the log without feeding OSNMA.
+        if (!string.Equals(msg.Band, "GAL_E1", StringComparison.OrdinalIgnoreCase))
+            return;
+
         ParsedGalileoINavPage? parsed = null;
         if (msg.Data.Length >= 32)
             parsed = GalileoINavParser.TryParseUbxSfrbxPayload(msg.Svid, msg.Data);
