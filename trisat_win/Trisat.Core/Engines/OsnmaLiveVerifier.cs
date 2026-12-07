@@ -76,14 +76,25 @@ public sealed class OsnmaLiveVerifier
     }
 
     /// <summary>
-    /// Applies trusted bootstrap material (either from local EUSPA XML or from TRISAT-Assist).
-    /// If a raw DSM-KROOT is provided alongside a trusted Public Key, its ECDSA P-256 signature and P_DK padding
-    /// are cryptographically verified before activating KROOT.
+    /// Applies bootstrap material, either from a local trusted source (EUSPA XML, isAssistedSource=false)
+    /// or from a remote TRISAT-Assist server (isAssistedSource=true).
+    ///
+    /// Trust model: a remote Assist server is NOT a trust anchor (it is reached over plain HTTP and is
+    /// unauthenticated). From an assisted source this method therefore:
+    ///   * never accepts trust anchors (Merkle Root / Public Key) that differ from the locally loaded ones,
+    ///   * never accepts pre-computed KROOT parameters without a signature,
+    ///   * only activates a KROOT from a raw DSM-KROOT whose ECDSA P-256 signature and P_DK padding verify
+    ///     against the locally trusted Public Key.
     /// </summary>
     public bool ApplyAssistMaterial(OsnmaAssistMaterial material, bool isAssistedSource = true)
     {
         lock (_sync)
         {
+            LastAssistRejectionReason = null;
+
+            if (isAssistedSource)
+                return ApplyRemoteAssistMaterialLocked(material);
+
             if (!string.IsNullOrWhiteSpace(material.MerkleRootHex))
                 _merkleRootHex = material.MerkleRootHex.Trim().ToUpperInvariant();
 
@@ -124,6 +135,65 @@ public sealed class OsnmaLiveVerifier
 
             return !string.IsNullOrWhiteSpace(_publicKeyCompressedHex) || !string.IsNullOrWhiteSpace(_merkleRootHex);
         }
+    }
+
+    /// <summary>
+    /// Why the last remote (assisted) bootstrap was rejected, or null if it was accepted.
+    /// </summary>
+    public string? LastAssistRejectionReason { get; private set; }
+
+    private bool ApplyRemoteAssistMaterialLocked(OsnmaAssistMaterial material)
+    {
+        if (string.IsNullOrWhiteSpace(_publicKeyCompressedHex))
+        {
+            LastAssistRejectionReason =
+                "No locally trusted EUSPA Public Key loaded; remote Assisted OSNMA material cannot be authenticated.";
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(material.PublicKeyCompressedHex) &&
+            !string.Equals(material.PublicKeyCompressedHex.Trim(), _publicKeyCompressedHex, StringComparison.OrdinalIgnoreCase))
+        {
+            LastAssistRejectionReason = "Remote Public Key does not match the locally trusted EUSPA Public Key.";
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(material.MerkleRootHex) &&
+            !string.IsNullOrWhiteSpace(_merkleRootHex) &&
+            !string.Equals(material.MerkleRootHex.Trim(), _merkleRootHex, StringComparison.OrdinalIgnoreCase))
+        {
+            LastAssistRejectionReason = "Remote Merkle Root does not match the locally trusted EUSPA Merkle Root.";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(material.DsmKrootHex))
+        {
+            LastAssistRejectionReason = "Remote material carries no signed DSM-KROOT; unsigned KROOT parameters are ignored.";
+            return false;
+        }
+
+        byte[] dsmBytes;
+        try
+        {
+            dsmBytes = Convert.FromHexString(material.DsmKrootHex.Trim());
+        }
+        catch (FormatException)
+        {
+            LastAssistRejectionReason = "Remote DSM-KROOT is not valid hex.";
+            return false;
+        }
+
+        // The NMA header is part of the signed message, so a forged value only makes verification fail.
+        if (material.NmaHeaderByte.HasValue && _latestNmaHeader is null)
+            _latestNmaHeader = OsnmaNmaHeader.Parse(material.NmaHeaderByte.Value);
+
+        if (!TryVerifyAndActivateDsmKrootLocked(dsmBytes, isAssistedSource: true))
+        {
+            LastAssistRejectionReason = "Remote DSM-KROOT failed ECDSA P-256 / P_DK verification against the local Public Key.";
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>

@@ -60,7 +60,7 @@ data class ParsedGalileoINavPage(
 
 /**
  * Clean-room bit-exact Galileo E1-B I/NAV nominal page parser per Galileo OS SIS ICD v2.1.
- * Supports Android GnssNavigationMessage TYPE_GAL_I (240-bit nominal page) and 228-bit UBX-RXM-SFRBX.
+ * Supports Android GnssNavigationMessage TYPE_GAL_I (228 bits in 29 bytes), full 240-bit pages and UBX-RXM-SFRBX.
  */
 object GalileoINavBitParser {
     private const val CRC24Q_POLY = 0x1864CFB
@@ -84,6 +84,41 @@ object GalileoINavBitParser {
         return parseLayout(svid, data, oddOffsetBits = 120)
     }
 
+    /**
+     * Android GnssNavigationMessage TYPE_GAL_I format: even + odd page parts, 2 x 114 = 228 bits
+     * (sync & tail excluded) packed MSB first into 29 bytes (bits B229-B232 are padding).
+     */
+    fun parseAndroid228(svid: Int, data: ByteArray): ParsedGalileoINavPage? {
+        if (svid !in 1..36 || data.size < 29) return null
+        return parseLayout(svid, data, oddOffsetBits = 114)
+    }
+
+    /**
+     * Picks the layout from the payload length: 29 bytes is the documented Android format;
+     * 30+ bytes is treated as a full 240-bit page including tail bits (some vendors / bridges).
+     */
+    fun parseAndroidNavMessage(svid: Int, data: ByteArray): ParsedGalileoINavPage? = when {
+        data.size == 29 -> parseAndroid228(svid, data)
+        data.size >= 30 -> parseFull240Bit(svid, data)
+        else -> null
+    }
+
+    /** Packs a 240-bit page (with tails) into the 29-byte Android TYPE_GAL_I layout. */
+    fun toAndroid228(page240: ByteArray): ByteArray {
+        require(page240.size >= 30) { "page240 must be at least 30 bytes" }
+        val out = ByteArray(29)
+        copyBits(page240, 0, out, 0, 114)
+        copyBits(page240, 120, out, 114, 114)
+        return out
+    }
+
+    /** Odd half-page offset in a UBX-RXM-SFRBX Galileo I/NAV payload: u-blox puts it in word 4 (RTKLIB decode_enav). */
+    const val UBX_SFRBX_ODD_OFFSET_BITS = 128
+
+    /**
+     * UBX-RXM-SFRBX Galileo I/NAV payload: 8 little-endian 32-bit words. After swapping each word to
+     * MSB first, the even half-page is in words 0-3 and the odd half-page starts at bit 128 (word 4).
+     */
     fun parseUbxSfrbx228(svid: Int, data: ByteArray): ParsedGalileoINavPage? {
         if (svid !in 1..36 || data.size < 32) return null
         val msb = ByteArray(32)
@@ -94,7 +129,42 @@ object GalileoINavBitParser {
             msb[base + 2] = data[base + 1]
             msb[base + 3] = data[base + 0]
         }
-        return parseLayout(svid, msb, oddOffsetBits = 114)
+        return parseLayout(svid, msb, oddOffsetBits = UBX_SFRBX_ODD_OFFSET_BITS)
+    }
+
+    /**
+     * Repacks UBX-RXM-SFRBX Galileo words (8 little-endian 32-bit words) into the 29-byte Android
+     * TYPE_GAL_I layout (even 114 bits + odd 114 bits, MSB first), so USB receivers and the phone's
+     * own GNSS chip go through the same [parseAndroidNavMessage] pipeline.
+     */
+    fun sfrbxWordsToAndroid228(words: ByteArray): ByteArray? {
+        if (words.size < 32) return null
+        val msb = sfrbxWordsToMsb(words)
+        val out = ByteArray(29)
+        copyBits(msb, 0, out, 0, 114)
+        copyBits(msb, UBX_SFRBX_ODD_OFFSET_BITS, out, 114, 114)
+        return out
+    }
+
+    /** Builds UBX-RXM-SFRBX Galileo words (8 little-endian 32-bit words) from a 240-bit page. Test helper. */
+    fun buildUbxSfrbxWords(page240: ByteArray): ByteArray {
+        require(page240.size >= 30) { "page240 must be at least 30 bytes" }
+        val msb = ByteArray(32)
+        copyBits(page240, 0, msb, 0, 120)
+        copyBits(page240, 120, msb, UBX_SFRBX_ODD_OFFSET_BITS, 120)
+        return sfrbxWordsToMsb(msb) // the word byte swap is its own inverse
+    }
+
+    private fun sfrbxWordsToMsb(words: ByteArray): ByteArray {
+        val msb = ByteArray(32)
+        for (w in 0 until 8) {
+            val base = w * 4
+            msb[base + 0] = words[base + 3]
+            msb[base + 1] = words[base + 2]
+            msb[base + 2] = words[base + 1]
+            msb[base + 3] = words[base + 0]
+        }
+        return msb
     }
 
     fun buildFull240BitNominalPage(
@@ -259,7 +329,9 @@ data class AssistedOsnmaUiState(
     val matchedCount: Int = 0,
     val mismatchCount: Int = 0,
     val isTimeSpoofingSuspected: Boolean = false,
-    val lastReason: String? = null
+    val lastReason: String? = null,
+    /** Wall-clock time (ms) of the most recent 40/40 bitwise match, 0 if none this session. */
+    val lastMatchAtMillis: Long = 0L
 )
 
 /**
@@ -289,17 +361,92 @@ class AssistedOsnmaClient(private val timeoutMs: Int = 4000) {
         }.toString()
         val body = httpPost("${normalize(baseUrl)}/api/osnma/bitwise-check", reqJson)
         val obj = JSONObject(body)
-        return AssistedOsnmaBitwiseResult(
-            svid = obj.optInt("svid", svid),
-            gstSeconds = obj.optLong("gstSeconds", gstSeconds),
+        return evaluateBitwiseResponse(
+            svid = svid,
+            gstSeconds = gstSeconds,
+            osnma40Hex = osnma40Hex,
+            responseSvid = if (obj.has("svid")) obj.optInt("svid") else null,
+            responseGstSeconds = if (obj.has("gstSeconds")) obj.optLong("gstSeconds") else null,
             hasReference = obj.optBoolean("hasReference", false),
-            matched = obj.optBoolean("matched", false),
-            matchingBits = obj.optInt("matchingBits", 0),
-            totalBits = obj.optInt("totalBits", 40),
-            localOsnmaHex = obj.optString("localOsnmaHex", osnma40Hex),
-            referenceOsnmaHex = obj.optString("referenceOsnmaHex", null),
-            reason = obj.optString("reason", "")
+            referenceOsnmaHex = obj.optString("referenceOsnmaHex", ""),
+            serverReason = obj.optString("reason", "")
         )
+    }
+
+    companion object {
+        /**
+         * Builds the bitwise result from the server response without trusting the server's own
+         * "matched" verdict: the response must echo the requested SVID and GST, and the 40-bit
+         * comparison is recomputed locally against the returned reference bits.
+         */
+        fun evaluateBitwiseResponse(
+            svid: Int,
+            gstSeconds: Long,
+            osnma40Hex: String,
+            responseSvid: Int?,
+            responseGstSeconds: Long?,
+            hasReference: Boolean,
+            referenceOsnmaHex: String?,
+            serverReason: String = ""
+        ): AssistedOsnmaBitwiseResult {
+            val localHex = osnma40Hex.trim().uppercase()
+            fun noReference(reason: String) = AssistedOsnmaBitwiseResult(
+                svid = svid,
+                gstSeconds = gstSeconds,
+                hasReference = false,
+                matched = false,
+                matchingBits = 0,
+                totalBits = 40,
+                localOsnmaHex = localHex,
+                referenceOsnmaHex = null,
+                reason = reason
+            )
+
+            if (responseSvid != null && responseSvid != svid) {
+                return noReference("Server response SVID does not match the request")
+            }
+            // The server aligns GST to the 2-second page boundary before looking up the reference.
+            if (responseGstSeconds != null && responseGstSeconds != (gstSeconds / 2) * 2) {
+                return noReference("Server response GST does not match the request")
+            }
+            if (!hasReference) {
+                return noReference(serverReason.ifBlank { "No reference epoch on server" })
+            }
+
+            val refHex = (referenceOsnmaHex ?: "").trim().uppercase()
+            val refBytes = hexToBytesOrNull(refHex)
+            val localBytes = hexToBytesOrNull(localHex)
+            if (refBytes == null || localBytes == null || refBytes.size != 5 || localBytes.size != 5) {
+                return noReference("Reference or local OSNMA field is not 40 bits of hex")
+            }
+
+            var diffBits = 0
+            for (i in 0 until 5) {
+                diffBits += Integer.bitCount((refBytes[i].toInt() xor localBytes[i].toInt()) and 0xFF)
+            }
+            val matchingBits = 40 - diffBits
+            val matched = diffBits == 0
+            return AssistedOsnmaBitwiseResult(
+                svid = svid,
+                gstSeconds = gstSeconds,
+                hasReference = true,
+                matched = matched,
+                matchingBits = matchingBits,
+                totalBits = 40,
+                localOsnmaHex = localHex,
+                referenceOsnmaHex = refHex,
+                reason = if (matched) "40/40 bits match reference" else "$diffBits of 40 bits differ from reference"
+            )
+        }
+
+        private fun hexToBytesOrNull(hex: String): ByteArray? {
+            if (hex.isEmpty() || hex.length % 2 != 0) return null
+            return try {
+                ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+            } catch (_: NumberFormatException) {
+                null
+            }
+        }
     }
 
     private fun normalize(baseUrl: String): String = baseUrl.trim().trimEnd('/')

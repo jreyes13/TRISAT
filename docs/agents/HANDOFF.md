@@ -1,0 +1,119 @@
+# Agent handoff log
+
+Shared log between Claude Code, Google Antigravity and the maintainer. Rules: see [`AGENTS.md`](../../AGENTS.md#3-working-together-claude-code--antigravity).
+
+## Active claims
+
+<!-- One line per claim: - YYYY-MM-DD · <agent> · <files or module> · <purpose> -->
+
+## Handoff entries
+
+### 2026-12-07 · Antigravity · Windows/Linux Galileo SFRBX sigId filter, double-ingestion fix & ubxfwupdate docs
+
+- **Changed:**
+  - `trisat_win/Trisat.Core/Parsers/UbxF9pStream.cs`: `TryDecodeGalileoSfrbx` now filters Galileo `sigId` (`payload[2]`) and requires `numWords == 8` — accepting E1-C/M8-reserved (`0`), E1-B (`1`) as `GAL_E1`, and E5b-I (`5`) as `GAL_E5B` while rejecting E5a F/NAV (`3`/`4`), E5b-Q (`6`), etc. OSNMA bits are extracted only on E1-B (never on E5b-I), and E5b-I relay sentences emit `$GALE5,GAL_E5B,...` instead of `$GALINAV`. Added `FormatSfrbxTerminalLine(GalileoINavMessage)` for non-`$` diagnostic terminal output.
+  - `trisat_win/Trisat.Win/Services/WindowsSerialService.cs` and `trisat_linux/Trisat.Linux/Services/LinuxSerialService.cs`: emit `FormatSfrbxTerminalLine` on `NmeaLineReceived` instead of `$GALINAV` so live USB SFRBX pages are no longer double-ingested via `NmeaParser.TryParseNavigationSentence` (UDP `:9090` relay still forwards the NMEA sentence).
+  - `trisat_win/Trisat.Win/ViewModels/MainViewModel.cs` and `trisat_linux/Trisat.Linux/ViewModels/MainViewModel.cs`: `AddInavMessage` only feeds `GAL_E1` pages into `_liveOsnma`, `_assistStore`, and `_assistClient` (E5b/E6 pages stay in `InavMessages` only).
+  - `trisat_win/Trisat.Core.Tests/UbxF9pStreamTests.cs`: added `TryDecodeGalileoSfrbx_SigIdFiltering_KeepsOsnmaStrictlyOnE1B`.
+  - `docs/USER_MANUAL.md` §4: documented the verified Windows `ubxfwupdate.exe` CLI fallback (`\\.\COMx`, `-a 1 -t 0`, `--usb-alt 0`) for u-center GUI Safeboot `ERROR: Version is null` and `WriteFile err=22` issues.
+- **Verified:** `dotnet test trisat_linux/TrisatLinux.sln` (26 `Trisat.Core.Tests` + 9 `Trisat.Linux.Tests` passed), `dotnet test trisat_win/TrisatWin.sln -p:EnableWindowsTargeting=true` (26 passed), and `dotnet build trisat_win/Trisat.Win/Trisat.Win.csproj -p:EnableWindowsTargeting=true` (0 warnings, 0 errors).
+- **Not verified:** runtime execution of `trisat_win` on Windows 10/11 against the live ZED-F9P on `COM3` (this agent runs in a remote Linux VM without access to local Windows COM ports).
+- **Follow-ups:** maintainer to pull/commit changes and launch `trisat_win` locally on Windows against `COM3`.
+
+### 2026-12-07 · Claude Code · trisat_mac build warnings
+
+- **Changed:** same fixes as in `trisat_ios`: `GnssViewModel.init` creates its defaults inside the main-actor initializer; 10 `onChange(of:perform:)` calls (including `SdrSbfToolsView`) moved to the iOS 17 / macOS 14 form; `MiniMapView` uses `Map(position:)` + `Marker` and follows longitude too; 4 redundant `_ =` removed in `MacSerialPortManager`. The app icon set now matches `trisat_ios` (one 1024 px iOS icon, generated Mac sizes; the invalid `"platform": "macos"` entry and the unused `AppIcon.png` / `TRISAT_logo_ios.jpg` removed). `trisat_mac` has no random-payload BLE bug.
+- **Verified:** clean builds for macOS (arm64) and the iOS Simulator with zero compiler and asset-catalog warnings (46 before).
+- **Not verified:** the macOS app was not run after the change.
+
+### 2026-12-07 · Claude Code · trisat_ios build warnings
+
+- **Changed:** `BluetoothManager.parseInavJson` used 30 random bytes instead of the received `hex` payload and passed them on as a real (not simulated) I/NAV page; it now decodes the payload with `GalileoINavMessage.decodeHexPayload` and drops invalid frames. `GnssViewModel.init` creates its default repository and BLE manager inside the main-actor initializer (default arguments ran outside it; a Swift 6 error). `onChange(of:perform:)` moved to the iOS 17 / macOS 14 form; `MiniMapView` uses `Map(position:)` + `Marker` and now follows longitude changes too. App icon set: Mac sizes generated from `AppIcon1024.png` with `sips`, the invalid `"platform": "macos"` entry and the unused `AppIcon.png` / `TRISAT_logo_ios.jpg` removed. Two redundant `_ =` removed in `MacSerialPortManager`.
+- **Verified:** clean builds for macOS (arm64) and the iOS Simulator with zero compiler and asset-catalog warnings; the dashboard map checked in the iPhone Duo simulator.
+- **Not verified:** BLE JSON I/NAV path with a real ESP32/SDR stream.
+- **Follow-ups:** `trisat_mac` was not reviewed for warnings; its `project.pbxproj` has an uncommitted Xcode settings update from the maintainer.
+
+### 2026-12-03 · Claude Code · trisat_ios macOS readability and adaptive dashboard
+
+- **Changed:** `ContentView.swift` adds a `Font` extension (`tCaption2`, `tCaption`, `tSubheadline`, `tHeadline`…, `scaled(size:)`, `styled(_:design:)`). On macOS the sizes are close to the Windows/Linux apps (caption2 12 pt, caption 13, subheadline 14, body 15, headline 16; fixed sizes × 1.25); iOS/iPadOS sizes are unchanged. Every `.font(...)` in the view files now uses these helpers. `DashboardView` measures the window: two columns from 760 pt wide, and the columns take the window height (minimum 640 pt, then the page scrolls), with the skyplot and the map filling the free height like the Windows star-sized grid. `SkyPlotView.height` and `MiniMapView.mapHeight` accept nil to fill; skyplot markers scale with the font.
+- **Docs:** `USER_MANUAL.md` gives a step-by-step ZED-F9P firmware update procedure (u-center on Windows or a Windows VM with USB passthrough).
+- **Verified:** macOS and iOS Simulator builds succeed; the macOS app was run at 1800×1130 and the Dashboard, Signal Proc. and Settings tabs checked by screenshot.
+- **Not verified:** small windows (below 760 pt wide), iPad layout at runtime, Threat Analysis tab.
+- **Follow-ups:** `trisat_mac` still uses the small fonts.
+
+<!--
+Template (newest first):
+
+### YYYY-MM-DD · <agent> · <short title>
+- **Changed:** files / behaviour
+- **Verified:** tests or checks that ran and passed
+- **Not verified:** what could not be run, and why
+- **Follow-ups:** open items for the next agent or the maintainer
+-->
+
+### 2026-12-03 · Claude Code · trisat_ios macOS: Bluetooth only after "Scan BLE"
+- **Changed (maintainer request):** on macOS nothing Bluetooth runs until the user presses **Scan BLE** in Settings.
+  - `BluetoothManager.swift`: `CBCentralManager` and the EAAccessory observers are created lazily in `activateBluetooth()` (called by `startScanning`); `centralManager` is optional; `centralManagerDidUpdateState` scans only if a scan was requested. iOS keeps the old behaviour (activates and scans at launch).
+  - `MacSerialPortManager.swift`: paired IOBluetooth devices are listed only when `includeBluetoothPorts` is true (set by Scan BLE); auto-connect only opens `usbmodem` / `usbserial` paths, never `/dev/cu.<Bluetooth SPP>` nodes.
+  - `SettingsView.swift`: switching to mode 1 no longer starts a BLE scan on macOS; Scan BLE also enables Bluetooth ports in the USB/serial picker.
+- **Verified:** `xcodebuild` for macOS and the iOS Simulator succeeds.
+- **Not verified:** not run; no runtime check that macOS shows no Bluetooth prompt at launch.
+- **Follow-ups:** `trisat_mac` (separate project) still lists paired Bluetooth devices on every port refresh.
+
+### 2026-12-03 · Claude Code · trisat_ios macOS serial: framer hang fix, firmware and Galileo counters
+- **Changed:** `trisat_ios/TRISAT/MacSerialPortManager.swift`: the inline read loop could spin forever on the serial queue when the buffer started with `0xB5` not followed by `0x62`, or when a read ended on a lone `0xB5` (step 4 found the next start at index 0 and removed nothing). Replaced by `SerialStreamFramer` (copied from `trisat_mac`, same file). Checksum-failing UBX no longer swallows the bytes after it. `UBX-MON-VER` is polled on connect; `receiverFirmware` and Galileo E1 page / CRC OK / OSNMA counters are published and shown in `SettingsView` under the connected port.
+- **Verified:** `xcodebuild` for macOS and the iOS Simulator succeeds; the framer is the one tested standalone earlier.
+- **Not verified:** not run with the receiver attached.
+- **Follow-ups:** `trisat_ios/TRISAT/SettingsView.swift` `onAppear` replaces `macSerialManager.onLineReceived` set in `MainTabView` with a handler that has no `selectedMode` guard (invariant 1) once Settings is opened.
+
+### 2026-12-03 · Claude Code · trisat_mac direct USB SFRBX decoding; read-only receiver inspector
+- **Changed:**
+  - `trisat_mac/TRISAT/MacSerialPortManager.swift`: the serial reader decoded every 512-byte chunk as ASCII and passed the whole chunk as one "line", so binary UBX data dropped or garbled NMEA and SFRBX was never decoded. New `SerialStreamFramer` (same file, the project has no synchronized groups) emits one NMEA/log line per call and checksum-valid UBX messages. Galileo E1 SFRBX pages (`sigId` 0/1) go to `onInavFrameReceived`; the UI gets a non-parsable `[UBX-RXM-SFRBX] …` line. `UBX-MON-VER` is polled on `usbmodem` ports; firmware and page counters are published. RFCOMM data goes through the same framer.
+  - `trisat_mac/TRISAT/SettingsView.swift`: wires `onInavFrameReceived` to `GnssViewModel.handleInavMessage` only when `selectedMode == 1`; shows firmware and Galileo page / CRC OK / OSNMA counters.
+  - New `trisat_hw/zed_f9p/f9p_info.py` (+ `tests/test_f9p_info.py`): read-only inspector (MON-VER, CFG-VALGET of signal/SFRBX keys, GSV sky summary, SFRBX CRC/OSNMA). `docs/USER_MANUAL.md` §4 documents it and the firmware-update situation on macOS.
+- **Verified:** Python tests (18) pass; `trisat_mac` builds; `SerialStreamFramer` checked with a standalone swiftc test at every split point. `f9p_info.py` ran against the maintainer's receiver: ZED-F9P, FWVER=HPG 1.13, PROTVER=27.12, Galileo E1/E5b and SFRBX-on-USB enabled; indoors, no Galileo in view, so no pages yet.
+- **Not verified:** `trisat_mac` not run with the receiver attached; no Galileo page decoded live yet.
+- **Follow-ups:** in `trisat_mac`, BLE `onInavFrameReceived` is never assigned (BLE pages only arrive through `$GALINAV` text); `onLineReceived` still does not check `selectedMode` (invariant 1).
+
+### 2026-12-03 · Claude Code · Android USB Host receiver; SFRBX odd half-page fix on all platforms
+- **Changed:**
+  - **SFRBX layout bug (all platforms):** every `parseUbxSfrbx228` / `TryParseUbxSfrbxPayload` read the odd half-page at bit 114; u-blox puts it at bit 128 (word 4), as RTKLIB `decode_enav` does. With a real receiver every page would fail CRC and OSNMA bits would come from the wrong place. Fixed in `trisat_android` (`AssistedOsnmaClient.kt`, `GalileoINavBitParser`), `trisat_ios/TRISAT/OsnmaEngine.swift`, `trisat_mac/TRISAT/OsnmaEngine.swift`, `trisat_win/Trisat.Core/Parsers/GalileoINavParser.cs` (parser and `BuildUbxSfrbxPayloadWords`). C# fallback word type now reads bits 29..24 (`UbxF9pStream.cs`), test updated. Rule added to `AGENTS.md` §1.7.
+  - **Android USB Host:** new `trisat_android/.../data/gnss/usb/` (`UsbGnssReceiver`, `UbxNmeaFramer`, `UbxProtocol` + `SfrbxDecoder`, `NmeaGnssParser`). Mode `EXTERNAL_HARDWARE` is now "External Receiver (USB)" (it previously did nothing on Android). SFRBX E1 pages are repacked to the 29-byte layout and go through the shared `ingestGalileoInavPage` (refactored out of the `GnssNavigationMessage` callback). Manifest: optional `usb.host` feature, `USB_DEVICE_ATTACHED` filter (`res/xml/usb_gnss_device_filter.xml`, VID 5446), `MainActivity` is `singleTop`. Settings shows a USB receiver card.
+  - Docs: `docs/USER_MANUAL.md` §5 (USB receiver how-to), `docs/MULTIPLATFORM_USB_ARCHITECTURE.md` §3 (implemented + SFRBX layout), `CLAUDE.md` Android rows (factual update only).
+- **Verified:** Android `testDebugUnitTest` 31 tests pass (12 new in `UsbGnssTest`) and `assembleDebug`; `xcodebuild` of `trisat_ios` (macOS) and `trisat_mac` succeed.
+- **Not verified:** no on-device USB test yet (Pixel + ZED-F9P); .NET tests not run (no `dotnet`); the bit-128 layout is confirmed against RTKLIB source, not yet against a live receiver.
+- **Follow-ups:** FTDI/CH340/CP210x support for SXblue on Android (e.g. `usb-serial-for-android`); ESP32 firmware still extracts the word type from bits 2..7; Linux/Windows `SerialService` do not filter Galileo `sigId` (E5b pages may reach the OSNMA path).
+
+### 2026-12-03 · Claude Code · Review of Antigravity USB changes; bridge, reset and SFRBX fixes
+- **Changed:**
+  - `CLAUDE.md`: restored the `@AGENTS.md` import (it had been dropped when the file was rewritten) and noted that the ESP32 1200 ms BLE pacing forwards only about 1 in 5 I/NAV pages. `AGENTS.md`: `.agent/plan.md` is tracked, not git-ignored; new rule 7 (entry files must keep pointing to `AGENTS.md`).
+  - `trisat_hw/zed_f9p/f9p_bridge.py`: `main(argv=None)` so the existing test no longer fails on unittest's argv; port detection no longer matches "gnss" descriptions or `/dev/ttyUSB*` (e.g. an FTDI SXblue), because the bridge writes UBX configuration to the port; unidentified CDC-ACM fallbacks print a warning.
+  - `trisat_hw/zed_f9p/f9p_factory_reset.py`: without `--port` it only accepts a device with u-blox USB VID `0x1546` and exits otherwise (it used to guess `/dev/cu.usbmodem*` or a hard-coded `/dev/cu.usbmodem2101` and then erase BBR/Flash).
+  - New `trisat_hw/zed_f9p/tests/test_port_detection.py` (7 tests); `test_f9p_stream.py` calls `main([])`.
+  - `trisat_ios/TRISAT/MacSerialPortManager.swift` (UBX-RXM-SFRBX): word type now comes from `GalileoINavBitParser.parseUbxSfrbx228` (it was read from the wrong bits); requires 8 words and a consistent length; only Galileo `sigId` 0/1 (E1) and 5 (E5b-I) accepted. Each page used to be emitted twice: once as raw words and once as a `$GALINAV` sentence carrying the constant test-vector OSNMA field `827BB238C8`, which `parseGalinavSentence` fed into the Assisted OSNMA bitwise cross-check. Now only the page is forwarded; the terminal gets a non-parsable `[UBX-RXM-SFRBX] ... OSNMA <real bits>` line. Same fix for the ESP32 serial log path.
+  - `trisat_ios/TRISAT/GnssViewModel.swift` `handleInavMessage`: OSNMA bits are taken only from E1-B pages, never E5b-I.
+- **Verified:** `python3 -m unittest discover -s trisat_hw/zed_f9p/tests` (13 tests OK); `xcodebuild` of the `TRISAT` scheme for macOS and the iOS Simulator (unsigned) succeeds.
+- **Not verified:** no run against a real ZED-F9P; no Swift unit tests exist for the SFRBX path.
+- **Follow-ups:**
+  - `trisat_mac/` (separate project) enables SFRBX but does not decode it at all.
+  - The bridges use legacy `UBX-CFG-MSG`/`CFG-PRT`; MAX-M10 does not accept them, so `CFG-VALSET` is needed before claiming M10 support.
+  - `docs/USB_DRIVERKIT_IPADOS.md`: the `IOKitPersonalities` match (`idVendor` + `bInterfaceClass`) is probably not a valid USB interface matching combination; prefer `idVendor`+`idProduct`+`bConfigurationValue`+`bInterfaceNumber` or matching the whole device. Start with a minimal `.dext` spike on the iPad Pro M4.
+  - Android USB Host: recommended `usb-serial-for-android` (CDC-ACM + FTDI), device filter for VID 5446 and 1027, and reuse of `parseAndroidNavMessage`.
+
+### 2026-12-03 · Claude Code · Assisted OSNMA trust model, Android I/NAV parsing, agent coordination
+- **Changed:**
+  - `trisat_win/Trisat.Core/Engines/OsnmaLiveVerifier.cs`: remote Assisted OSNMA material can no longer activate an unsigned KROOT or replace the local EUSPA Public Key / Merkle Root; only a DSM-KROOT that verifies against the local Public Key is accepted (`LastAssistRejectionReason` explains rejections). Windows and Linux view models log the outcome.
+  - Android: bitwise results are recomputed locally from the reference bits (server verdict not trusted), expire after 30 s, are ignored while disconnected and reset on reconnect. `TYPE_GAL_I` pages are parsed in the documented 29-byte / 228-bit layout (previously only 30-byte pages were accepted, so real phones never yielded OSNMA bits). New I/NAV diagnostics card (pages, CRC OK, non-zero OSNMA, payload size, satellites).
+  - Docs: Assisted OSNMA trust model (`trisat_win/README.md`), Android device compatibility with the GPSTest database (`docs/USER_MANUAL.md`, `README.md`).
+  - Added `AGENTS.md`, `CLAUDE.md`, `.agent/rules/trisat-shared.md` and this log.
+  - Android `versionName` 2.5.0 (`versionCode` 3). Web download page (`trisat_web/src/components/Downloads.tsx`) points to `TRISAT-v2.5-debug.apk` with its SHA-256, and no longer claims OSNMA cryptographic authentication on Android. `trisat_web/dist` rebuilt with the new APK.
+- **Verified:** Android `testDebugUnitTest` (19 tests) and `assembleDebug` pass; SDR Python tests pass; `trisat_web` `npm run build` passes.
+- **Not verified:** .NET tests (no `dotnet` SDK on the Mac used); no on-device Android test yet; nothing committed.
+- **Follow-ups:**
+  - Upload `trisat_web/dist/` to trisat.jreyes13.net (server was down on 2026-12-03).
+  - The Google Drive link on the download page still points to an older APK.
+  - Field test on Pixel 6, Pixel 10 and Galaxy S22 (see `docs/USER_MANUAL.md` §5).
+  - Port the OSNMA verifier (`OsnmaLiveVerifier`) to Kotlin and Swift with the Annex A vectors.
+  - ESP32 bridge drops ~80 % of I/NAV pages over BLE (1 page / 1.2 s pacing), does not filter E1-B by `sigId`, and probably extracts the word type from the wrong bits.
+  - Android "Galileo-Only Authenticated Position" card shows hard-coded values.
+  - Merkle Root is not yet used to authenticate over-the-air Public Key renewals (DSM-PKR).

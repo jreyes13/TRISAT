@@ -1,0 +1,50 @@
+# CLAUDE.md — TRISAT Repository Guide & Engineering Context
+
+This file provides high-level context for **TRISAT (Tri-band Real-time Integrity & Satellite Authentication Terminal)** across iOS, iPadOS, macOS, Android, Windows/Linux hardware bridges, and SDR engines.
+
+> **Shared agent rules (Claude Code and Antigravity):** @AGENTS.md — read it and `docs/agents/HANDOFF.md` before starting work.
+
+---
+
+## 1. Repository Layout
+
+- `trisat_ios/` — Native **SwiftUI** app targeting **iOS, iPadOS, and macOS** (`com.jreyes13.TRISAT`, Team `LT5ANEE9LF`).
+  - `GnssViewModel.swift`: Authoritative state machine for the 3 mutually exclusive operating modes:
+    - **Mode `0` (`Internal + TLE`)**: CoreLocation coordinates + CelesTrak 24h SGP4 orbit propagator (`Sgp4OrbitPropagator.swift`). `SignalProcessingView` and `ThreatAnalysisView` stay in clean Standby (`isTelemetryActive == false`).
+    - **Mode `1` (`Bluetooth` / Direct USB)**: External physical receiver via BLE Nordic UART Service (`BluetoothManager.swift`), macOS POSIX serial (`MacSerialPortManager.swift`), or future iPadOS M-series `USBDriverKit` extension. Auto-activates Mode `1` only on initial `bluetoothManager.$isConnected` transition (never hijacks mode per-sentence).
+    - **Mode `2` (`UDP` / Simulator)**: Localhost/LAN UDP listener on port `9090` (`GnssTelemetryBridge.swift`) and in-process Galileo E1/E6 + GPS L1/L5 simulator.
+  - `OsnmaEngine.swift` & `GalileoINavMessage.swift`: Galileo I/NAV subframe & CRC-24Q parser.
+- `trisat_mac/` — Dedicated macOS Xcode project sharing the SwiftUI GNSS architecture.
+- `trisat_android/` — Native **Kotlin / Jetpack Compose** app using Android GNSS HAL (`TYPE_GAL_I` raw I/NAV frames, AGC levels, RINEX logging). Android USB Host (`UsbManager`) CDC-ACM reader for u-blox ZED-F9P / NEO-M8 in `data/gnss/usb/` (External Receiver (USB) mode).
+- `trisat_hw/` — Physical GNSS receiver firmware & cross-platform USB/UDP bridges:
+  - `esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino`: ESP32 DevKit firmware wired to u-blox ZED-F9P (`GPIO 19 RX2`, `GPIO 18 TX2`, `115200 bps`, 4096-byte RX buffer). Advertises BLE NUS (`TRISAT-GNSS-BLE`) + Wi-Fi AP (`TRISAT-GNSS` / `trisat4ever`, UDP `:9090`). Parses `UBX-RXM-SFRBX` and paces `$GALINAV` to **1 frame / 1200 ms** over BLE to avoid iOS CoreBluetooth queue saturation.
+  - `zed_f9p/f9p_bridge.py` & `f9p_factory_reset.py`: Cross-platform (**macOS, Linux, Windows**) Python USB-to-UDP `:9090` bridge and factory-reset/optimizer using `pyserial` (`list_ports`, u-blox VID `0x1546`).
+  - `sxblue/`: Geneq SXblue FTDI USB (`VID: 0x0403, PID: 0xb5a0`) UDP bridge (`:9090`).
+- `trisat_sdr/` — Python Dual-HackRF SDR engine (`E1 OSNMA`, `E6 HAS-UA`, Web UI `:8085`).
+- `docs/` — Technical manuals and architecture guides:
+  - `docs/USER_MANUAL.md`
+  - `docs/WEB_SERVER_GUIDE.md`
+  - `docs/MULTIPLATFORM_USB_ARCHITECTURE.md`
+  - `docs/USB_DRIVERKIT_IPADOS.md`
+
+---
+
+## 2. Multiplatform USB GNSS Support Matrix
+
+| Platform | Direct USB Support | Mechanism |
+| :--- | :--- | :--- |
+| **macOS** | Yes (native) | `MacSerialPortManager.swift` (`/dev/cu.usbmodem*`, `/dev/cu.usbserial*`) or `f9p_bridge.py` -> UDP `:9090` |
+| **Windows** | Yes (via bridge) | `trisat_hw/zed_f9p/f9p_bridge.py` (`COM*` via `pyserial`) -> UDP `:9090` + `trisat_sdr` Web UI `:8085` |
+| **Linux** | Yes (via bridge) | `trisat_hw/zed_f9p/f9p_bridge.py` (`/dev/ttyACM*`, `/dev/ttyUSB*`) -> UDP `:9090` + `trisat_sdr` Web UI `:8085` |
+| **Android** | Yes (native USB-C OTG) | Android USB Host API (`UsbManager` + CDC-ACM bulk endpoints) in `trisat_android/` |
+| **iPadOS (M1/M2/M4+)** | Planned (`USBDriverKit`) | `.dext` C++ extension (`com.apple.developer.driverkit.transport.usb`) + `IOUserClient` Swift bridge (iPad M-series only; **not supported on iPhone**) |
+| **iPhone (iOS)** | No (Apple restriction) | Wireless via ESP32 BLE (`TRISAT-GNSS-BLE`) or Wi-Fi UDP (`:9090`) |
+
+---
+
+## 3. Key Engineering Invariants
+
+1. **No Mode Hijacking:** `GnssViewModel.selectedMode` is authoritative. Incoming NMEA/UDP packets must only be processed when their corresponding mode is active (`selectedMode == 1` for BLE/USB, `selectedMode == 2` for UDP/Simulator).
+2. **Standby Consistency:** When `selectedMode == 0`, both `SignalProcessingView` and `ThreatAnalysisView` must display their Standby screens (`isTelemetryActive == false`).
+3. **BLE Stability:** Never burst unpaced `UBX-RXM-SFRBX` / `$GALINAV` frames over ESP32 BLE; keep the 1200 ms pacing in `esp32_hybrid_bridge.ino`. Known limitation: this pacing forwards only about 1 in 5 I/NAV pages, so OSNMA over BLE is incomplete; replace it only with a measured, throughput-tested alternative.
+4. **Language:** Keep all UI strings, comments, logs, and documentation in English.

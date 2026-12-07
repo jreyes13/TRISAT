@@ -6,52 +6,73 @@ struct DashboardView: View {
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @State private var isCopied: Bool = false
 
+    /// Window width measured by the GeometryReader in `body` (macOS only).
+    @State private var windowWidth: CGFloat = 1200
+
     private var isWideLayout: Bool {
         #if os(macOS)
-        return true
+        // Like the Windows/Linux dashboard: two columns while each one keeps about 360 pt.
+        return windowWidth >= 760
         #else
         return horizontalSizeClass == .regular
         #endif
     }
-    
+
+    /// Height given to the two dashboard columns so they fill the window, like the Windows
+    /// AdaptiveScrollViewer (star-sized rows, MinContentHeight). Below the minimum the page scrolls.
+    private func columnsHeight(for size: CGSize) -> CGFloat? {
+        #if os(macOS)
+        let headerAndPadding: CGFloat = 110
+        return max(size.height - headerAndPadding, 640)
+        #else
+        return nil
+        #endif
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                // Compact Desktop Header Banner
-                topHeaderBanner
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 12) {
+                    // Compact Desktop Header Banner
+                    topHeaderBanner
 
-                if isWideLayout {
-                    // macOS & iPad 2-Column Side-by-Side Layout Fitted to Screen
-                    HStack(alignment: .top, spacing: 14) {
-                        // Left Column: Skyplot, Constellation Filters, & Constellation Matrix
-                        VStack(spacing: 12) {
-                            skyPlotSection(height: 250)
-                            constellationSummaryGridSection
+                    if isWideLayout {
+                        let fillHeight = columnsHeight(for: geometry.size)
+                        // macOS & iPad 2-Column Side-by-Side Layout Fitted to Screen
+                        HStack(alignment: .top, spacing: 14) {
+                            // Left Column: Skyplot (fills the free height), Constellation Matrix
+                            VStack(spacing: 12) {
+                                skyPlotSection(height: fillHeight == nil ? 250 : nil)
+                                constellationSummaryGridSection
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: fillHeight == nil ? nil : .infinity, alignment: .top)
+
+                            // Right Column: Position Telemetry, DOP Geometry, Map (fills the free height)
+                            VStack(spacing: 12) {
+                                positionTelemetrySection
+                                dopGeometrySection
+                                MiniMapView(coordinate: viewModel.currentCoordinate, mapHeight: fillHeight == nil ? 160 : nil)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: fillHeight == nil ? nil : .infinity, alignment: .top)
                         }
-                        .frame(maxWidth: .infinity)
-
-                        // Right Column: Position Telemetry, DOP Geometry, & Geospatial Map
-                        VStack(spacing: 12) {
+                        .frame(height: fillHeight)
+                        .padding(.horizontal, 16)
+                    } else {
+                        // Compact 1-Column Vertical Layout
+                        VStack(spacing: 14) {
+                            skyPlotSection(height: 220)
                             positionTelemetrySection
+                            constellationSummaryGridSection
                             dopGeometrySection
                             MiniMapView(coordinate: viewModel.currentCoordinate)
                         }
-                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal)
                     }
-                    .padding(.horizontal, 16)
-                } else {
-                    // Compact 1-Column Vertical Layout
-                    VStack(spacing: 14) {
-                        skyPlotSection(height: 220)
-                        positionTelemetrySection
-                        constellationSummaryGridSection
-                        dopGeometrySection
-                        MiniMapView(coordinate: viewModel.currentCoordinate)
-                    }
-                    .padding(.horizontal)
                 }
+                .padding(.bottom, 16)
             }
-            .padding(.bottom, 16)
+            .onAppear { windowWidth = geometry.size.width }
+            .onChange(of: geometry.size.width) { _, newWidth in windowWidth = newWidth }
         }
         .onAppear { viewModel.start() }
     }
@@ -70,10 +91,10 @@ struct DashboardView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("TRISAT — Multi-Constellation GNSS & Security Suite")
-                            .font(.headline)
+                            .font(.tHeadline)
                             .fontWeight(.bold)
                         Text("Galileo OSNMA v1.1 • E6 HAS-UA v2.0 • 4-Constellation Skyplot & CelesTrak SGP4")
-                            .font(.caption)
+                            .font(.tCaption)
                             .foregroundColor(.secondary)
                     }
 
@@ -100,12 +121,12 @@ struct DashboardView: View {
                     // Line 2: Full-width Title & Subtitle
                     VStack(alignment: .leading, spacing: 2) {
                         Text("TRISAT — Multi-Constellation GNSS & Security Suite")
-                            .font(.subheadline)
+                            .font(.tSubheadline)
                             .fontWeight(.bold)
                             .fixedSize(horizontal: false, vertical: true)
 
                         Text("Galileo OSNMA v1.1 • E6 HAS-UA v2.0 • 4-Constellation SGP4")
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .foregroundColor(.secondary)
                     }
                 }
@@ -122,7 +143,7 @@ struct DashboardView: View {
     private var headerPills: some View {
         HStack(spacing: 6) {
             Text(modeBadgeTitle)
-                .font(.system(size: 9.5, weight: .bold))
+                .font(.scaled(size: 9.5, weight: .bold))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Color.cyan.opacity(0.18))
@@ -131,7 +152,7 @@ struct DashboardView: View {
 
             if viewModel.simulatedThreatMode != .nominal {
                 Text(viewModel.simulatedThreatMode.badgeText)
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.scaled(size: 9.5, weight: .bold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(Color.red.opacity(0.22))
@@ -152,17 +173,18 @@ struct DashboardView: View {
 
     // MARK: - Component Sections
 
-    private func skyPlotSection(height: CGFloat) -> some View {
+    /// `height == nil`: the skyplot takes all the height its column leaves free (minimum 250 pt).
+    private func skyPlotSection(height: CGFloat?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "globe.americas.fill")
                     .foregroundColor(.cyan)
                 Text("Open Sky Satellite View")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
                 Text(viewModel.skySourceLabel)
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -184,11 +206,11 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("Orbit Propagation Offset:")
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .foregroundColor(.secondary)
                         Spacer()
                         Text(String(format: "%+.1f h (±12h)", viewModel.timeOffsetHours))
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .fontWeight(.bold)
                             .foregroundColor(.cyan)
                     }
@@ -207,6 +229,7 @@ struct DashboardView: View {
                 .padding(.vertical, 2)
         }
         .padding(12)
+        .frame(maxHeight: height == nil ? .infinity : nil, alignment: .top)
         .background(Color.gray.opacity(0.08))
         .cornerRadius(14)
     }
@@ -217,11 +240,11 @@ struct DashboardView: View {
                 Image(systemName: "location.fill")
                     .foregroundColor(.blue)
                 Text("Position & Telemetry")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
                 Text(isCopied ? "COPIED!" : "3D FIX (\(viewModel.numSatellitesInFix) SVs)")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -231,11 +254,11 @@ struct DashboardView: View {
             }
 
             Text(viewModel.locationText)
-                .font(.system(.body, design: .monospaced))
+                .font(.styled(.body, design: .monospaced))
                 .fontWeight(.semibold)
 
             Text(viewModel.accuracyText)
-                .font(.caption)
+                .font(.tCaption)
                 .foregroundColor(.gray)
                 .lineLimit(1)
 
@@ -259,7 +282,7 @@ struct DashboardView: View {
                         Image(systemName: "doc.on.doc")
                         Text("Copy Coords")
                     }
-                    .font(.caption.weight(.bold))
+                    .font(.tCaption.weight(.bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                     .background(Color.blue)
@@ -283,7 +306,7 @@ struct DashboardView: View {
                         Image(systemName: "map")
                         Text("Apple Maps")
                     }
-                    .font(.caption.weight(.bold))
+                    .font(.tCaption.weight(.bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                     .background(Color.gray.opacity(0.2))
@@ -307,11 +330,11 @@ struct DashboardView: View {
                 Image(systemName: "chart.bar.fill")
                     .foregroundColor(.cyan)
                 Text("Constellation Signal Matrix")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
                 Text("4 NETWORKS")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
             }
@@ -364,11 +387,11 @@ struct DashboardView: View {
                 Image(systemName: "scope")
                     .foregroundColor(isDegraded ? .orange : .blue)
                 Text("DOP Geometry Quality")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
                 Text(isDegraded ? "DEGRADED GEOMETRY" : "EXCELLENT 3D")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -399,9 +422,9 @@ struct FilterToggleChip: View {
         Button(action: { isSelected.toggle() }) {
             HStack(spacing: 4) {
                 Image(systemName: iconName)
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.scaled(size: 10, weight: .bold))
                 Text(title)
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.scaled(size: 11, weight: .bold))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
@@ -429,22 +452,22 @@ struct ConstellationStatTile: View {
                     .fill(color)
                     .frame(width: 8, height: 8)
                 Text(name)
-                    .font(.caption)
+                    .font(.tCaption)
                     .fontWeight(.bold)
                 Spacer()
                 Text("\(count) SVs")
-                    .font(.caption)
+                    .font(.tCaption)
                     .fontWeight(.bold)
                     .foregroundColor(color)
             }
             HStack {
                 Text("Avg: \(avgCno)")
-                    .font(.system(size: 10))
+                    .font(.scaled(size: 10))
                     .foregroundColor(.secondary)
                 Spacer()
                 if dualCount > 0 {
                     Text("\(dualCount) 2F")
-                        .font(.system(size: 8.5, weight: .black))
+                        .font(.scaled(size: 8.5, weight: .black))
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(color.opacity(0.25))
@@ -467,14 +490,14 @@ struct DopMetricTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
-                .font(.caption2)
+                .font(.tCaption2)
                 .fontWeight(.bold)
                 .foregroundColor(.secondary)
             Text(value)
-                .font(.system(.subheadline, design: .monospaced))
+                .font(.styled(.subheadline, design: .monospaced))
                 .fontWeight(.bold)
             Text(sub)
-                .font(.system(size: 9))
+                .font(.scaled(size: 9))
                 .foregroundColor(.gray)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

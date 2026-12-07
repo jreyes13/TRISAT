@@ -30,15 +30,62 @@
     .font-mono { font-family: 'JetBrains Mono', monospace; }
     .glow-cyan { text-shadow: 0 0 20px rgba(0, 210, 255, 0.45); }
     .border-glow:hover { border-color: rgba(0, 210, 255, 0.4); box-shadow: 0 0 25px rgba(0, 210, 255, 0.15); }
+
+    [data-theme="light"] body { background-color: #f8fafc !important; color: #0f172a !important; }
+    [data-theme="light"] header { background-color: rgba(255, 255, 255, 0.94) !important; border-bottom-color: #e2e8f0 !important; box-shadow: 0 1px 3px rgba(0,0,0,0.03); }
+    [data-theme="light"] footer { background-color: #ffffff !important; border-top-color: #e2e8f0 !important; color: #64748b !important; }
+    [data-theme="light"] .text-white { color: #0f172a !important; }
+    [data-theme="light"] .text-slate-100,
+    [data-theme="light"] .text-slate-200 { color: #1e293b !important; }
+    [data-theme="light"] .text-slate-300 { color: #334155 !important; }
+    [data-theme="light"] .text-slate-400 { color: #64748b !important; }
+    [data-theme="light"] .text-cyan-300 { color: #0891b2 !important; }
+    [data-theme="light"] .text-cyan-400 { color: #0e7490 !important; }
+    [data-theme="light"] .text-emerald-300 { color: #059669 !important; }
+    [data-theme="light"] .text-emerald-400 { color: #047857 !important; }
+    [data-theme="light"] .text-purple-400 { color: #7e22ce !important; }
+    [data-theme="light"] .text-amber-400 { color: #b45309 !important; }
+    [data-theme="light"] .glow-cyan { text-shadow: none !important; }
+
+    [data-theme="light"] .bg-space,
+    [data-theme="light"] .bg-\[\#070a12\],
+    [data-theme="light"] .bg-\[\#090d16\],
+    [data-theme="light"] .bg-\[\#05070d\] { background-color: #f8fafc !important; }
+
+    [data-theme="light"] .bg-card,
+    [data-theme="light"] .bg-\[\#0e1726\],
+    [data-theme="light"] .bg-\[\#0e1726\]\/70,
+    [data-theme="light"] .bg-\[\#070a12\]\/80,
+    [data-theme="light"] .bg-slate-900,
+    [data-theme="light"] .bg-slate-900\/80 { background-color: #ffffff !important; border-color: #e2e8f0 !important; box-shadow: 0 4px 20px -2px rgba(0,0,0,0.05) !important; }
+
+    [data-theme="light"] .bg-cyan-950\/60 { background-color: #cffafe !important; border-color: #a5f3fc !important; color: #0e7490 !important; }
+    [data-theme="light"] .bg-amber-950\/60 { background-color: #fef3c7 !important; border-color: #fde68a !important; color: #92400e !important; }
+    [data-theme="light"] .bg-purple-950\/60 { background-color: #f3e8ff !important; border-color: #e9d5ff !important; color: #6b21a8 !important; }
+    [data-theme="light"] .bg-white\/5 { background-color: #f1f5f9 !important; border-color: #e2e8f0 !important; }
+    [data-theme="light"] .bg-white\/10 { background-color: #e2e8f0 !important; border-color: #cbd5e1 !important; }
+    [data-theme="light"] .bg-white\/\[0\.03\] { background-color: #f8fafc !important; border-color: #e2e8f0 !important; }
+    [data-theme="light"] .border-white\/10, [data-theme="light"] .border-white\/5 { border-color: #e2e8f0 !important; }
   </style>
+  <script>
+    (function() {
+      const savedTheme = localStorage.getItem('theme') || localStorage.getItem('jreyes13_theme') || localStorage.getItem('wine3ai_theme') || 'dark';
+      if (savedTheme === 'light') {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.setAttribute('data-theme', 'light');
+      } else {
+        document.documentElement.classList.add('dark');
+      }
+    })();
+  </script>
 </head>
 <body class="selection:bg-cyan-500 selection:text-black min-h-screen flex flex-col justify-between">
   <!-- Top Navigation -->
   <header class="border-b border-white/10 bg-[#070a12]/80 backdrop-blur-md sticky top-0 z-50">
     <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
       <a href="/" class="flex items-center gap-3 group">
-        <img src="assets/app_icon.png" alt="TRISAT App Icon" class="w-10 h-10 rounded-xl border border-cyan-500/40 group-hover:border-cyan-400 transition-colors shadow-md shadow-cyan-950/40 object-cover">
-        <span class="text-xl font-extrabold tracking-wider text-white font-mono">TRI<span class="text-cyan-400">SAT</span></span>
+        <img src="assets/TRIsat_logo.svg?v=20261119_v2" alt="TRISAT — Triqueta Oficial" class="w-11 h-11 rounded-xl border border-[#BA9857]/40 group-hover:border-[#BA9857] transition-colors shadow-md object-contain p-1 bg-slate-900/80">
+        <span class="text-xl font-extrabold tracking-wider font-mono"><span class="text-[#BA9857]">TRI</span><span class="text-cyan-400">SAT</span></span>
       </a>
       <nav class="flex items-center gap-4 sm:gap-6 text-sm font-medium">
         <a href="#triads" class="hidden sm:inline text-slate-300 hover:text-cyan-400 transition-colors">Architecture</a>
@@ -55,6 +102,7 @@
           <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
           GitHub
         </a>
+        <button id="btn-theme-toggle" class="p-2 rounded-lg text-slate-400 hover:text-cyan-400 transition text-base" title="Toggle theme">🌙</button>
       </nav>
     </div>
   </header>
@@ -62,18 +110,31 @@
   <!-- Hero Section -->
   <main class="max-w-6xl mx-auto px-6 py-16 flex-1 w-full">
     <div class="text-center max-w-3xl mx-auto mb-16">
-      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono mb-6">
-        <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
-        Multiplatform GNSS Intelligence Application
+      <!-- Isotipo Triqueta Central Oficial TRISAT -->
+      <div class="flex flex-col items-center justify-center mb-6">
+        <div class="relative group cursor-pointer">
+          <div class="absolute -inset-2 bg-gradient-to-r from-[#BA9857] via-[#17576B] to-[#819B7E] rounded-full blur-2xl opacity-40 group-hover:opacity-75 transition duration-500"></div>
+          <img src="assets/TRIsat_logo.svg?v=20261119_v2" alt="TRISAT — Isotipo Oficial Triqueta" class="relative w-28 h-28 sm:w-36 sm:h-36 mx-auto drop-shadow-[0_15px_30px_rgba(23,87,107,0.5)] transition-all duration-300 group-hover:scale-105">
+        </div>
+        <!-- Suite Attribution Pill -->
+        <div class="mt-4 inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#0e1726]/90 border border-[#BA9857]/30 text-[11px] font-mono text-slate-300 shadow-sm">
+          <span class="w-2 h-2 rounded-full bg-[#BA9857] animate-pulse"></span>
+          <span>Suite Tecnológica jreyes13: <strong class="text-[#BA9857]">TRIsat</strong> · <strong class="text-[#B9995D]">ST3LLA</strong> · <strong class="text-[#B08D4B]">WINE³ai</strong></span>
+        </div>
       </div>
-      <h1 class="text-4xl sm:text-6xl font-black tracking-tight text-white mb-6">
-        TRISAT
+
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#17576B]/25 border border-[#17576B]/50 text-cyan-200 text-xs font-mono mb-6 shadow-inner">
+        <span class="w-2 h-2 rounded-full bg-[#BA9857]"></span>
+        Signal Processing & PNT Engineering · GNSS Authentication
+      </div>
+      <h1 class="text-4xl sm:text-6xl font-black tracking-tight text-white mb-6 font-mono flex items-baseline justify-center gap-1">
+        <span class="text-[#BA9857]">TRI</span><span class="text-cyan-400">SAT</span>
       </h1>
       <p class="text-xl text-cyan-400 font-mono mb-4 glow-cyan">
         Tri-band Real-time Integrity & Satellite Authentication Terminal
       </p>
       <p class="text-slate-400 leading-relaxed text-base sm:text-lg mb-8">
-        Advanced multiplatform GNSS laboratory engineered for real-time Galileo OSNMA cryptographic authentication, Galileo High Accuracy Service (HAS PPP), multi-constellation RF telemetry, and dynamic anti-spoofing diagnostics.
+        Advanced multiplatform GNSS laboratory engineered for signal processing and PNT engineering: analysing raw GNSS data in real-time to compute and deliver verified authentication levels, Galileo OS-NMA cryptographic validation, Galileo High Accuracy Service (HAS PPP), and dynamic RF anti-spoofing telemetry.
       </p>
       <div class="flex flex-wrap items-center justify-center gap-4">
         <a href="/app/" target="_blank" rel="noopener noreferrer" class="px-6 py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-slate-950 font-extrabold shadow-xl shadow-cyan-500/25 hover:brightness-110 transition-all font-mono text-sm flex items-center gap-2">
@@ -208,15 +269,48 @@
   <!-- Footer -->
   <footer class="border-t border-white/10 py-8 bg-[#05070d] text-center text-xs text-slate-500 font-mono">
     <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-      <div class="flex items-center gap-2">
-        <span>TRISAT</span>
+      <div class="flex items-center gap-2.5">
+        <img src="assets/TRIsat_logo.svg?v=20261119_v2" alt="TRISAT" class="w-5 h-5 object-contain">
+        <span class="font-bold text-slate-300"><span class="text-[#BA9857]">TRI</span><span class="text-cyan-400">SAT</span></span>
         <span>•</span>
-        <a href="https://jreyes13.net" class="text-slate-400 hover:text-cyan-400 transition-colors">jreyes13.net</a>
+        <a href="https://jreyes13.net" class="text-slate-400 hover:text-[#BA9857] transition-colors">Suite jreyes13.net</a>
       </div>
       <div>
         <span>Authenticated Earth Intelligence • Galileo OSNMA & HAS</span>
       </div>
     </div>
   </footer>
+
+  <script>
+    (function() {
+      const themeBtn = document.getElementById('btn-theme-toggle');
+      if (!themeBtn) return;
+      const updateIcon = (isDark) => {
+        themeBtn.innerHTML = isDark ? '🌙' : '☀️';
+      };
+      const isDarkInit = !document.documentElement.getAttribute('data-theme');
+      updateIcon(isDarkInit);
+
+      themeBtn.addEventListener('click', () => {
+        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        const nextTheme = isLight ? 'dark' : 'light';
+        if (nextTheme === 'light') {
+          document.documentElement.setAttribute('data-theme', 'light');
+          document.documentElement.classList.remove('dark');
+          localStorage.setItem('theme', 'light');
+          localStorage.setItem('jreyes13_theme', 'light');
+          localStorage.setItem('wine3ai_theme', 'light');
+          updateIcon(false);
+        } else {
+          document.documentElement.removeAttribute('data-theme');
+          document.documentElement.classList.add('dark');
+          localStorage.setItem('theme', 'dark');
+          localStorage.setItem('jreyes13_theme', 'dark');
+          localStorage.setItem('wine3ai_theme', 'dark');
+          updateIcon(true);
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

@@ -14,9 +14,9 @@ enum class GnssReceiverMode(
     ),
     EXTERNAL_HARDWARE(
         id = 1,
-        title = "External Receiver / Bluetooth",
-        badge = "EXTERNAL / BT",
-        subtitle = "External Bluetooth GNSS receiver (SXBlue/RTK) or local UDP bridge (:9090)"
+        title = "External Receiver (USB)",
+        badge = "EXTERNAL / USB",
+        subtitle = "u-blox receiver (ZED-F9P, NEO-M8) on the USB-C port (USB OTG): NMEA + raw Galileo I/NAV"
     ),
     SIMULATION_TLE(
         id = 2,

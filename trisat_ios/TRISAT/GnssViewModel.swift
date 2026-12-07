@@ -145,9 +145,11 @@ class GnssViewModel: ObservableObject {
         numDualFrequencySatellites > 0
     }
 
-    init(repository: GnssRepository = GnssRepository(), bluetoothManager: BluetoothManager = BluetoothManager()) {
-        self.repository = repository
-        self.bluetoothManager = bluetoothManager
+    // Defaults are created inside the initializer: default-argument expressions run outside the
+    // main actor, and both types are main-actor isolated (SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor).
+    init(repository: GnssRepository? = nil, bluetoothManager: BluetoothManager? = nil) {
+        self.repository = repository ?? GnssRepository()
+        self.bluetoothManager = bluetoothManager ?? BluetoothManager()
         setupBindings()
         startTrackingEngine()
         updateSatellites()
@@ -638,7 +640,8 @@ class GnssViewModel: ObservableObject {
             }
             if let p = parsed, p.crcValid {
                 enriched.crcValid = true
-                if p.hasNonZeroOsnma {
+                // OSNMA is only broadcast on E1-B; the E5b-I field is not OSNMA and must not be cross-checked.
+                if p.hasNonZeroOsnma && !msg.band.contains("E5") {
                     enriched.osnma40Hex = p.osnma40Hex
                 }
                 if let gst = p.decodedGst {

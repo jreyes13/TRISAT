@@ -7,54 +7,88 @@ struct DashboardView: View {
     @State private var isCopied: Bool = false
     
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                // Header Banner Logo
-                HStack {
-                    Spacer()
-                    Image("AppLogo")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: horizontalSizeClass == .regular ? 420 : .infinity)
-                    Spacer()
-                }
-                .padding(.horizontal)
-                .padding(.top, 8)
+        GeometryReader { proxy in
+            let availableHeight = proxy.size.height
+            let isWide = horizontalSizeClass == .regular || proxy.size.width >= 720
+            let canFitWithoutScroll = availableHeight >= 640
 
-                if horizontalSizeClass == .regular {
-                    // iPad 2-Column Side-by-Side Layout
-                    HStack(alignment: .top, spacing: 18) {
-                        // Left Column: Skyplot, Filters, & Constellation Stats Grid
-                        VStack(spacing: 16) {
-                            skyPlotSection(height: 320)
-                            constellationSummaryGridSection
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        // Right Column: Telemetry, DOP Geometry, & MiniMap
-                        VStack(spacing: 16) {
-                            positionTelemetrySection
-                            dopGeometrySection
-                            MiniMapView(coordinate: viewModel.effectiveCoordinate)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .padding(.horizontal)
-                } else {
-                    // iPhone 1-Column Vertical Layout
-                    VStack(spacing: 16) {
-                        skyPlotSection(height: 220)
-                        positionTelemetrySection
-                        constellationSummaryGridSection
-                        dopGeometrySection
-                        MiniMapView(coordinate: viewModel.effectiveCoordinate)
-                    }
-                    .padding(.horizontal)
+            // Adaptive viewport filling matching Windows & Linux AdaptiveScrollViewer:
+            // When the window is large, stretch modules to fill 100% of the viewport (no scrollbars).
+            // When resized below 640px, automatically enable smooth vertical scrolling.
+            if canFitWithoutScroll && isWide {
+                adaptiveDashboardContent(availableHeight: availableHeight)
+            } else {
+                ScrollView {
+                    scrollableDashboardContent(isWide: isWide)
                 }
             }
-            .padding(.bottom, 24)
         }
         .onAppear { viewModel.start() }
+    }
+
+    // MARK: - Adaptive 100% Viewport Layout (Desktop / Fullscreen Mode)
+
+    private func adaptiveDashboardContent(availableHeight: CGFloat) -> some View {
+        // Space distribution matching Windows/Linux MainWindow.xaml:
+        // Left Column: SkyPlot (Height="*") + Constellation Matrix (Auto, ~155px)
+        // Right Column: Position & Telemetry (~120px) + DOP (~90px) + MiniMap (Height="*")
+        let verticalPadding: CGFloat = 28
+        let netHeight = availableHeight - verticalPadding
+        
+        let skyPlotH = max(260, netHeight - 240)
+        let miniMapH = max(180, netHeight - 270)
+
+        return HStack(alignment: .top, spacing: 14) {
+            // Left Column
+            VStack(spacing: 12) {
+                skyPlotSection(height: skyPlotH)
+                constellationSummaryGridSection
+            }
+            .frame(maxWidth: .infinity)
+
+            // Right Column
+            VStack(spacing: 12) {
+                positionTelemetrySection
+                dopGeometrySection
+                MiniMapView(coordinate: viewModel.effectiveCoordinate, height: miniMapH)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+    }
+
+    // MARK: - Compact / Scrollable Layout (Small Windows)
+
+    private func scrollableDashboardContent(isWide: Bool) -> some View {
+        VStack(spacing: 16) {
+            if isWide {
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(spacing: 14) {
+                        skyPlotSection(height: 320)
+                        constellationSummaryGridSection
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    VStack(spacing: 14) {
+                        positionTelemetrySection
+                        dopGeometrySection
+                        MiniMapView(coordinate: viewModel.effectiveCoordinate, height: 180)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            } else {
+                VStack(spacing: 14) {
+                    skyPlotSection(height: 240)
+                    positionTelemetrySection
+                    constellationSummaryGridSection
+                    dopGeometrySection
+                    MiniMapView(coordinate: viewModel.effectiveCoordinate, height: 160)
+                }
+            }
+        }
+        .padding(14)
+        .padding(.bottom, 16)
     }
 
     // MARK: - Component Sections

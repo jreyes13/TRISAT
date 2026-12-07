@@ -29,7 +29,7 @@ struct BleDevicePickerSheet: View {
                 }
                 .padding(.horizontal)
                 .padding(.top, 10)
-                .onChange(of: filterTrisatOnly) { newValue in
+                .onChange(of: filterTrisatOnly) { _, newValue in
                     bluetoothManager.startScanning(trisatOnly: newValue)
                 }
 
@@ -104,7 +104,7 @@ struct BleDevicePickerSheet: View {
                             .frame(height: 140)
                             .background(Color.black)
                             .cornerRadius(8)
-                            .onChange(of: bluetoothManager.debugLogs.count) { _ in
+                            .onChange(of: bluetoothManager.debugLogs.count) {
                                 if let lastIndex = bluetoothManager.debugLogs.indices.last {
                                     proxy.scrollTo(lastIndex, anchor: .bottom)
                                 }
@@ -132,7 +132,7 @@ struct BleDevicePickerSheet: View {
                 }
             }
         }
-        .onChange(of: bluetoothManager.isConnected) { connected in
+        .onChange(of: bluetoothManager.isConnected) { _, connected in
             if connected {
                 dismiss()
             }

@@ -22,7 +22,7 @@ enum class OsnmaStatus(
     ),
     FAILED(
         label = "AUTH FAILED",
-        description = "Galileo cryptographic signature verification failed - potential message tampering."
+        description = "Live Galileo OSNMA bits disagreed with the Assisted OSNMA reference, or GST time spoofing was detected - potential spoofing or meaconing."
     ),
     SIMULATED(
         label = "SIMULATED",

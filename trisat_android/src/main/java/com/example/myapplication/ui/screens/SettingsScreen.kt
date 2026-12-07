@@ -45,6 +45,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.example.myapplication.data.gnss.usb.UsbReceiverState
+import com.example.myapplication.data.gnss.usb.UsbReceiverStatus
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -109,6 +111,7 @@ fun SettingsScreen(
 
     val isMockMode by gnssViewModel.isMockMode.collectAsState()
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
+    val usbState by gnssViewModel.usbReceiverState.collectAsState()
     val isTleDownloading by gnssViewModel.tleDownloader.isDownloading.collectAsState()
     val totalTleCount by gnssViewModel.tleDownloader.totalTleCount.collectAsState()
     val galileoCount by gnssViewModel.tleDownloader.galileoCount.collectAsState()
@@ -236,6 +239,13 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Section 1b: External USB receiver (visible in EXTERNAL_HARDWARE mode)
+        if (receiverMode == GnssReceiverMode.EXTERNAL_HARDWARE) {
+            item {
+                UsbReceiverCard(state = usbState, onConnect = { gnssViewModel.reconnectUsbReceiver() })
             }
         }
 
@@ -662,5 +672,68 @@ fun ConstellationTleBadge(
 fun SettingsScreenPreview() {
     TRISATTheme {
         SettingsScreen()
+    }
+}
+
+@Composable
+fun UsbReceiverCard(state: UsbReceiverState, onConnect: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "USB GNSS Receiver",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                val streaming = state.status == UsbReceiverStatus.STREAMING
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (streaming) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = state.status.name.replace('_', ' '),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = if (streaming) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = state.status.label + (state.lastError?.let { ": $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            InfoRow("Device", state.deviceName ?: "—")
+            InfoRow("Firmware (UBX-MON-VER)", state.firmware ?: "—")
+            InfoRow("Bytes read", state.bytesRead.toString())
+            InfoRow("NMEA sentences", state.nmeaSentences.toString())
+            InfoRow("UBX messages", state.ubxMessages.toString())
+            InfoRow("Galileo SFRBX pages", state.galileoSfrbxPages.toString())
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Plug the receiver into the USB-C port with an OTG cable or adapter. Galileo I/NAV pages " +
+                    "appear in the Signal Monitor I/NAV diagnostics card. OSNMA bits are cross-checked bitwise " +
+                    "against an Assisted OSNMA server; no OSNMA cryptography runs on Android yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (state.status != UsbReceiverStatus.STREAMING && state.status != UsbReceiverStatus.CONNECTING) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
+                    Text("Connect USB receiver")
+                }
+            }
+        }
     }
 }

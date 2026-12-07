@@ -35,7 +35,12 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     static let nordicUartRxCharUUID  = CBUUID(string: "6E400002-B5A3-F393-E0A9-E50E24DCCA9E")
     static let nordicUartTxCharUUID  = CBUUID(string: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E")
 
-    private var centralManager: CBCentralManager!
+    /// Created on first use. On macOS that is only when the user presses a scan button.
+    private var centralManager: CBCentralManager?
+    /// True once the user asked to scan; CoreBluetooth then scans as soon as it reports poweredOn.
+    private var scanRequested = false
+    /// macOS: false until the user presses a Bluetooth scan button. Nothing Bluetooth runs before that.
+    @Published private(set) var isBluetoothActivated = false
     private var connectedPeripheral: CBPeripheral?
     private var writableCharacteristic: CBCharacteristic?
 
@@ -68,7 +73,21 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
 
     override init() {
         super.init()
+        #if os(macOS)
+        // macOS: no CBCentralManager, no scan and no accessory observers until the user presses
+        // "Scan BLE" (startScanning). Creating CBCentralManager is what powers up Bluetooth access.
+        logDebug("BluetoothManager initialized. Bluetooth stays off until a scan is requested.")
+        #else
+        scanRequested = true // iOS keeps scanning automatically once Bluetooth is on
+        activateBluetooth()
+        #endif
+    }
+
+    /// Creates the CoreBluetooth central and the accessory observers. Idempotent.
+    func activateBluetooth() {
+        guard centralManager == nil else { return }
         centralManager = CBCentralManager(delegate: self, queue: nil)
+        isBluetoothActivated = true
 
         NotificationCenter.default.addObserver(
             self,
@@ -83,7 +102,7 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             object: nil
         )
         EAAccessoryManager.shared().registerForLocalNotifications()
-        logDebug("BluetoothManager initialized. Registering EAAccessory observers.")
+        logDebug("Bluetooth activated. Registering EAAccessory observers.")
     }
     
     func logDebug(_ message: String) {
@@ -124,6 +143,8 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
 
     func startScanning(trisatOnly: Bool = false) {
+        activateBluetooth()
+        scanRequested = true
         discoveredPeripherals.removeAll()
         isScanning = true
         filterTrisatOnly = trisatOnly
@@ -134,16 +155,18 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         refreshSystemMfiAccessories()
 
         // 2. Scan BLE Advertisements via CBCentralManager
+        guard let centralManager = centralManager else { return }
         if centralManager.state == .poweredOn {
             logDebug("CBCentralManager: Scanning BLE peripherals...")
             centralManager.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
         } else {
-            logDebug("CBCentralManager not PoweredOn (State: \(centralManager.state.rawValue))")
+            logDebug("CBCentralManager not PoweredOn yet (State: \(centralManager.state.rawValue)); scan starts when it powers on.")
         }
     }
     
     func stopScanning() {
-        centralManager.stopScan()
+        scanRequested = false
+        centralManager?.stopScan()
         isScanning = false
         logDebug("stopScanning() invoked.")
     }
@@ -177,7 +200,7 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
 
         // Retrieve connected CoreBluetooth peripherals
-        if centralManager != nil && centralManager.state == .poweredOn {
+        if let centralManager = centralManager, centralManager.state == .poweredOn {
             let connected = centralManager.retrieveConnectedPeripherals(withServices: [
                 CBUUID(string: "1800"),
                 CBUUID(string: "180A"),
@@ -222,7 +245,7 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         } else if let peripheral = item.peripheral {
             connectedPeripheral = peripheral
             connectedPeripheral?.delegate = self
-            centralManager.connect(peripheral, options: [
+            centralManager?.connect(peripheral, options: [
                 CBConnectPeripheralOptionNotifyOnDisconnectionKey: true
             ])
         }
@@ -279,7 +302,7 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func disconnect() {
         logDebug("Disconnecting active receiver...")
         if let peripheral = connectedPeripheral {
-            centralManager.cancelPeripheralConnection(peripheral)
+            centralManager?.cancelPeripheralConnection(peripheral)
         }
 
         eaInputStream?.close()
@@ -424,8 +447,8 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
 
         DispatchQueue.main.async {
             self.isBluetoothOn = (central.state == .poweredOn)
-            if central.state == .poweredOn {
-                self.startScanning(trisatOnly: false)
+            if central.state == .poweredOn && self.scanRequested {
+                self.startScanning(trisatOnly: self.filterTrisatOnly)
             }
         }
     }
@@ -562,7 +585,11 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
            let submsgId = json["submsgId"] as? Int,
            let hexPayload = json["hex"] as? String {
 
-            let rawData = Data((0..<30).map { _ in UInt8.random(in: 0...255) })
+            // Use the payload the receiver sent; drop the frame if it is not valid hex.
+            guard let rawData = GalileoINavMessage.decodeHexPayload(hexPayload) else {
+                logDebug("I/NAV JSON frame dropped: invalid hex payload for E\(svid)")
+                return
+            }
             let msg = GalileoINavMessage(
                 svid: svid,
                 submessageId: submsgId,

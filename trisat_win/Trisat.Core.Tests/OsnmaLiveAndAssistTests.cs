@@ -238,7 +238,13 @@ public sealed class OsnmaLiveAndAssistTests
         Assert.NotNull(assistMat);
         Assert.Equal(OsnmaEngine.AnnexAMerkleRoot, assistMat.MerkleRootHex);
 
+        // The client must hold its own trusted EUSPA Public Key; the Assist server is not a trust anchor.
         var clientVerifier = new OsnmaLiveVerifier(refClock);
+        clientVerifier.ApplyAssistMaterial(new OsnmaAssistMaterial(
+            MerkleRootHex: OsnmaEngine.AnnexAMerkleRoot,
+            PublicKeyId: 2,
+            PublicKeyCompressedHex: OsnmaEngine.AnnexANpkCompressed,
+            Source: "EUSPA XML"), isAssistedSource: false);
         bool bootstrapped = clientVerifier.ApplyAssistMaterial(assistMat, isAssistedSource: true);
         Assert.True(bootstrapped);
         Assert.True(clientVerifier.GetSummary(true).HasVerifiedKroot);
@@ -288,6 +294,98 @@ public sealed class OsnmaLiveAndAssistTests
         Assert.True(spoofEval.IsSpoofingRisk);
         Assert.Contains("MISMATCH", spoofEval.OsnmaStatusText);
         Assert.True(spoofEval.ThreatScore >= 45);
+    }
+
+    private static OsnmaLiveVerifier NewVerifierWithLocalAnnexAKeys()
+    {
+        var verifier = new OsnmaLiveVerifier();
+        verifier.ApplyAssistMaterial(new OsnmaAssistMaterial(
+            MerkleRootHex: OsnmaEngine.AnnexAMerkleRoot,
+            PublicKeyId: 2,
+            PublicKeyCompressedHex: OsnmaEngine.AnnexANpkCompressed,
+            Source: "EUSPA XML"), isAssistedSource: false);
+        return verifier;
+    }
+
+    [Fact]
+    public void AssistedSource_UnsignedKrootParameters_AreRejected()
+    {
+        var verifier = NewVerifierWithLocalAnnexAKeys();
+
+        bool accepted = verifier.ApplyAssistMaterial(new OsnmaAssistMaterial(
+            KrootHex: "00112233445566778899AABBCCDDEEFF",
+            AlphaHex: "AABBCCDDEEFF",
+            WnKroot: 1248,
+            Tow0Kroot: 345600,
+            Source: "Assisted OSNMA"), isAssistedSource: true);
+
+        Assert.False(accepted);
+        Assert.False(verifier.GetSummary(true).HasVerifiedKroot);
+        Assert.NotNull(verifier.LastAssistRejectionReason);
+    }
+
+    [Fact]
+    public void AssistedSource_WithoutLocalPublicKey_IsRejectedEvenWithValidDsmKroot()
+    {
+        var verifier = new OsnmaLiveVerifier();
+
+        bool accepted = verifier.ApplyAssistMaterial(new OsnmaAssistMaterial(
+            MerkleRootHex: OsnmaEngine.AnnexAMerkleRoot,
+            PublicKeyId: 2,
+            PublicKeyCompressedHex: OsnmaEngine.AnnexANpkCompressed,
+            DsmKrootHex: Convert.ToHexString(BuildAnnexADsmKroot104Bytes()),
+            NmaHeaderByte: 0x82,
+            Source: "Assisted OSNMA"), isAssistedSource: true);
+
+        Assert.False(accepted);
+        Assert.False(verifier.GetSummary(true).HasVerifiedKroot);
+    }
+
+    [Fact]
+    public void AssistedSource_CannotReplaceLocalPublicKey()
+    {
+        var verifier = NewVerifierWithLocalAnnexAKeys();
+
+        bool accepted = verifier.ApplyAssistMaterial(new OsnmaAssistMaterial(
+            PublicKeyId: 2,
+            PublicKeyCompressedHex: "03" + new string('A', 64),
+            DsmKrootHex: Convert.ToHexString(BuildAnnexADsmKroot104Bytes()),
+            Source: "Assisted OSNMA"), isAssistedSource: true);
+
+        Assert.False(accepted);
+        Assert.False(verifier.GetSummary(true).HasVerifiedKroot);
+        Assert.Equal(OsnmaEngine.AnnexANpkCompressed, verifier.ExportAssistMaterial().PublicKeyCompressedHex);
+    }
+
+    [Fact]
+    public void AssistedSource_TamperedDsmKroot_IsRejected()
+    {
+        var verifier = NewVerifierWithLocalAnnexAKeys();
+        var dsm = BuildAnnexADsmKroot104Bytes();
+        dsm[13] ^= 0x01; // flip one KROOT bit
+
+        bool accepted = verifier.ApplyAssistMaterial(new OsnmaAssistMaterial(
+            DsmKrootHex: Convert.ToHexString(dsm),
+            NmaHeaderByte: 0x82,
+            Source: "Assisted OSNMA"), isAssistedSource: true);
+
+        Assert.False(accepted);
+        Assert.False(verifier.GetSummary(true).HasVerifiedKroot);
+    }
+
+    [Fact]
+    public void AssistedSource_SignedDsmKroot_VerifiedAgainstLocalKey_IsAccepted()
+    {
+        var verifier = NewVerifierWithLocalAnnexAKeys();
+
+        bool accepted = verifier.ApplyAssistMaterial(new OsnmaAssistMaterial(
+            DsmKrootHex: Convert.ToHexString(BuildAnnexADsmKroot104Bytes()),
+            NmaHeaderByte: 0x82,
+            Source: "Assisted OSNMA"), isAssistedSource: true);
+
+        Assert.True(accepted);
+        Assert.Null(verifier.LastAssistRejectionReason);
+        Assert.Equal(OsnmaEngine.AnnexAK0, verifier.GetSummary(true).ActiveKrootHex);
     }
 
     private static byte[] BuildAnnexADsmKroot104Bytes()

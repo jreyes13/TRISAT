@@ -10,24 +10,44 @@ Performs a complete hardware Factory Reset on the u-blox ZED-F9P module:
 5. Permanently saves all parameters to non-volatile flash memory (BBR & Flash).
 """
 
+import argparse
 import sys
-import glob
 import time
 import serial
+from serial.tools import list_ports
 
 if __package__:
     from .f9p_stream import build_ubx_msg
 else:
     from f9p_stream import build_ubx_msg
 
-def find_port():
-    ports = glob.glob("/dev/cu.usbmodem*")
-    if ports:
-        return ports[0]
-    return "/dev/cu.usbmodem2101"
+UBLOX_USB_VID = 0x1546
 
-def main():
-    port = find_port()
+
+def find_port(explicit_port=None):
+    """Return the port to reset, or None.
+
+    A factory reset erases the receiver configuration in BBR/Flash, so without --port only a
+    device that reports the u-blox USB vendor ID (0x1546) is accepted. No path is guessed.
+    """
+    if explicit_port:
+        return explicit_port
+    for p in list_ports.comports():
+        if p.vid == UBLOX_USB_VID:
+            return p.device
+    return None
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="TRISAT u-blox ZED-F9P factory reset & optimizer")
+    parser.add_argument("--port", help="Explicit serial port (e.g. COM5, /dev/ttyACM0, /dev/cu.usbmodem2101)")
+    args = parser.parse_args(argv)
+
+    port = find_port(args.port)
+    if not port:
+        print("[-] Error: No u-blox receiver (USB VID 0x1546) detected.")
+        print("    Connect the receiver over USB, or pass --port explicitly (e.g. COM5, /dev/ttyACM0).")
+        sys.exit(1)
     print("=" * 64)
     print("  TRISAT - u-blox ZED-F9P Complete Factory Reset & Optimization")
     print(f"  Target Serial Port: {port}")

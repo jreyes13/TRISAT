@@ -1,18 +1,17 @@
 import SwiftUI
 import MapKit
 
-struct MapLocationItem: Identifiable {
-    let id = UUID()
-    let coordinate: CLLocationCoordinate2D
-}
-
 struct MiniMapView: View {
     let coordinate: CLLocationCoordinate2D?
+    var height: CGFloat = 160
 
-    @State private var region = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 0, longitude: 0),
-        span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
-    )
+    @State private var position: MapCameraPosition = .automatic
+
+    private static let span = MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+
+    private func center(on coord: CLLocationCoordinate2D) {
+        position = .region(MKCoordinateRegion(center: coord, span: Self.span))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -46,22 +45,21 @@ struct MiniMapView: View {
             }
 
             if let coord = coordinate {
-                Map(coordinateRegion: $region, annotationItems: [MapLocationItem(coordinate: coord)]) { item in
-                    MapMarker(coordinate: item.coordinate, tint: .cyan)
+                Map(position: $position) {
+                    Marker("Position", coordinate: coord)
+                        .tint(.cyan)
                 }
-                .frame(height: 160)
+                .frame(height: height)
                 .cornerRadius(12)
-                .onAppear {
-                    region.center = coord
-                }
-                .onChange(of: coord.latitude) { _ in
-                    region.center = coord
-                }
+                .onAppear { center(on: coord) }
+                // Follow both coordinates (the old code only reacted to latitude changes).
+                .onChange(of: coord.latitude) { center(on: coord) }
+                .onChange(of: coord.longitude) { center(on: coord) }
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12)
                         .fill(Color.black.opacity(0.25))
-                        .frame(height: 160)
+                        .frame(height: height)
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .strokeBorder(Color.orange.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [6]))

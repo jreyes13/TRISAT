@@ -136,6 +136,32 @@ python3 trisat_hw/zed_f9p/f9p_bridge.py
 ```
 This script configures the u-blox ZED-F9P for high-rate NMEA and binary `UBX-RXM-SFRBX` output, forwarding all packets to UDP `:9090`.
 
+The macOS apps (`trisat_mac`, and the macOS target of `trisat_ios`) can also open the receiver directly: **Settings → Hardware USB / Serial Ports**, pick `/dev/cu.usbmodem…` and connect. Both then show the receiver firmware and a counter line `Galileo E1 SFRBX pages · CRC OK · OSNMA ≠ 0`, and the terminal shows one `[UBX-RXM-SFRBX] E.. E1-B WT .. CRC OK|FAIL OSNMA …` line per page. Only one program can hold the port at a time: close the bridge or other scripts first.
+
+On macOS, the `trisat_ios` app does not touch Bluetooth until you press **Scan BLE** in Settings: no Bluetooth scan, no paired-device listing and no automatic Bluetooth connection before that. It only auto-connects to USB serial ports (`/dev/cu.usbmodem*`, `/dev/cu.usbserial*`). On iPhone and iPad, BLE scanning still starts automatically.
+
+### 4️⃣ Checking a u-blox receiver without u-center (macOS / Linux / Windows)
+u-center and u-center 2 run on Windows only. For day-to-day checks, use the read-only inspector:
+```bash
+python3 trisat_hw/zed_f9p/f9p_info.py --seconds 30
+```
+It reports the firmware (`UBX-MON-VER`), whether Galileo E1/E5b and `UBX-RXM-SFRBX` on USB are enabled (`UBX-CFG-VALGET`, RAM layer), satellites in view with C/N0, and Galileo I/NAV pages with their CRC-24Q result and whether the 40-bit OSNMA field is non-zero. It only sends polls and never changes the configuration. Indoors without Galileo in view, the last section reports no pages; that is expected.
+
+**Firmware updates (ZED-F9P).** An update is optional for TRISAT: the app reads the raw I/NAV page bits from `UBX-RXM-SFRBX`, so the OSNMA field reaches TRISAT with old firmware too (for example HPG 1.13). HPG 1.50 and later add the receiver's own OSNMA check (keys must be enrolled) and lower the maximum navigation rate. Flashing needs u-blox's Windows tool u-center (v1); there is no supported macOS flasher. Procedure:
+
+1. Read the module variant on the label (`ZED-F9P-01B`, `-02B`, `-04B`, `-15B`…) and the current firmware with `f9p_info.py`. HPG 1.5x supports the L1/L2 variants; the L1/L5 `-15B` uses a different firmware line. Download only the file the u-blox release note lists for your variant, from the ZED-F9P product page → *Documents and resources* (firmware `.bin` and its release note).
+2. Use a Windows PC, or a Windows virtual machine on the Mac (Parallels, VMware Fusion or UTM) with the receiver's USB device passed through to the VM.
+3. In u-center: connect to the receiver's COM port, save the current configuration (*Tools → Receiver Configuration*, save to a file) if you changed it.
+4. *Tools → Firmware Update*: select the `.bin`, keep the default flash options (*Use chip erase*, *Enter safeboot before update*, *Send training sequence*), press *GO* and wait for "Firmware Update SUCCESS". Do not unplug the cable or let the computer sleep during the update.
+   * **Windows CLI fallback (`ERROR: Version is null` or `WriteFile err=22`):** If the u-center GUI loses the COM port during Safeboot USB re-enumeration (`ERROR: Version is null`), or if `--usb-alt 1` triggers `WriteFile err=22` in Windows `usbser.sys`, close u-center and run `ubxfwupdate.exe` directly from the u-center installation directory (for example `C:\Program Files (x86)\u-blox\u-center_v25.03`) using the Windows device path `\\.\COMx`, training sequence disabled (`-t 0`), default USB mode (`--usb-alt 0`), and AutoBaud enabled (`-a 1`):
+     ```bat
+     ubxfwupdate.exe -p \\.\COM3 -b 9600:9600:115200 --no-fis 1 -s 1 -a 1 -t 0 -v 1 "C:\path\to\UBX_F9_100_HPG151_ZED_F9P.<hash>.bin"
+     ```
+     Replace `COM3` and the `.bin` path with your local port and downloaded firmware file.
+5. Reconnect and run `python3 trisat_hw/zed_f9p/f9p_info.py --port COM3` (or without `--port` on macOS/Linux) to confirm the new `FWVER`. A firmware update can reset the configuration: TRISAT re-enables NMEA and `UBX-RXM-SFRBX` on USB in RAM when it connects (or via **Configure ZED-F9P** in `trisat_win`), and `f9p_factory_reset.py` restores the TRISAT defaults in BBR/Flash.
+
+For configuration and monitoring on macOS without Windows, the open-source PyGPSClient (`pip install pygpsclient`) is a cross-platform alternative to u-center; it does not flash firmware.
+
 ---
 
 ## 5. How to Test OSNMA on a Physical Device
@@ -147,9 +173,46 @@ This script configures the u-blox ZED-F9P for high-rate NMEA and binary `UBX-RXM
    ```
 2. Open TRISAT outdoors under clear open sky and grant location permissions.
 3. Go to **Signal Processing** $\rightarrow$ **Galileo I/NAV & OSNMA Receiver Test**.
-4. **Result:**
-   * **Green Badge (`I/NAV CAPABLE (OSNMA OK)`)**: Device delivers raw Galileo `TYPE_GAL_I` navigation frames.
-   * **Orange Badge (`NO I/NAV DETECTED`)**: Device hardware driver does not expose raw I/NAV pages required for OSNMA.
+4. Wait 1–2 minutes and read the badge and counters (`Pages · CRC OK · OSNMA ≠ 0 · Unparsed`, payload size, satellites with OSNMA):
+   * **`OSNMA BITS RECEIVED`** (green): CRC-valid Galileo pages with non-zero 40-bit OSNMA fields. The phone can feed OSNMA verification.
+   * **`I/NAV OK · OSNMA ZERO`**: pages pass CRC-24Q but the OSNMA field is always zero. The chipset or firmware strips OSNMA bits.
+   * **`I/NAV · CRC FAILING`**: pages arrive but none passes CRC-24Q. Check the payload size: Android documents **29 bytes (2 × 114 = 228 bits, sync & tail excluded, MSB first)** per Galileo I/NAV page.
+   * **`NO I/NAV DETECTED`**: no `TYPE_GAL_I` pages. The phone does not expose navigation messages, or there is no sky view.
+
+#### Android device compatibility
+
+Whether a phone exposes navigation messages depends on its GNSS chipset and firmware, not on the Android version. Before testing, check the crowdsourced device database built with **GPSTest**:
+
+* GPSTest app (open source): <https://github.com/barbeau/gpstest>
+* GPSTest device database (column **Navigation messages**): <https://docs.google.com/spreadsheets/d/1jXtRCoEnnFNWj6_oFlVWflsf-b0jkfZpyhN-BXsv7uo/edit?gid=0#gid=0>
+
+GPSTest can also be installed on the phone to confirm in the field that navigation messages arrive. A **SUPPORTED** entry only means that `GnssNavigationMessage` delivers pages. It does not guarantee that the 40-bit OSNMA field is filled in, which TRISAT's counters above verify.
+
+Reference devices, from the GPSTest database (checked December 2026):
+
+| Device | GNSS chipset (from database) | Navigation messages | Notes |
+| :--- | :--- | :--- | :--- |
+| Google Pixel 6 | Broadcom BCM4776 | SUPPORTED (most reports, Android 12–17) | Dual-frequency L1/E1 + L5/E5a |
+| Google Pixel 10 | Samsung S.LSI K042 | SUPPORTED (most reports, Android 16–17) | Pixel 10a reports NOT_SUPPORTED |
+| Samsung Galaxy S22 (Exynos, e.g. SM-S901B) | Samsung S.LSI K401 / K040 | SUPPORTED | European/international variant |
+| Samsung Galaxy S22 (Snapdragon, e.g. SM-S901U) | Qualcomm SM_WAIPIO | NOT_SUPPORTED | US/Canada/China variant |
+
+The database has individual reports with a different value for the same model. Treat it as a guide and confirm on your own device.
+
+#### External u-blox receiver over USB-C (Android USB Host)
+
+Phones whose chipset does not expose Galileo navigation messages (or strips the OSNMA field) can use an external u-blox receiver instead. TRISAT reads it directly through Android USB Host (OTG), without root or an extra app.
+
+* **Supported:** u-blox receivers with a native USB port (USB CDC-ACM, vendor ID `0x1546`), such as the ZED-F9P and NEO-M8. Receivers behind FTDI, CH340 or CP210x USB-UART adapters (for example the Geneq SXblue) are not supported yet.
+* **Cable:** USB-C to USB-C, or a USB-C OTG adapter for a USB-A cable. The phone powers the receiver and its active antenna.
+* **Steps:**
+  1. In **Settings**, select **External Receiver (USB)**.
+  2. Plug in the receiver. Android asks whether to allow TRISAT to access it; accept. If it does not ask, tap **Connect USB receiver**.
+  3. The **USB GNSS Receiver** card shows the device, its firmware (`UBX-MON-VER`) and counters for bytes, NMEA sentences, UBX messages and Galileo SFRBX pages.
+  4. Satellites, C/N0 and the position come from the receiver's NMEA (`GGA`, `GSV`, `GSA`). Galileo E1-B pages (`UBX-RXM-SFRBX`) go through the same I/NAV diagnostics card and Assisted OSNMA bitwise cross-check as the phone's own pages.
+* **Configuration sent on connect (RAM only, nothing saved to flash):** `UBX-CFG-VALSET` enabling NMEA GGA/RMC/GSA/GSV/GST and `UBX-RXM-SFRBX` on USB, then the legacy `UBX-CFG-MSG` form for receivers that predate `CFG-VALSET` (M8). Unplugging the receiver restores its saved configuration.
+* **Indoors:** the USB link, NMEA and counters can be checked without sky view. Galileo I/NAV pages and OSNMA need Galileo satellites in view.
+* **Trust level:** as with the phone's own pages, Android performs no OSNMA cryptography yet; the strongest status is `BITWISE_VERIFIED` against an Assisted OSNMA server.
 
 ### iOS / macOS Target (`trisat_ios` / `trisat_mac`):
 1. Open `trisat_mac/TRISAT.xcodeproj` or `trisat_ios/TRISAT.xcodeproj` in Xcode.
@@ -164,7 +227,7 @@ This script configures the u-blox ZED-F9P for high-rate NMEA and binary `UBX-RXM
 
 ### Architecture Overview
 1. **Bit-Exact Galileo I/NAV Decoding (All Platforms):**
-   * Extracts the 128-bit navigation word, validates **CRC-24Q** (`0x1864CFB`), isolates the **40-bit OSNMA field** (`8-bit HKROOT` + `32-bit MACK`), and decodes **Galileo System Time (`GST` — Week Number & TOW)** from Word Types `0`, `5`, and `6` (supporting both 228-bit u-blox `UBX-RXM-SFRBX` and 240-bit nominal pages such as Android `TYPE_GAL_I`).
+   * Extracts the 128-bit navigation word, validates **CRC-24Q** (`0x1864CFB`), isolates the **40-bit OSNMA field** (`8-bit HKROOT` + `32-bit MACK`), and decodes **Galileo System Time (`GST` — Week Number & TOW)** from Word Types `0`, `5`, and `6` (supporting u-blox `UBX-RXM-SFRBX`, the 228-bit / 29-byte Android `TYPE_GAL_I` layout, and full 240-bit nominal pages).
 2. **Independent GST Clock Guard (Anti-Time-Spoofing):**
    * Synchronizes independent network UTC time via **SNTP (RFC 4330 UDP `:123`)** with HTTPS `Date` fallback (or from an Assisted OSNMA server's `/api/osnma/gst` endpoint) and converts it to GST.
    * Continuously monitors `Δt = GST_receiver − GST_network`. If `|Δt| > 5 s`, TRISAT raises a **Time-Spoofing / Meaconing Alert**; if `|Δt| > 30 s`, TESLA key acceptance is blocked per the Galileo OSNMA Receiver Guidelines.

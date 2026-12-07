@@ -1,10 +1,12 @@
 package com.example.myapplication.ui.viewmodel
 
+import com.example.myapplication.data.gnss.usb.UsbReceiverState
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.myapplication.data.gnss.engine.AssistedOsnmaUiState
 import com.example.myapplication.data.gnss.model.GalileoInavMessage
+import com.example.myapplication.data.gnss.model.InavDiagnostics
 import com.example.myapplication.data.gnss.model.GnssMeasurementsData
 import com.example.myapplication.data.gnss.model.GnssReceiverMode
 import com.example.myapplication.data.gnss.model.GnssStatusData
@@ -28,6 +30,7 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     val gnssMeasurementsState: StateFlow<GnssMeasurementsData> = gnssManager.gnssMeasurementsData
     val inavMessagesState: StateFlow<List<GalileoInavMessage>> = gnssManager.inavMessages
     val hasInavSupportState: StateFlow<Boolean> = gnssManager.hasInavSupport
+    val inavDiagnosticsState: StateFlow<InavDiagnostics> = gnssManager.inavDiagnostics
     val locationState: StateFlow<LocationData> = gnssManager.locationData
     val positionHistoryState: StateFlow<List<LocationData>> = gnssManager.positionHistory
     val lastAGnssResetTimeState: StateFlow<Long> = gnssManager.lastAGnssResetTime
@@ -38,6 +41,7 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     val permissionGranted: StateFlow<Boolean> = gnssManager.permissionGranted
     val isBleServerActive: StateFlow<Boolean> = gnssManager.isBleServerActive
     val assistedOsnmaState: StateFlow<AssistedOsnmaUiState> = gnssManager.assistedOsnmaState
+    val usbReceiverState: StateFlow<UsbReceiverState> = gnssManager.usbReceiverState
 
     init {
         gnssManager.startMonitoring()
@@ -90,6 +94,10 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             gnssManager.connectAssistedOsnma()
         }
+    }
+
+    fun reconnectUsbReceiver() {
+        gnssManager.reconnectUsbReceiver()
     }
 
     fun recalibrate() {

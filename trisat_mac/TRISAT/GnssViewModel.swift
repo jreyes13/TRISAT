@@ -2,6 +2,22 @@ import Foundation
 import CoreLocation
 import Combine
 
+public struct ReferenceSitePreset: Identifiable, Hashable {
+    public let id: String
+    public let name: String
+    public let latitude: Double
+    public let longitude: Double
+    public let altitudeMeters: Double
+
+    public static let defaults: [ReferenceSitePreset] = [
+        ReferenceSitePreset(id: "fuentecen", name: "Fuentecén (Ribera del Duero, ES)", latitude: 41.6378, longitude: -3.8689, altitudeMeters: 837.0),
+        ReferenceSitePreset(id: "madrid", name: "Madrid (ES)", latitude: 40.4168, longitude: -3.7038, altitudeMeters: 667.0),
+        ReferenceSitePreset(id: "prague", name: "Prague — EUSPA HQ (CZ)", latitude: 50.0755, longitude: 14.4378, altitudeMeters: 235.0),
+        ReferenceSitePreset(id: "estec", name: "Noordwijk — ESA ESTEC (NL)", latitude: 52.2179, longitude: 4.4211, altitudeMeters: 5.0),
+        ReferenceSitePreset(id: "toulouse", name: "Toulouse — CNES (FR)", latitude: 43.5608, longitude: 1.4810, altitudeMeters: 150.0)
+    ]
+}
+
 @MainActor
 class GnssViewModel: ObservableObject {
     private let repository: GnssRepository
@@ -23,11 +39,14 @@ class GnssViewModel: ObservableObject {
     }
     @Published var timeOffsetHours: Double = 0.0
 
+    // Reference site presets for orbital simulation (matching Windows & Linux desktop cockpits)
+    @Published var selectedSitePreset: ReferenceSitePreset = ReferenceSitePreset.defaults[0]
+
     // Default reference coordinate for orbital simulation: Fuentecén (Ribera del Duero / Burgos, ES)
     static let fuentecenCoordinate = CLLocationCoordinate2D(latitude: 41.6378, longitude: -3.8689)
 
     var effectiveCoordinate: CLLocationCoordinate2D? {
-        currentCoordinate ?? (selectedMode == 2 ? Self.fuentecenCoordinate : nil)
+        currentCoordinate ?? (selectedMode == 2 ? CLLocationCoordinate2D(latitude: selectedSitePreset.latitude, longitude: selectedSitePreset.longitude) : nil)
     }
 
     var hasTleData: Bool {
@@ -81,9 +100,11 @@ class GnssViewModel: ObservableObject {
     // Persistent Anti-Flickering Satellite Store (Key: SatID, Value: (Info, LastSeenTimestamp))
     private var satelliteStore: [String: (info: SatelliteInfo, lastSeen: Date)] = [:]
 
-    init(repository: GnssRepository = GnssRepository(), bluetoothManager: BluetoothManager = BluetoothManager()) {
-        self.repository = repository
-        self.bluetoothManager = bluetoothManager
+    // Defaults are created inside the initializer: default-argument expressions run outside the
+    // main actor, and both types are main-actor isolated (SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor).
+    init(repository: GnssRepository? = nil, bluetoothManager: BluetoothManager? = nil) {
+        self.repository = repository ?? GnssRepository()
+        self.bluetoothManager = bluetoothManager ?? BluetoothManager()
         setupBindings()
     }
     

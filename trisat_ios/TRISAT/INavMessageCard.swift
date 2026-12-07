@@ -32,13 +32,13 @@ struct INavMessageCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("SVID (PRN): Galileo E\(String(format: "%02d", message.svid))")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
 
                 // Carrier Frequency Band Pill (E1-B OSNMA vs E5b-I / E6-B)
                 Text(message.band)
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .font(.scaled(size: 9, weight: .bold, design: .monospaced))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(message.band.contains("E5") ? Color.purple.opacity(0.25) : Color.cyan.opacity(0.25))
@@ -46,7 +46,7 @@ struct INavMessageCard: View {
                     .cornerRadius(5)
 
                 Text(wordTypeDescription)
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.semibold)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -54,20 +54,20 @@ struct INavMessageCard: View {
                     .foregroundColor(.cyan)
                     .cornerRadius(5)
                 Text(message.timestamp, style: .time)
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
             }
 
             Text(osnmaSliceInfo)
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .font(.scaled(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundColor(.green)
 
             Text("Hex Payload (\(message.data.count) bytes):")
-                .font(.caption2)
+                .font(.tCaption2)
                 .foregroundColor(.gray)
 
             Text(message.hexPayload)
-                .font(.system(.caption2, design: .monospaced))
+                .font(.styled(.caption2, design: .monospaced))
                 .foregroundColor(.blue)
                 .lineLimit(2)
         }

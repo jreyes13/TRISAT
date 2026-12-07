@@ -33,14 +33,18 @@ public static class GalileoINavParser
         return crc & 0xFFFFFFu;
     }
 
+    /// <summary>Bit offset of the odd half-page in a UBX-RXM-SFRBX Galileo I/NAV payload (word 4).</summary>
+    public const int UbxSfrbxOddOffsetBits = 128;
+
     /// <summary>
     /// Decodes a u-blox ZED-F9P Galileo E1-B I/NAV UBX-RXM-SFRBX payload (8 x 32-bit little-endian words = 32 bytes).
-    /// Each 32-bit word is converted to big-endian MSB-first order, yielding the 228-bit tail-stripped nominal page:
-    ///   Even half-page (114 bits): [0] Even/Odd=0, [1] PageType, [2..113] Data_k (112 bits)
-    ///   Odd  half-page (114 bits): [114] Even/Odd=1, [115] PageType, [116..131] Data_j (16 bits),
-    ///                              [132..171] OSNMA (40 bits = 8b HKROOT + 32b MACK),
-    ///                              [172..193] SAR (22 bits), [194..195] Spare (2 bits),
-    ///                              [196..219] CRC-24Q (24 bits), [220..227] SSP/Reserved2 (8 bits)
+    /// Each 32-bit word is converted to big-endian MSB-first order. u-blox puts the even half-page in
+    /// words 0-3 and the odd half-page in words 4-7 (same as RTKLIB decode_enav):
+    ///   Even half-page: [0] Even/Odd=0, [1] PageType, [2..113] Data_k (112 bits), [114..127] tail/padding
+    ///   Odd  half-page: [128] Even/Odd=1, [129] PageType, [130..145] Data_j (16 bits),
+    ///                   [146..185] OSNMA (40 bits = 8b HKROOT + 32b MACK),
+    ///                   [186..207] SAR (22 bits), [208..209] Spare (2 bits),
+    ///                   [210..233] CRC-24Q (24 bits), [234..241] SSP/Reserved2 (8 bits)
     /// </summary>
     public static ParsedGalileoINavPage? TryParseUbxSfrbxPayload(int svid, ReadOnlySpan<byte> eightLittleEndianWords)
     {
@@ -57,7 +61,7 @@ public static class GalileoINavParser
             msbStream[src + 3] = eightLittleEndianWords[src + 0];
         }
 
-        return ParseBitLayout(svid, msbStream, oddOffsetBits: 114, GalileoINavLayout.UbxSfrbx228Bit);
+        return ParseBitLayout(svid, msbStream, oddOffsetBits: UbxSfrbxOddOffsetBits, GalileoINavLayout.UbxSfrbx228Bit);
     }
 
     /// <summary>
@@ -240,32 +244,34 @@ public static class GalileoINavParser
         Span<byte> msb = stackalloc byte[32];
         msb.Clear();
 
-        // Even half-page (114 bits): [0]=0, [1]=0, [2..113]=Data_k
+        const int odd = UbxSfrbxOddOffsetBits;
+
+        // Even half-page (words 0-3): [0]=0, [1]=0, [2..113]=Data_k, tail/padding zero
         CopyBits(data128Bytes, 0, msb, 2, 112);
 
-        // Odd half-page at bit 114: [114]=1, [115]=0, [116..131]=Data_j
-        SetBit(msb, 114, 1);
-        CopyBits(data128Bytes, 112, msb, 116, 16);
+        // Odd half-page (words 4-7): [odd]=1, [odd+1]=0, [odd+2..odd+17]=Data_j
+        SetBit(msb, odd, 1);
+        CopyBits(data128Bytes, 112, msb, odd + 2, 16);
 
-        // OSNMA 40 bits at bit 132..171
+        // OSNMA 40 bits at odd+18
         Span<byte> osnma = stackalloc byte[5];
         osnma[0] = hkrootByte;
         mack4Bytes.CopyTo(osnma[1..]);
-        CopyBits(osnma, 0, msb, 132, 40);
+        CopyBits(osnma, 0, msb, odd + 18, 40);
 
-        // SAR 22 bits at bit 172..193
-        WriteBits(msb, 172, 22, sar22Bits);
+        // SAR 22 bits at odd+58
+        WriteBits(msb, odd + 58, 22, sar22Bits);
 
-        // CRC-24Q at bit 196..219
+        // CRC-24Q over 4 zero bits + 114 even bits + 82 odd bits, stored at odd+82
         Span<byte> crcInput = stackalloc byte[25];
         crcInput.Clear();
         CopyBits(msb, 0, crcInput, 4, 114);
-        CopyBits(msb, 114, crcInput, 4 + 114, 82);
+        CopyBits(msb, odd, crcInput, 4 + 114, 82);
         uint crc = ComputeCrc24q(crcInput);
-        WriteBits(msb, 196, 24, crc);
+        WriteBits(msb, odd + 82, 24, crc);
 
-        // SSP 8 bits at bit 220..227
-        WriteBits(msb, 220, 8, sspByte);
+        // SSP 8 bits at odd+106
+        WriteBits(msb, odd + 106, 8, sspByte);
 
         // Convert each 32-bit big-endian word into u-blox little-endian word order
         var ubxWords = new byte[32];
