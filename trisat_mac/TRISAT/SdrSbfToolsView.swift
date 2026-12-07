@@ -319,7 +319,7 @@ struct SdrSbfToolsView: View {
                     RoundedRectangle(cornerRadius: 8)
                         .stroke(Color.gray.opacity(0.2), lineWidth: 1)
                 )
-                .onChange(of: sdrManager.consoleLines.count) { newCount in
+                .onChange(of: sdrManager.consoleLines.count) { _, newCount in
                     if newCount > 0 {
                         proxy.scrollTo(newCount - 1, anchor: .bottom)
                     }

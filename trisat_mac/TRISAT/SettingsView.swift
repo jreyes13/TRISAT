@@ -188,7 +188,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .onChange(of: selectedBleDeviceName) { newName in
+                .onChange(of: selectedBleDeviceName) { _, newName in
                     if let target = bluetoothManager.discoveredPeripherals.first(where: { $0.name == newName }) {
                         bluetoothManager.connect(to: target)
                     }
@@ -248,7 +248,7 @@ struct SettingsView: View {
                 Text("SXblue USB Bridge (UDP 127.0.0.1:9090)").tag(1)
             }
             .pickerStyle(.menu)
-            .onChange(of: selectedBridgeOption) { opt in
+            .onChange(of: selectedBridgeOption) { _, opt in
                 if opt == 1 {
                     telemetryBridge.startUdpListener(port: 9090)
                 } else {
@@ -445,7 +445,7 @@ struct SettingsView: View {
                 Text("TLE Simulation").tag(2)
             }
             .pickerStyle(.segmented)
-            .onChange(of: viewModel.selectedMode) { newValue in
+            .onChange(of: viewModel.selectedMode) { _, newValue in
                 viewModel.updateSatellites()
                 if newValue == 1 {
                     bluetoothManager.startScanning(trisatOnly: false)
@@ -464,7 +464,7 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.menu)
-                    .onChange(of: viewModel.selectedSitePreset) { _ in
+                    .onChange(of: viewModel.selectedSitePreset) {
                         viewModel.updateSatellites()
                     }
                 }

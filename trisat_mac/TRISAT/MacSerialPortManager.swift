@@ -133,7 +133,7 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                     // Send wake-up command
                     let wakeCmd = "\r\n$JASC,GPGGA,1\r\n$JASC,GALINAV,1\r\n"
                     if let data = wakeCmd.data(using: .ascii) {
-                        _ = data.withUnsafeBytes { rawPtr in
+                        data.withUnsafeBytes { rawPtr in
                             if let base = rawPtr.baseAddress {
                                 let mutPtr = UnsafeMutableRawPointer(mutating: base)
                                 ch.writeSync(mutPtr, length: UInt16(data.count))
@@ -191,7 +191,7 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         // Send wake-up command
         let wakeCmd = "\r\n$JASC,GPGGA,1\r\n$JASC,GALINAV,1\r\n"
         if let data = wakeCmd.data(using: .ascii) {
-            _ = data.withUnsafeBytes { rawPtr in
+            data.withUnsafeBytes { rawPtr in
                 if let base = rawPtr.baseAddress {
                     Darwin.write(fd, base, data.count)
                 }
@@ -332,14 +332,14 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
     func send(data: Data) {
         if let ch = rfcommChannel {
-            _ = data.withUnsafeBytes { rawPtr in
+            data.withUnsafeBytes { rawPtr in
                 if let base = rawPtr.baseAddress {
                     let mutPtr = UnsafeMutableRawPointer(mutating: base)
                     ch.writeSync(mutPtr, length: UInt16(data.count))
                 }
             }
         } else if fileDescriptor != -1 {
-            _ = data.withUnsafeBytes { rawPtr in
+            data.withUnsafeBytes { rawPtr in
                 if let base = rawPtr.baseAddress {
                     Darwin.write(fileDescriptor, base, data.count)
                 }
