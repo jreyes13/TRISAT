@@ -213,4 +213,8 @@ public sealed record OsnmaLiveSummary(
     int ActiveOsnmaSatellites,
     IReadOnlyList<int> AuthenticatedSvids,
     IReadOnlyList<OsnmaSatelliteStatus> SatelliteStatuses,
-    string DetailText);
+    string DetailText,
+    int InconclusiveTags = 0,
+    int ConsistentUnauthenticatedTags = 0,
+    int InconsistentUnauthenticatedTags = 0,
+    int RejectedTeslaKeys = 0);

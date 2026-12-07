@@ -1,0 +1,149 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using Trisat.Core.Engines;
+using Trisat.Core.Models;
+using Trisat.Core.Parsers;
+using Trisat.Core.Services;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Trisat.Core.Tests;
+
+/// <summary>
+/// Replays a real ZED-F9P Galileo E1-B UBX-RXM-SFRBX capture (Fixtures/zedf9p_e1b_sfrbx_live.csv, 270 s, 6 SVs)
+/// through the live OSNMA verifier. The capture's PC clock ran ~7.7 s ahead of GNSS time, which also exercises
+/// the in-band page timing (pages must not be placed from the PC clock).
+/// </summary>
+public class OsnmaLiveCaptureTests(ITestOutputHelper output)
+{
+    private const double CapturePcClockAheadSeconds = 7.7;
+
+    // Live DSM-KROOT (DSM_ID 1) as broadcast during the capture: NMA header 0x92 || DSM-KROOT bytes 1..28
+    // (CIDKR=1, HF=0, MF=0, KS=128, TS=40, MACLT=34, WN_K=1424, TOWH_K=44, alpha, KROOT).
+    private const string LiveKrootSignedMessageHex = "9250492205902CC5EFE33668F241617E7B88C62997A500ACB3A4D4A277";
+    private const byte LiveDsmKrootByte0 = 0x22; // NB_DK=2 (8 blocks) | PKID=2
+
+    [Fact]
+    public void LiveCapture_WithoutPublicKey_TagsAreHmacConsistentButNeverAuthenticated()
+    {
+        var (verifier, lastArrival) = Replay(publicKeyAndDsm: null);
+
+        var summary = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: lastArrival);
+        Assert.True(summary.AssembledSubframes >= 15, $"assembled {summary.AssembledSubframes}");
+        Assert.True(summary.ConsistentUnauthenticatedTags >= 20, $"consistent {summary.ConsistentUnauthenticatedTags}");
+        Assert.Equal(0, summary.InconsistentUnauthenticatedTags);
+        Assert.Equal(0, summary.VerifiedTags);
+        Assert.Equal(0, summary.FailedTags);
+        Assert.False(summary.HasVerifiedKroot);
+        Assert.Equal(OsnmaReceptionStatus.Unverified, summary.Status);
+        Assert.Empty(summary.AuthenticatedSvids);
+        Assert.Contains("not authenticated", summary.DetailText);
+    }
+
+    [Fact]
+    public void LiveCapture_WithSignedKroot_AuthenticatesTeslaKeysTagsAndSatellites()
+    {
+        var (verifier, lastArrival) = Replay(BuildTestSignedLiveDsmKroot());
+
+        var summary = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: lastArrival);
+        output.WriteLine(summary.DetailText);
+        output.WriteLine($"keys={summary.VerifiedTeslaKeys} rejected={summary.RejectedTeslaKeys} tags={summary.VerifiedTags} failed={summary.FailedTags} inconclusive={summary.InconclusiveTags} subframes={summary.AssembledSubframes}");
+        Assert.True(summary.HasVerifiedKroot);
+        Assert.True(summary.VerifiedTeslaKeys >= 7, $"keys {summary.VerifiedTeslaKeys}");
+        Assert.Equal(0, summary.RejectedTeslaKeys);
+        Assert.True(summary.VerifiedTags >= 20, $"tags {summary.VerifiedTags}");
+        Assert.Equal(0, summary.FailedTags);
+        Assert.Equal(OsnmaReceptionStatus.Authenticated, summary.Status);
+        Assert.Contains(3, summary.AuthenticatedSvids);
+        Assert.Contains(5, summary.AuthenticatedSvids);
+        Assert.Contains(13, summary.AuthenticatedSvids);
+
+        // Authentication expires when no fresh tag arrives for 5 minutes
+        var later = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: lastArrival.AddMinutes(10));
+        Assert.Empty(later.AuthenticatedSvids);
+    }
+
+    [Fact]
+    public void LiveCapture_TamperedEphemeris_IsDetectedAsTagFailure()
+    {
+        // Flip one bit of M0 in every E03 WT1 page after the first two (CRC recomputed, so the page still looks valid)
+        int seen = 0;
+        ParsedGalileoINavPage Tamper(ParsedGalileoINavPage p)
+        {
+            if (p.Svid != 3 || p.WordType != 1 || ++seen <= 2)
+                return p;
+            var data = (byte[])p.Data128Bytes.Clone();
+            data[6] ^= 0x01;
+            var words = GalileoINavParser.BuildUbxSfrbxPayloadWords(data, p.HkrootByte, p.MackBytes, p.SarBits, p.SspByte);
+            return GalileoINavParser.TryParseUbxSfrbxPayload(p.Svid, words)!;
+        }
+
+        var (verifier, lastArrival) = Replay(BuildTestSignedLiveDsmKroot(), Tamper);
+
+        var summary = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: lastArrival);
+        Assert.True(summary.FailedTags > 0);
+        Assert.Equal(OsnmaReceptionStatus.TamperDetected, summary.Status);
+        Assert.Contains(summary.SatelliteStatuses, s => s.Svid == 3 && s.FailedTags > 0);
+    }
+
+    private static (OsnmaLiveVerifier Verifier, DateTimeOffset LastArrival) Replay(
+        OsnmaAssistMaterial? publicKeyAndDsm,
+        Func<ParsedGalileoINavPage, ParsedGalileoINavPage>? transform = null)
+    {
+        var clock = new GstClockService();
+        // Independent (network) clock = true time: the capture PC clock was ~7.7 s fast.
+        clock.ApplyExternalNetworkUtc(DateTimeOffset.UtcNow.AddSeconds(-CapturePcClockAheadSeconds), "test (capture PC offset)");
+
+        var verifier = new OsnmaLiveVerifier(clock);
+        if (publicKeyAndDsm is not null)
+            Assert.True(verifier.ApplyAssistMaterial(publicKeyAndDsm, isAssistedSource: false));
+
+        DateTimeOffset last = default;
+        foreach (var (arrival, page) in LoadCapture())
+        {
+            var p = transform is null ? page : transform(page);
+            verifier.IngestPage(p, nowUtcOverride: arrival);
+            last = arrival;
+        }
+        return (verifier, last);
+    }
+
+    private static IEnumerable<(DateTimeOffset Arrival, ParsedGalileoINavPage Page)> LoadCapture()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "zedf9p_e1b_sfrbx_live.csv");
+        foreach (var line in File.ReadLines(path))
+        {
+            if (line.Length == 0 || line[0] == '#')
+                continue;
+            var f = line.Split(',');
+            var arrival = DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(f[0], CultureInfo.InvariantCulture));
+            var page = GalileoINavParser.TryParseUbxSfrbxPayload(int.Parse(f[1], CultureInfo.InvariantCulture), Convert.FromHexString(f[2]));
+            Assert.NotNull(page);
+            yield return (arrival, page);
+        }
+    }
+
+    /// <summary>
+    /// Re-signs the live DSM-KROOT content with a throw-away test key (the EUSPA key is not available in tests),
+    /// so the whole chain ECDSA -> KROOT -> live TESLA keys -> live tags runs on real broadcast data.
+    /// </summary>
+    private static OsnmaAssistMaterial BuildTestSignedLiveDsmKroot()
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var q = ecdsa.ExportParameters(false).Q;
+        string pk = ((q.Y![^1] & 1) == 0 ? "02" : "03") + Convert.ToHexString(q.X!);
+
+        var m = Convert.FromHexString(LiveKrootSignedMessageHex);
+        var ds = ecdsa.SignData(m, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        var pdk = SHA256.HashData([.. m, .. ds]).AsSpan(0, 11).ToArray();
+        byte[] dsm = [LiveDsmKrootByte0, .. m.AsSpan(1).ToArray(), .. ds, .. pdk];
+        Assert.Equal(104, dsm.Length);
+
+        return new OsnmaAssistMaterial(
+            PublicKeyId: 2,
+            PublicKeyCompressedHex: pk,
+            DsmKrootHex: Convert.ToHexString(dsm),
+            NmaHeaderByte: 0x92,
+            Source: "Test key");
+    }
+}

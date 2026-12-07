@@ -15,4 +15,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Trisat.Core\Trisat.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

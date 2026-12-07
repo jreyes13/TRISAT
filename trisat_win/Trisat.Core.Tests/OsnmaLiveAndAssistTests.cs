@@ -165,7 +165,7 @@ public sealed class OsnmaLiveAndAssistTests
             int sfTow = 345420 + (blockIdx * 30);
             byte[] hkroot15 = new byte[15];
             hkroot15[0] = 0x82; // NMA Header (Operational, CID=0, CPKS=1)
-            hkroot15[1] = (byte)((12 << 4) | blockIdx); // DSM_ID=12 (DSM-KROOT), DSM_BID=blockIdx
+            hkroot15[1] = (byte)((1 << 4) | blockIdx); // DSM_ID=1 (DSM_ID 0..11 = DSM-KROOT), DSM_BID=blockIdx
             Buffer.BlockCopy(dsmKroot104, blockIdx * 13, hkroot15, 2, 13);
 
             for (int pageIdx = 0; pageIdx < 15; pageIdx++)

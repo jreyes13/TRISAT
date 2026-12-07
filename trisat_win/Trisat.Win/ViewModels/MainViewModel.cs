@@ -1314,13 +1314,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         else if (msg.Data.Length == 30)
             parsed = GalileoINavParser.TryParseFull240BitPage(msg.Svid, msg.Data);
 
-        GstTime epochGst = parsed?.DecodedGst
+        // The verifier places each page in GST from in-band time words + arrival time (msg.Timestamp is taken when
+        // the serial frame is decoded, before the UI-thread hop). Fall back to the network clock only for
+        // pages received before the first time word.
+        GstTime? pageGst = parsed is not null ? _liveOsnma.IngestPage(parsed, nowUtcOverride: msg.Timestamp) : null;
+        GstTime epochGst = pageGst
             ?? (msg.GstWeek.HasValue && msg.GstTow.HasValue
                 ? new GstTime(msg.GstWeek.Value, msg.GstTow.Value)
                 : _gstClock.GetCurrentNetworkGst());
-
-        if (parsed is not null)
-            _liveOsnma.IngestPage(parsed, epochGst);
 
         string? osnma40Hex = parsed is { CrcValid: true, HasNonZeroOsnma: true }
             ? parsed.Osnma40Hex
