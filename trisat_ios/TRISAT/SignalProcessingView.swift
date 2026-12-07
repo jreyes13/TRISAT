@@ -89,17 +89,17 @@ struct SignalProcessingView: View {
                     .fill(Color.cyan.opacity(0.12))
                     .frame(width: 96, height: 96)
                 Image(systemName: "waveform.path.ecg")
-                    .font(.system(size: 44))
+                    .font(.scaled(size: 44))
                     .foregroundColor(.cyan)
             }
 
             VStack(spacing: 8) {
                 Text("Signal Processing Standby")
-                    .font(.title3)
+                    .font(.tTitle3)
                     .fontWeight(.bold)
 
                 Text("Awaiting raw GNSS telemetry stream.\nConnect a Bluetooth receiver, stream UDP data (:9090), or launch the Simulator.")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 36)
@@ -110,7 +110,7 @@ struct SignalProcessingView: View {
                 telemetryBridge.startTrisatSdrEngine()
             }) {
                 Label("Start Simulator", systemImage: "play.fill")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.tSubheadline.weight(.semibold))
             }
             .buttonStyle(.borderedProminent)
             .tint(.cyan)
@@ -121,7 +121,7 @@ struct SignalProcessingView: View {
                     .fill(Color.orange)
                     .frame(width: 8, height: 8)
                 Text("Receiver Status: No Active Telemetry")
-                    .font(.caption)
+                    .font(.tCaption)
                     .foregroundColor(.secondary)
             }
             .padding(.horizontal, 14)
@@ -179,16 +179,16 @@ struct SignalProcessingView: View {
     private var sourceStatusBlock: some View {
         HStack(spacing: 8) {
             Image(systemName: (bluetoothManager.isConnected || telemetryBridge.isSdrEngineRunning) ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
-                .font(.title3)
+                .font(.tTitle3)
                 .foregroundColor((bluetoothManager.isConnected || telemetryBridge.isSdrEngineRunning) ? .green : .cyan)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(telemetryBridge.isSdrEngineRunning ? "Active: Simulator" : (bluetoothManager.isConnected ? "Active: \(bluetoothManager.connectedPeripheralName)" : "Source: Internal Receiver / UDP (:9090)"))
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .bold()
                     .lineLimit(1)
                 Text(telemetryBridge.isSdrEngineRunning ? "Streaming Live Galileo + GPS Telemetry & I/NAV" : "Multi-Constellation Telemetry, C/N0 & I/NAV Monitor")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
             }
 
@@ -202,7 +202,7 @@ struct SignalProcessingView: View {
                     telemetryBridge.startTrisatSdrEngine()
                 }
             }
-            .font(.caption2)
+            .font(.tCaption2)
             .buttonStyle(.borderedProminent)
             .tint(telemetryBridge.isSdrEngineRunning ? .red : .cyan)
         }
@@ -230,14 +230,14 @@ struct SignalProcessingView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(color)
                 Text(title)
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.scaled(size: 9, weight: .bold))
                     .foregroundColor(.secondary)
             }
             Text(value)
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .font(.scaled(size: 11, weight: .bold, design: .monospaced))
                 .foregroundColor(.primary)
                 .lineLimit(1)
         }
@@ -255,12 +255,12 @@ struct SignalProcessingView: View {
                 Image(systemName: "circle.circle")
                     .foregroundColor(.cyan)
                 Text("Open Sky Radar")
-                    .font(.caption)
+                    .font(.tCaption)
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
                 Spacer()
                 Text("\(viewModel.displayedSatellites.count) Sats")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.scaled(size: 9, weight: .bold))
                     .foregroundColor(.cyan)
             }
 
@@ -280,7 +280,7 @@ struct SignalProcessingView: View {
                 Image(systemName: "chart.bar.fill")
                     .foregroundColor(.green)
                 Text("Signal Strength C/N0 (dB-Hz)")
-                    .font(.caption)
+                    .font(.tCaption)
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
                 Spacer()
@@ -295,11 +295,11 @@ struct SignalProcessingView: View {
             if viewModel.displayedSatellites.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "satellite")
-                        .font(.system(size: 30))
+                        .font(.scaled(size: 30))
                         .foregroundColor(.cyan)
                         .padding(.top, 24)
                     Text("Awaiting Satellite Telemetry...")
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .foregroundColor(.secondary)
                     Button(telemetryBridge.isSdrEngineRunning ? "Stop Simulator" : "Start Simulator") {
                         if telemetryBridge.isSdrEngineRunning {
@@ -309,7 +309,7 @@ struct SignalProcessingView: View {
                             telemetryBridge.startTrisatSdrEngine()
                         }
                     }
-                    .font(.caption)
+                    .font(.tCaption)
                     .buttonStyle(.borderedProminent)
                     .tint(.cyan)
                     Spacer()
@@ -323,13 +323,13 @@ struct SignalProcessingView: View {
                                 if sat.isDualFrequency {
                                     HStack(spacing: 2) {
                                         Text("\(sat.cno)")
-                                            .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                            .font(.scaled(size: 8, weight: .bold, design: .monospaced))
                                             .foregroundColor(snrColor(sat.cno))
                                         Text("/")
-                                            .font(.system(size: 7, weight: .light))
+                                            .font(.scaled(size: 7, weight: .light))
                                             .foregroundColor(.secondary)
                                         Text("\(sat.cnoSecondary)")
-                                            .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                            .font(.scaled(size: 8, weight: .bold, design: .monospaced))
                                             .foregroundColor(secondarySnrColor(sat.cnoSecondary))
                                     }
 
@@ -358,7 +358,7 @@ struct SignalProcessingView: View {
                                     }
                                 } else {
                                     Text("\(sat.cno)")
-                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                        .font(.scaled(size: 9, weight: .bold, design: .monospaced))
                                         .foregroundColor(snrColor(sat.cno))
 
                                     ZStack(alignment: .bottom) {
@@ -373,7 +373,7 @@ struct SignalProcessingView: View {
                                 }
 
                                 Text(sat.formattedLabel)
-                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                    .font(.scaled(size: 8, weight: .bold, design: .monospaced))
                                     .padding(.horizontal, 4)
                                     .padding(.vertical, 2)
                                     .background(sat.constellation.color.opacity(0.22))
@@ -381,7 +381,7 @@ struct SignalProcessingView: View {
                                     .cornerRadius(3)
 
                                 Text(sat.bandsLabel)
-                                    .font(.system(size: 7, weight: sat.isDualFrequency ? .heavy : .semibold, design: .monospaced))
+                                    .font(.scaled(size: 7, weight: sat.isDualFrequency ? .heavy : .semibold, design: .monospaced))
                                     .padding(.horizontal, 3)
                                     .padding(.vertical, 1)
                                     .background(sat.isDualFrequency ? Color.purple.opacity(0.35) : Color.gray.opacity(0.18))
@@ -407,7 +407,7 @@ struct SignalProcessingView: View {
                 .fill(color)
                 .frame(width: 6, height: 6)
             Text(label)
-                .font(.system(size: 9, weight: .semibold))
+                .font(.scaled(size: 9, weight: .semibold))
                 .foregroundColor(.secondary)
         }
     }
@@ -420,7 +420,7 @@ struct SignalProcessingView: View {
                 Image(systemName: "terminal.fill")
                     .foregroundColor(.green)
                 Text("ASCII NMEA Stream ($GNGGA, $GAGSV, $GNGST, $GALINAV, $GALE6HAS)")
-                    .font(.caption)
+                    .font(.tCaption)
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
                 Spacer()
@@ -428,7 +428,7 @@ struct SignalProcessingView: View {
                     Button("Clear") {
                         bluetoothManager.nmeaSentences.removeAll()
                     }
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.red)
                     .buttonStyle(.plain)
                 }
@@ -437,11 +437,11 @@ struct SignalProcessingView: View {
             if bluetoothManager.nmeaSentences.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "terminal")
-                        .font(.system(size: 30))
+                        .font(.scaled(size: 30))
                         .foregroundColor(.cyan)
                         .padding(.top, 24)
                     Text("Waiting for NMEA datagrams...")
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .foregroundColor(.secondary)
                     Spacer()
                 }
@@ -454,7 +454,7 @@ struct SignalProcessingView: View {
                         LazyVStack(alignment: .leading, spacing: 3) {
                             ForEach(Array(bluetoothManager.nmeaSentences.enumerated()), id: \.offset) { index, sentence in
                                 Text(sentence)
-                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .font(.scaled(size: 10.5, design: .monospaced))
                                     .foregroundColor(.green)
                                     .id(index)
                             }
@@ -486,7 +486,7 @@ struct SignalProcessingView: View {
                 Image(systemName: "lock.shield.fill")
                     .foregroundColor(.cyan)
                 Text("Galileo I/NAV Subframes (\(viewModel.messages.count))")
-                    .font(.caption)
+                    .font(.tCaption)
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
                 Spacer()
@@ -494,7 +494,7 @@ struct SignalProcessingView: View {
                     Button("Clear") {
                         viewModel.clearMessages()
                     }
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.red)
                     .buttonStyle(.plain)
                 }
@@ -503,11 +503,11 @@ struct SignalProcessingView: View {
             if viewModel.messages.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: "lock.shield")
-                        .font(.system(size: 30))
+                        .font(.scaled(size: 30))
                         .foregroundColor(.cyan)
                         .padding(.top, 24)
                     Text("Waiting for 250-bit I/NAV subframes...")
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .foregroundColor(.secondary)
                     Spacer()
                 }

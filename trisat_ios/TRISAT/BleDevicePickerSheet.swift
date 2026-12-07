@@ -23,7 +23,7 @@ struct BleDevicePickerSheet: View {
                         Image(systemName: "line.3.horizontal.decrease.circle.fill")
                             .foregroundColor(.cyan)
                         Text("Show TRISAT Android & SXBlue Only")
-                            .font(.subheadline)
+                            .font(.tSubheadline)
                             .fontWeight(.bold)
                     }
                 }
@@ -38,7 +38,7 @@ struct BleDevicePickerSheet: View {
                         ProgressView()
                             .scaleEffect(1.2)
                         Text(bluetoothManager.isScanning ? "Scanning nearby Bluetooth receivers & MFi accessories..." : "No matching GNSS receivers found.")
-                            .font(.caption)
+                            .font(.tCaption)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
@@ -46,7 +46,7 @@ struct BleDevicePickerSheet: View {
                         Button("Restart Scan") {
                             bluetoothManager.startScanning(trisatOnly: filterTrisatOnly)
                         }
-                        .font(.caption)
+                        .font(.tCaption)
                         .buttonStyle(.borderedProminent)
                         .tint(.cyan)
                     }
@@ -77,14 +77,14 @@ struct BleDevicePickerSheet: View {
                         Image(systemName: "terminal.fill")
                             .foregroundColor(.green)
                         Text("Bluetooth Diagnostic Log")
-                            .font(.caption)
+                            .font(.tCaption)
                             .fontWeight(.bold)
                             .foregroundColor(.primary)
                         Spacer()
                         Button(showDebugConsole ? "Hide" : "Show") {
                             showDebugConsole.toggle()
                         }
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .foregroundColor(.cyan)
                     }
 
@@ -94,7 +94,7 @@ struct BleDevicePickerSheet: View {
                                 LazyVStack(alignment: .leading, spacing: 3) {
                                     ForEach(Array(bluetoothManager.debugLogs.enumerated()), id: \.offset) { index, log in
                                         Text(log)
-                                            .font(.system(size: 10, design: .monospaced))
+                                            .font(.scaled(size: 10, design: .monospaced))
                                             .foregroundColor(.green)
                                             .id(index)
                                     }
@@ -151,20 +151,20 @@ struct BleDeviceCard: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: item.isMfiAccessory ? "cable.connector" : (item.isTrisatDevice ? "antenna.radiowaves.left.and.right" : "cpu"))
-                .font(.title2)
+                .font(.tTitle2)
                 .foregroundColor(item.isMfiAccessory ? .green : (item.isTrisatDevice ? .cyan : .gray))
                 .frame(width: 32)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(item.name)
-                        .font(.subheadline)
+                        .font(.tSubheadline)
                         .fontWeight(.bold)
                         .foregroundColor(.primary)
 
                     if item.isMfiAccessory {
                         Text("PAIRED")
-                            .font(.system(size: 8, weight: .bold))
+                            .font(.scaled(size: 8, weight: .bold))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 2)
                             .background(Color.green.opacity(0.2))
@@ -172,7 +172,7 @@ struct BleDeviceCard: View {
                             .cornerRadius(4)
                     } else if item.isTrisatDevice {
                         Text("TARGET")
-                            .font(.system(size: 8, weight: .bold))
+                            .font(.scaled(size: 8, weight: .bold))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 2)
                             .background(Color.cyan.opacity(0.2))
@@ -182,7 +182,7 @@ struct BleDeviceCard: View {
                 }
 
                 Text("RSSI Signal: \(item.rssi) dBm")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
             }
 
@@ -194,12 +194,12 @@ struct BleDeviceCard: View {
                         ProgressView()
                             .scaleEffect(0.8)
                         Text("Connecting...")
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .fontWeight(.bold)
                             .foregroundColor(.orange)
                     } else {
                         Text("Connect")
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .fontWeight(.bold)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)

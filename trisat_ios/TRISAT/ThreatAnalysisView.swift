@@ -130,17 +130,17 @@ struct ThreatAnalysisView: View {
                     .fill(Color.orange.opacity(0.12))
                     .frame(width: 96, height: 96)
                 Image(systemName: "shield.slash.fill")
-                    .font(.system(size: 44))
+                    .font(.scaled(size: 44))
                     .foregroundColor(.orange)
             }
 
             VStack(spacing: 8) {
                 Text("Threat Analysis Standby")
-                    .font(.title3)
+                    .font(.tTitle3)
                     .fontWeight(.bold)
 
                 Text("Electronic warfare, jamming, spoofing, and OSNMA verification metrics require an active RF telemetry stream from a Bluetooth receiver, UDP, or the Simulator.")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 36)
@@ -151,7 +151,7 @@ struct ThreatAnalysisView: View {
                 telemetryBridge.startTrisatSdrEngine()
             }) {
                 Label("Start Simulator", systemImage: "play.fill")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.tSubheadline.weight(.semibold))
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
@@ -162,7 +162,7 @@ struct ThreatAnalysisView: View {
                     .fill(Color.gray)
                     .frame(width: 8, height: 8)
                 Text("Sensor Status: Offline (No Active RF Stream)")
-                    .font(.caption)
+                    .font(.tCaption)
                     .foregroundColor(.secondary)
             }
             .padding(.horizontal, 14)
@@ -186,15 +186,15 @@ struct ThreatAnalysisView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: viewModel.simulatedThreatMode.iconName)
-                    .font(.system(size: isWideLayout ? 26 : 22))
+                    .font(.scaled(size: isWideLayout ? 26 : 22))
                     .foregroundColor(threatLevelColor)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Threat & Attack Simulation")
-                        .font(isWideLayout ? .headline : .subheadline)
+                        .font(isWideLayout ? .tHeadline : .tSubheadline)
                         .fontWeight(.bold)
                     Text(viewModel.simulatedThreatMode.summaryDescription)
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .foregroundColor(.secondary)
                         .lineLimit(isWideLayout ? 2 : 1)
                 }
@@ -204,11 +204,11 @@ struct ThreatAnalysisView: View {
                 // Threat Risk Score Gauge
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(Int(threatScore))% RISK")
-                        .font(.system(size: isWideLayout ? 20 : 16, weight: .bold, design: .monospaced))
+                        .font(.scaled(size: isWideLayout ? 20 : 16, weight: .bold, design: .monospaced))
                         .foregroundColor(threatLevelColor)
 
                     Text(threatLevelText)
-                        .font(.system(size: 8.5, weight: .bold))
+                        .font(.scaled(size: 8.5, weight: .bold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2.5)
                         .background(threatLevelColor.opacity(0.18))
@@ -223,7 +223,7 @@ struct ThreatAnalysisView: View {
             if isWideLayout {
                 HStack(spacing: 8) {
                     Text("Simulate Scenario:")
-                        .font(.caption)
+                        .font(.tCaption)
                         .fontWeight(.bold)
                         .foregroundColor(.secondary)
 
@@ -248,7 +248,7 @@ struct ThreatAnalysisView: View {
 
                     HStack {
                         Text("Filters:")
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .foregroundColor(.secondary)
                         Spacer()
                         constellationFilterChips
@@ -271,9 +271,9 @@ struct ThreatAnalysisView: View {
         }) {
             HStack(spacing: 4) {
                 Image(systemName: mode.iconName)
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.scaled(size: 10, weight: .bold))
                 Text(mode.rawValue)
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
             }
             .padding(.horizontal, 8)
@@ -327,12 +327,12 @@ struct ThreatAnalysisView: View {
                 Image(systemName: "safari.fill")
                     .foregroundColor(.cyan)
                 Text("Spatial Geometry Skyplot")
-                    .font(.caption)
+                    .font(.tCaption)
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
                 Spacer()
                 Text("\(viewModel.displayedSatellites.filter { $0.usedInFix }.count)/\(viewModel.displayedSatellites.count) Used")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.scaled(size: 9, weight: .bold))
                     .foregroundColor(viewModel.simulatedThreatMode == .jamming ? .red : .cyan)
             }
 
@@ -354,23 +354,23 @@ struct ThreatAnalysisView: View {
                 Image(systemName: "chart.bar.xaxis")
                     .foregroundColor(threatLevelColor)
                 Text("Satellite C/N0 Spectrum Profile (Avg: \(avgCno) dB-Hz)")
-                    .font(.caption)
+                    .font(.tCaption)
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
                 Spacer()
                 Text(snrProfileHint)
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.scaled(size: 9, weight: .bold))
                     .foregroundColor(threatLevelColor)
             }
 
             if viewModel.displayedSatellites.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "satellite.fill")
-                        .font(.title2)
+                        .font(.tTitle2)
                         .foregroundColor(.secondary)
                         .padding(.top, 28)
                     Text("No active constellations selected.")
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .foregroundColor(.secondary)
                     Spacer()
                 }
@@ -383,13 +383,13 @@ struct ThreatAnalysisView: View {
                                 if sat.isDualFrequency {
                                     HStack(spacing: 2) {
                                         Text("\(sat.cno)")
-                                            .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                                            .font(.scaled(size: 7.5, weight: .bold, design: .monospaced))
                                             .foregroundColor(barColor(for: sat))
                                         Text("/")
-                                            .font(.system(size: 6.5, weight: .light))
+                                            .font(.scaled(size: 6.5, weight: .light))
                                             .foregroundColor(.secondary)
                                         Text("\(sat.cnoSecondary)")
-                                            .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                                            .font(.scaled(size: 7.5, weight: .bold, design: .monospaced))
                                             .foregroundColor(secondaryBarColor(for: sat))
                                     }
 
@@ -418,7 +418,7 @@ struct ThreatAnalysisView: View {
                                     }
                                 } else {
                                     Text("\(sat.cno)")
-                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                        .font(.scaled(size: 9, weight: .bold, design: .monospaced))
                                         .foregroundColor(barColor(for: sat))
 
                                     ZStack(alignment: .bottom) {
@@ -433,7 +433,7 @@ struct ThreatAnalysisView: View {
                                 }
 
                                 Text(sat.formattedLabel)
-                                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                    .font(.scaled(size: 8, weight: .bold, design: .monospaced))
                                     .padding(.horizontal, 3)
                                     .padding(.vertical, 2)
                                     .background(sat.constellation.color.opacity(0.22))
@@ -441,7 +441,7 @@ struct ThreatAnalysisView: View {
                                     .cornerRadius(3)
 
                                 Text(sat.bandsLabel)
-                                    .font(.system(size: 6.5, weight: sat.isDualFrequency ? .heavy : .semibold, design: .monospaced))
+                                    .font(.scaled(size: 6.5, weight: sat.isDualFrequency ? .heavy : .semibold, design: .monospaced))
                                     .padding(.horizontal, 2.5)
                                     .padding(.vertical, 1)
                                     .background(sat.isDualFrequency ? Color.purple.opacity(0.35) : Color.gray.opacity(0.18))
@@ -511,18 +511,18 @@ struct ThreatAnalysisView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Assisted OSNMA (GST Sync & 2s Bitwise Check)", systemImage: "antenna.radiowaves.left.and.right")
-                    .font(.subheadline.weight(.bold))
+                    .font(.tSubheadline.weight(.bold))
                     .foregroundColor(.cyan)
                 Spacer()
                 Text(viewModel.assistedOsnmaStatusText)
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .font(.scaled(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundColor(viewModel.isAssistedOsnmaConnected ? .green : .secondary)
             }
 
             HStack(spacing: 8) {
                 TextField("http://192.168.1.10:8095", text: $viewModel.assistedOsnmaUrl)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.scaled(size: 12, design: .monospaced))
                 Button(viewModel.isAssistedOsnmaConnected ? "Disconnect" : "Connect") {
                     if viewModel.isAssistedOsnmaConnected {
                         viewModel.disconnectAssistedOsnma()
@@ -535,10 +535,10 @@ struct ThreatAnalysisView: View {
             }
 
             Text(viewModel.assistedGstBanner)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.scaled(size: 11, design: .monospaced))
                 .foregroundColor(viewModel.isTimeSpoofingSuspected ? .red : .cyan)
             Text(viewModel.assistedBitwiseBanner)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.scaled(size: 11, design: .monospaced))
                 .foregroundColor(viewModel.bitwiseMismatchCount > 0 ? .red : .secondary)
         }
         .padding(12)
@@ -694,13 +694,13 @@ struct ThreatMetricCard: View {
             HStack {
                 Image(systemName: icon)
                     .foregroundColor(statusColor)
-                    .font(.body)
+                    .font(.tBody)
                 Text(title)
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
                 Text(status)
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.scaled(size: 9, weight: .bold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(statusColor.opacity(0.15))
@@ -709,7 +709,7 @@ struct ThreatMetricCard: View {
             }
             
             Text(details)
-                .font(.caption)
+                .font(.tCaption)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
