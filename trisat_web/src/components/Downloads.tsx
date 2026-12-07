@@ -3,8 +3,8 @@ import { Download, Smartphone, ShieldCheck, CheckCircle2, HardDrive, Cpu, Cloud,
 
 export const Downloads: React.FC = () => {
   const gdriveUrl = "https://drive.google.com/file/d/1jjjgb-XtwdVf9qXxyHrRuI1HG-qJ_dW9/view?usp=drivesdk";
-  const directApkUrl = "/downloads/TRISAT-v2.4-debug.apk";
-  const sha256Checksum = "e350a413eee592db59b794ae4b65ecf7773f343dc72dcc8c9bd8a2decf26de1e";
+  const directApkUrl = "/downloads/TRISAT-v2.5-debug.apk";
+  const sha256Checksum = "a492a284e7da0d28d4b6b33ba7ed22a3aa0adb9388ac10aedcb89e3cc8af0dae";
 
   return (
     <div className="space-y-6">
@@ -18,17 +18,17 @@ export const Downloads: React.FC = () => {
               <span>OFFICIAL ANDROID RELEASE</span>
             </div>
             <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
-              TRISAT Mobile v2.4 (Android APK)
+              TRISAT Mobile v2.5 (Android APK)
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Standalone native build with Android GNSS HAL integration, SGP4 Keplerian orbital verification, Galileo OSNMA cryptographic authentication, and Fuentecén (Ribera del Duero) reference base.
+              Standalone native build with Android GNSS HAL integration, SGP4 Keplerian orbital verification, Galileo I/NAV &amp; OSNMA field reception diagnostics, Assisted OSNMA 2-second bitwise cross-check, and Fuentecén (Ribera del Duero) reference base.
             </p>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto shrink-0">
             <a
               href={directApkUrl}
-              download="TRISAT-v2.4-debug.apk"
+              download="TRISAT-v2.5-debug.apk"
               className="flex items-center justify-center gap-2.5 px-6 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-cyan-500/25"
             >
               <Download className="w-4 h-4" />
