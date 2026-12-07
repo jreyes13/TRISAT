@@ -72,7 +72,7 @@ struct DashboardView: View {
                 .padding(.bottom, 16)
             }
             .onAppear { windowWidth = geometry.size.width }
-            .onChange(of: geometry.size.width) { windowWidth = $0 }
+            .onChange(of: geometry.size.width) { _, newWidth in windowWidth = newWidth }
         }
         .onAppear { viewModel.start() }
     }

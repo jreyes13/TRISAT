@@ -11,10 +11,13 @@ struct MiniMapView: View {
     /// Fixed map height, or nil to fill the height the parent offers (minimum 160 pt).
     var mapHeight: CGFloat? = 160
 
-    @State private var region = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 37.7749, longitude: -122.4194),
-        span: MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
-    )
+    @State private var position: MapCameraPosition = .automatic
+
+    private static let span = MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+
+    private func centerMap() {
+        position = .region(MKCoordinateRegion(center: coordinate, span: Self.span))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -32,8 +35,9 @@ struct MiniMapView: View {
                     .foregroundColor(.cyan)
             }
 
-            Map(coordinateRegion: $region, annotationItems: [MapLocationItem(coordinate: coordinate)]) { item in
-                MapMarker(coordinate: item.coordinate, tint: .cyan)
+            Map(position: $position) {
+                Marker("Position", coordinate: coordinate)
+                    .tint(.cyan)
             }
             .frame(minHeight: mapHeight ?? 160, maxHeight: mapHeight ?? .infinity)
             .cornerRadius(12)
@@ -42,11 +46,9 @@ struct MiniMapView: View {
         .frame(maxHeight: mapHeight == nil ? .infinity : nil, alignment: .top)
         .background(Color.gray.opacity(0.1))
         .cornerRadius(14)
-        .onAppear {
-            region.center = coordinate
-        }
-        .onChange(of: coordinate.latitude) { _ in
-            region.center = coordinate
-        }
+        .onAppear { centerMap() }
+        // Follow both coordinates (the old code only reacted to latitude changes).
+        .onChange(of: coordinate.latitude) { centerMap() }
+        .onChange(of: coordinate.longitude) { centerMap() }
     }
 }

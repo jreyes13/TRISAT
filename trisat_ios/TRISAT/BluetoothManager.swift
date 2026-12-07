@@ -585,7 +585,11 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
            let submsgId = json["submsgId"] as? Int,
            let hexPayload = json["hex"] as? String {
 
-            let rawData = Data((0..<30).map { _ in UInt8.random(in: 0...255) })
+            // Use the payload the receiver sent; drop the frame if it is not valid hex.
+            guard let rawData = GalileoINavMessage.decodeHexPayload(hexPayload) else {
+                logDebug("I/NAV JSON frame dropped: invalid hex payload for E\(svid)")
+                return
+            }
             let msg = GalileoINavMessage(
                 svid: svid,
                 submessageId: submsgId,

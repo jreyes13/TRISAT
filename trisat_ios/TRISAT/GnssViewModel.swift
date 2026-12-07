@@ -145,9 +145,11 @@ class GnssViewModel: ObservableObject {
         numDualFrequencySatellites > 0
     }
 
-    init(repository: GnssRepository = GnssRepository(), bluetoothManager: BluetoothManager = BluetoothManager()) {
-        self.repository = repository
-        self.bluetoothManager = bluetoothManager
+    // Defaults are created inside the initializer: default-argument expressions run outside the
+    // main actor, and both types are main-actor isolated (SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor).
+    init(repository: GnssRepository? = nil, bluetoothManager: BluetoothManager? = nil) {
+        self.repository = repository ?? GnssRepository()
+        self.bluetoothManager = bluetoothManager ?? BluetoothManager()
         setupBindings()
         startTrackingEngine()
         updateSatellites()

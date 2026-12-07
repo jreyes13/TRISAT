@@ -114,7 +114,7 @@ struct SettingsView: View {
                 Text("🌐 UDP").tag(2)
             }
             .pickerStyle(.segmented)
-            .onChange(of: viewModel.selectedMode) { newMode in
+            .onChange(of: viewModel.selectedMode) { _, newMode in
                 viewModel.updateSatellites()
                 if newMode == 0 {
                     if telemetryBridge.isSdrEngineRunning {

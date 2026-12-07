@@ -246,7 +246,7 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                     // Send wake-up command
                     let wakeCmd = "\r\n$JASC,GPGGA,1\r\n$JASC,GALINAV,1\r\n"
                     if let data = wakeCmd.data(using: .ascii) {
-                        _ = data.withUnsafeBytes { rawPtr in
+                        data.withUnsafeBytes { rawPtr in
                             if let base = rawPtr.baseAddress {
                                 let mutPtr = UnsafeMutableRawPointer(mutating: base)
                                 ch.writeSync(mutPtr, length: UInt16(data.count))
@@ -369,7 +369,7 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         // 2. Also send NMEA configuration queries with verified checksums
         let wakeCmd = "\r\n$PUBX,40,GSV,1,1,1,1,1,0*58\r\n$PUBX,40,GGA,1,1,1,1,1,0*5B\r\n$PUBX,40,RMC,1,1,1,1,1,0*46\r\n$PUBX,40,GSA,1,1,1,1,1,0*4F\r\n$JASC,GPGGA,1\r\n$JASC,GALINAV,1\r\n"
         if let data = wakeCmd.data(using: .ascii) {
-            _ = data.withUnsafeBytes { rawPtr in
+            data.withUnsafeBytes { rawPtr in
                 if let base = rawPtr.baseAddress {
                     Darwin.write(fd, base, data.count)
                 }

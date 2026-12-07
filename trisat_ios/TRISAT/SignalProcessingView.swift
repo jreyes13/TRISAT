@@ -464,7 +464,7 @@ struct SignalProcessingView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black)
                     .cornerRadius(10)
-                    .onChange(of: bluetoothManager.nmeaSentences.count) { _ in
+                    .onChange(of: bluetoothManager.nmeaSentences.count) {
                         if let lastIdx = bluetoothManager.nmeaSentences.indices.last {
                             proxy.scrollTo(lastIdx, anchor: .bottom)
                         }
