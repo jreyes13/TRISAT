@@ -8,6 +8,12 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-07 · Claude Code · trisat_mac build warnings
+
+- **Changed:** same fixes as in `trisat_ios`: `GnssViewModel.init` creates its defaults inside the main-actor initializer; 10 `onChange(of:perform:)` calls (including `SdrSbfToolsView`) moved to the iOS 17 / macOS 14 form; `MiniMapView` uses `Map(position:)` + `Marker` and follows longitude too; 4 redundant `_ =` removed in `MacSerialPortManager`. The app icon set now matches `trisat_ios` (one 1024 px iOS icon, generated Mac sizes; the invalid `"platform": "macos"` entry and the unused `AppIcon.png` / `TRISAT_logo_ios.jpg` removed). `trisat_mac` has no random-payload BLE bug.
+- **Verified:** clean builds for macOS (arm64) and the iOS Simulator with zero compiler and asset-catalog warnings (46 before).
+- **Not verified:** the macOS app was not run after the change.
+
 ### 2026-12-07 · Claude Code · trisat_ios build warnings
 
 - **Changed:** `BluetoothManager.parseInavJson` used 30 random bytes instead of the received `hex` payload and passed them on as a real (not simulated) I/NAV page; it now decodes the payload with `GalileoINavMessage.decodeHexPayload` and drops invalid frames. `GnssViewModel.init` creates its default repository and BLE manager inside the main-actor initializer (default arguments ran outside it; a Swift 6 error). `onChange(of:perform:)` moved to the iOS 17 / macOS 14 form; `MiniMapView` uses `Map(position:)` + `Marker` and now follows longitude changes too. App icon set: Mac sizes generated from `AppIcon1024.png` with `sips`, the invalid `"platform": "macos"` entry and the unused `AppIcon.png` / `TRISAT_logo_ios.jpg` removed. Two redundant `_ =` removed in `MacSerialPortManager`.
