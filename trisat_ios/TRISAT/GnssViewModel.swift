@@ -638,7 +638,8 @@ class GnssViewModel: ObservableObject {
             }
             if let p = parsed, p.crcValid {
                 enriched.crcValid = true
-                if p.hasNonZeroOsnma {
+                // OSNMA is only broadcast on E1-B; the E5b-I field is not OSNMA and must not be cross-checked.
+                if p.hasNonZeroOsnma && !msg.band.contains("E5") {
                     enriched.osnma40Hex = p.osnma40Hex
                 }
                 if let gst = p.decodedGst {

@@ -20,6 +20,15 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     @Published var logText: String = ""
     @Published var lastError: String? = nil
     @Published var userExplicitlyDisconnected: Bool = false
+    /// Paired Bluetooth devices are listed only after the user presses "Scan BLE"
+    /// (`includeBluetoothPorts = true`). USB ports are always listed.
+    @Published var includeBluetoothPorts: Bool = false
+    /// u-blox firmware from UBX-MON-VER (e.g. "FWVER=HPG 1.13 · PROTVER=27.12 · MOD=ZED-F9P").
+    @Published var receiverFirmware: String = ""
+    /// Galileo E1 I/NAV pages from UBX-RXM-SFRBX since the port was opened.
+    @Published var galileoPages: Int = 0
+    @Published var galileoCrcOkPages: Int = 0
+    @Published var galileoOsnmaPages: Int = 0
 
     private var fileDescriptor: Int32 = -1
     private var readSource: DispatchSourceRead?
@@ -51,6 +60,7 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     }
 
     func refreshPorts(autoConnect: Bool = false) {
+        let wantBluetooth = includeBluetoothPorts
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var ports: [MacSerialPortInfo] = []
 
@@ -91,8 +101,8 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                 }
             }
 
-            // 2. Scan Paired macOS Bluetooth Devices via IOBluetooth
-            if let pairedBT = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] {
+            // 2. Paired macOS Bluetooth devices via IOBluetooth: only after the user asked for Bluetooth.
+            if wantBluetooth, let pairedBT = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] {
                 for device in pairedBT {
                     let devName = device.nameOrAddress ?? "Bluetooth Device"
                     let isSx = devName.lowercased().contains("sxblue") || devName.lowercased().contains("gps") || devName.lowercased().contains("gnss")
@@ -128,7 +138,10 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
                 self?.availablePorts = ports
                 if let first = ports.first {
                     self?.selectedPortPath = first.path
-                    if autoConnect && !(self?.userExplicitlyDisconnected ?? false) && !(self?.isConnected ?? true) && first.isSxBlue {
+                    // Auto-connect only to real USB serial ports. /dev/cu.<name> nodes of paired Bluetooth
+                    // serial devices are never opened automatically (opening them starts a Bluetooth link).
+                    let isUsbPort = first.path.contains("usbmodem") || first.path.contains("usbserial")
+                    if autoConnect && isUsbPort && !(self?.userExplicitlyDisconnected ?? false) && !(self?.isConnected ?? true) && first.isSxBlue {
                         _ = self?.openPosixPort(path: first.path)
                     }
                 }
@@ -304,6 +317,10 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         self.isConnected = true
         self.lastDataReceivedTime = Date()
         self.logText = "Connected to \(connectedPortName) at 115200 bps!"
+        self.receiverFirmware = ""
+        self.galileoPages = 0
+        self.galileoCrcOkPages = 0
+        self.galileoOsnmaPages = 0
 
         // Start watchdog timer checking if port file exists and if data timeout occurs
         let openedPath = path
@@ -338,7 +355,10 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         // Enable UBX-RXM-SFRBX on all ports including USB (rate[3]=1)
         let ubxEnableSfrbx = [UInt8]([0xB5, 0x62, 0x06, 0x01, 0x08, 0x00, 0x02, 0x13, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x29, 0x4C])
 
-        for ubx in [ubxValset, ubxEnableGsv, ubxEnableGga, ubxEnableRmc, ubxEnableGsa, ubxEnableGst, ubxEnableSfrbx] {
+        // UBX-MON-VER poll (read-only): the reply fills receiverFirmware.
+        let ubxPollMonVer = [UInt8]([0xB5, 0x62, 0x0A, 0x04, 0x00, 0x00, 0x0E, 0x34])
+
+        for ubx in [ubxValset, ubxEnableGsv, ubxEnableGga, ubxEnableRmc, ubxEnableGsa, ubxEnableGst, ubxEnableSfrbx, ubxPollMonVer] {
             ubx.withUnsafeBytes { rawPtr in
                 if let base = rawPtr.baseAddress {
                     Darwin.write(fd, base, ubx.count)
@@ -356,92 +376,32 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             }
         }
 
-        // Background DispatchSource for non-blocking serial reading with complete line & binary UBX buffering
-        var rawDataBuffer = Data()
+        // Background DispatchSource for non-blocking serial reading. SerialStreamFramer splits the
+        // stream into text lines and checksum-valid UBX messages (it replaced an inline loop that
+        // could spin forever when a read ended on a lone 0xB5 byte).
+        var framer = SerialStreamFramer()
         let queue = DispatchQueue(label: "com.trisat.macserial", qos: .userInitiated)
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
 
         source.setEventHandler { [weak self] in
             guard let self = self else { return }
-            var buffer = [UInt8](repeating: 0, count: 2048)
+            var buffer = [UInt8](repeating: 0, count: 4096)
             let bytesRead = read(fd, &buffer, buffer.count)
             if bytesRead > 0 {
                 self.lastDataReceivedTime = Date()
-                rawDataBuffer.append(buffer, count: bytesRead)
-
-                // Multiplexed parsing loop: handles ASCII NMEA sentences and binary UBX packets
-                while !rawDataBuffer.isEmpty {
-                    // 1. Check for NMEA start '$' (0x24)
-                    if rawDataBuffer[0] == 0x24 {
-                        if let newlineIdx = rawDataBuffer.firstIndex(of: 0x0A) { // '\n'
-                            let lineRange = 0..<(newlineIdx + 1)
-                            let lineData = rawDataBuffer.subdata(in: lineRange)
-                            rawDataBuffer.removeSubrange(lineRange)
-                            if let line = String(data: lineData, encoding: .ascii) ?? String(data: lineData, encoding: .utf8) {
-                                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if !trimmed.isEmpty {
-                                    DispatchQueue.main.async {
-                                        self.onLineReceived?(trimmed)
-                                    }
-                                }
+                for frame in framer.feed(Data(buffer[0..<bytesRead])) {
+                    switch frame {
+                    case .text(let line):
+                        if line.hasPrefix("$") {
+                            DispatchQueue.main.async {
+                                self.onLineReceived?(line)
                             }
-                            continue
-                        } else {
-                            // Incomplete NMEA line, wait for next read (cap buffer if excessively large)
-                            if rawDataBuffer.count > 4096 {
-                                rawDataBuffer.removeFirst()
-                            }
-                            break
+                        } else if line.contains("[GALILEO I/NAV]") {
+                            // ESP32 bridge log line, e.g. [GALILEO I/NAV] E02 (WT 21): <hex>
+                            self.parseEsp32InavLogLine(line)
                         }
-                    }
-
-                    // 2. Check for ESP32 Bridge log lines: '[' (0x5B) e.g. [GALILEO I/NAV] E02 (WT 21): <hex>
-                    if rawDataBuffer[0] == 0x5B {
-                        if let newlineIdx = rawDataBuffer.firstIndex(of: 0x0A) { // '\n'
-                            let lineRange = 0..<(newlineIdx + 1)
-                            let lineData = rawDataBuffer.subdata(in: lineRange)
-                            rawDataBuffer.removeSubrange(lineRange)
-                            if let line = String(data: lineData, encoding: .ascii) ?? String(data: lineData, encoding: .utf8) {
-                                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if trimmed.contains("[GALILEO I/NAV]") {
-                                    self.parseEsp32InavLogLine(trimmed)
-                                }
-                            }
-                            continue
-                        } else {
-                            if rawDataBuffer.count > 4096 {
-                                rawDataBuffer.removeFirst()
-                            }
-                            break
-                        }
-                    }
-
-                    // 3. Check for UBX Sync: 0xB5 0x62
-                    if rawDataBuffer.count >= 2 && rawDataBuffer[0] == 0xB5 && rawDataBuffer[1] == 0x62 {
-                        if rawDataBuffer.count >= 6 {
-                            let len = Int(rawDataBuffer[4]) | (Int(rawDataBuffer[5]) << 8)
-                            let totalUbxLen = 6 + len + 2
-                            if rawDataBuffer.count >= totalUbxLen {
-                                let ubxPacket = rawDataBuffer.subdata(in: 0..<totalUbxLen)
-                                rawDataBuffer.removeSubrange(0..<totalUbxLen)
-
-                                self.processUbxPacket(ubxPacket)
-                                continue
-                            } else {
-                                // Wait for complete UBX packet
-                                break
-                            }
-                        } else {
-                            // Wait for header
-                            break
-                        }
-                    }
-
-                    // 4. Leading byte is neither '$', '[', nor 0xB5 -> Skip junk/alignment byte
-                    if let nextStart = rawDataBuffer.indices.first(where: { rawDataBuffer[$0] == 0x24 || rawDataBuffer[$0] == 0x5B || rawDataBuffer[$0] == 0xB5 }) {
-                        rawDataBuffer.removeSubrange(0..<nextStart)
-                    } else {
-                        rawDataBuffer.removeAll()
+                    case .ubx(let msgClass, let msgId, let payload):
+                        self.handleUbx(msgClass: msgClass, msgId: msgId, payload: payload)
                     }
                 }
             } else if bytesRead == 0 {
@@ -469,61 +429,92 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         return true
     }
 
-    private func processUbxPacket(_ packet: Data) {
-        guard packet.count >= 8 else { return }
-        let msgClass = packet[2]
-        let msgId = packet[3]
-        let len = Int(packet[4]) | (Int(packet[5]) << 8)
-        guard packet.count >= 6 + len + 2 else { return }
+    private func handleUbx(msgClass: UInt8, msgId: UInt8, payload: [UInt8]) {
+        let len = payload.count
 
-        // UBX Checksum Verification
-        var ckA: UInt8 = 0
-        var ckB: UInt8 = 0
-        for i in 2..<(6 + len) {
-            ckA = ckA &+ packet[i]
-            ckB = ckB &+ ckA
+        // UBX-MON-VER reply to the poll sent on connect.
+        if msgClass == 0x0A && msgId == 0x04 {
+            let firmware = Self.parseMonVer(payload)
+            DispatchQueue.main.async { [weak self] in
+                self?.receiverFirmware = firmware
+            }
+            return
         }
-        guard ckA == packet[6 + len] && ckB == packet[6 + len + 1] else { return }
 
         // UBX-RXM-SFRBX (Class: 0x02, ID: 0x13)
+        // Payload: gnssId, svId, sigId (reserved/0 on M8), freqId, numWords, chn, version, reserved,
+        // then numWords little-endian 32-bit words. A Galileo I/NAV page is 8 words (2 x 114 bits + padding).
         if msgClass == 0x02 && msgId == 0x13 && len >= 8 {
-            let gnssId = packet[6]
-            let svId = packet[7]
-            let sigId = packet[8]
-            let numWords = Int(packet[10])
+            let gnssId = payload[0]
+            let svId = Int(payload[1])
+            let sigId = payload[2]
+            let numWords = Int(payload[4])
+            guard gnssId == 2, numWords == 8, len >= 8 + numWords * 4 else { return }
 
-            // Galileo (gnssId == 2) on E1-B (sigId == 1) or E5b-I (sigId == 5) or E1 (sigId == 0)
-            if gnssId == 2 && (sigId == 1 || sigId == 5 || sigId == 0) && numWords >= 8 {
-                let dataStart = 14
-                let dataEnd = min(6 + len, dataStart + numWords * 4)
-                let frameBytes = [UInt8](packet[dataStart..<dataEnd])
+            // Galileo signal IDs: 0 = E1-C (also the reserved value on M8), 1 = E1-B, 5 = E5b-I.
+            // OSNMA is only broadcast on E1-B; E5b-I pages are kept for band tracking only.
+            let isE5b = (sigId == 5)
+            guard sigId == 0 || sigId == 1 || isE5b else { return }
 
-                // Galileo Word Type in even half-page (bits 2..7 of first 32-bit word)
-                var wordType = 1
-                if frameBytes.count >= 4 {
-                    let w0 = UInt32(frameBytes[0]) | (UInt32(frameBytes[1]) << 8) | (UInt32(frameBytes[2]) << 16) | (UInt32(frameBytes[3]) << 24)
-                    wordType = Int((w0 >> 2) & 0x3F)
+            let frameBytes = Data(payload[8..<(8 + numWords * 4)])
+            // Raw little-endian SFRBX words; GalileoINavBitParser.parseUbxSfrbx228 does the byte swap.
+            let parsed = GalileoINavBitParser.parseUbxSfrbx228(svid: svId, data: frameBytes)
+            let wordType = parsed?.wordType ?? 0
+            let crcValid = parsed?.crcValid ?? false
+            let bandName = isE5b ? "E5b-I" : "E1-B"
+
+            let inavMsg = GalileoINavMessage(
+                svid: svId,
+                submessageId: wordType,
+                data: frameBytes,
+                status: 0,
+                timestamp: Date(),
+                band: bandName
+            )
+
+            // Terminal line only. It is deliberately not a $GALINAV sentence, so it is not parsed
+            // a second time by GnssViewModel.processIncomingNmea; the page itself goes through
+            // onInavFrameReceived. The OSNMA field shows the bits actually received.
+            let osnmaText: String
+            if let p = parsed, crcValid, !isE5b {
+                osnmaText = p.hasNonZeroOsnma ? p.osnma40Hex : "ZERO"
+            } else {
+                osnmaText = "--"
+            }
+            let terminalLine = String(
+                format: "[UBX-RXM-SFRBX] E%02d %@ WT %d CRC %@ OSNMA %@",
+                svId, bandName, wordType, crcValid ? "OK" : "FAIL", osnmaText
+            )
+
+            let osnmaNonZero = crcValid && !isE5b && (parsed?.hasNonZeroOsnma ?? false)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                if !isE5b {
+                    self.galileoPages += 1
+                    if crcValid { self.galileoCrcOkPages += 1 }
+                    if osnmaNonZero { self.galileoOsnmaPages += 1 }
                 }
-
-                let bandName = (sigId == 5) ? "E5b-I" : "E1-B"
-                let inavMsg = GalileoINavMessage(
-                    svid: Int(svId),
-                    submessageId: wordType > 0 ? wordType : 1,
-                    data: Data(frameBytes),
-                    status: 0,
-                    timestamp: Date(),
-                    band: bandName
-                )
-
-                let hexStr = frameBytes.prefix(30).map { String(format: "%02X", $0) }.joined()
-                let galinavLine = "$GALINAV,\(svId),\(wordType > 0 ? wordType : 1),\(hexStr),827BB238C8*3F"
-
-                DispatchQueue.main.async { [weak self] in
-                    self?.onInavFrameReceived?(inavMsg)
-                    self?.onLineReceived?(galinavLine)
-                }
+                self.onInavFrameReceived?(inavMsg)
+                self.onLineReceived?(terminalLine)
             }
         }
+    }
+
+    private static func parseMonVer(_ payload: [UInt8]) -> String {
+        func field(_ offset: Int, _ length: Int) -> String {
+            guard payload.count >= offset + length else { return "" }
+            let bytes = payload[offset..<(offset + length)].prefix { $0 != 0 }
+            return String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+        }
+        var parts: [String] = []
+        var offset = 40
+        while offset + 30 <= payload.count {
+            let ext = field(offset, 30)
+            if ext.hasPrefix("FWVER=") || ext.hasPrefix("PROTVER=") || ext.hasPrefix("MOD=") { parts.append(ext) }
+            offset += 30
+        }
+        if parts.isEmpty { parts.append(field(0, 30)) }
+        return parts.joined(separator: " · ")
     }
 
     private func parseEsp32InavLogLine(_ line: String) {
@@ -559,11 +550,13 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             band: "E1-B"
         )
 
-        let galinavSentence = "$GALINAV,\(svid),\(wt),\(hexStr),827BB238C8*3F"
+        // Terminal line only (not a $GALINAV sentence, so the page is not processed twice).
+        // The OSNMA bits are extracted from the page by GnssViewModel.handleInavMessage.
+        let terminalLine = "[ESP32 I/NAV] E\(String(format: "%02d", svid)) WT \(wt) \(rawBytes.count) bytes"
 
         DispatchQueue.main.async { [weak self] in
             self?.onInavFrameReceived?(inavMsg)
-            self?.onLineReceived?(galinavSentence)
+            self?.onLineReceived?(terminalLine)
         }
     }
 
@@ -592,6 +585,84 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         } else {
             DispatchQueue.main.async(execute: notify)
         }
+    }
+}
+
+/// Splits a serial byte stream into complete text lines ($NMEA or [log] lines) and UBX messages
+/// with a valid Fletcher checksum. Chunks may be split anywhere. Swift counterpart of
+/// `trisat_hw/zed_f9p/f9p_stream.py` and Android `UbxNmeaFramer`.
+struct SerialStreamFramer {
+    enum Frame {
+        case text(String)
+        case ubx(msgClass: UInt8, msgId: UInt8, payload: [UInt8])
+    }
+
+    private var buffer: [UInt8] = []
+    private let maxLineLength = 512
+    private let maxUbxPayload = 8192
+
+    mutating func feed(_ data: Data) -> [Frame] {
+        buffer.append(contentsOf: data)
+        var frames: [Frame] = []
+        var pos = 0
+        scan: while pos < buffer.count {
+            let b = buffer[pos]
+            if b == 0xB5 {
+                guard pos + 1 < buffer.count else { break scan }
+                guard buffer[pos + 1] == 0x62 else { pos += 1; continue }
+                guard pos + 6 <= buffer.count else { break scan }
+                let len = Int(buffer[pos + 4]) | (Int(buffer[pos + 5]) << 8)
+                if len > maxUbxPayload { pos += 1; continue }
+                guard pos + 8 + len <= buffer.count else { break scan }
+                var ckA: UInt8 = 0
+                var ckB: UInt8 = 0
+                for i in (pos + 2)..<(pos + 6 + len) {
+                    ckA = ckA &+ buffer[i]
+                    ckB = ckB &+ ckA
+                }
+                if ckA == buffer[pos + 6 + len] && ckB == buffer[pos + 7 + len] {
+                    frames.append(.ubx(msgClass: buffer[pos + 2], msgId: buffer[pos + 3],
+                                       payload: Array(buffer[(pos + 6)..<(pos + 6 + len)])))
+                    pos += 8 + len
+                } else {
+                    pos += 1
+                }
+            } else if b == 0x24 || b == 0x5B { // '$' or '['
+                var end = -1
+                var invalid = false
+                var i = pos + 1
+                while i < buffer.count && i - pos < maxLineLength {
+                    let c = buffer[i]
+                    if c == 0x0A { end = i; break }
+                    if c != 0x0D && (c < 0x20 || c > 0x7E || c == 0x24) { invalid = true; break }
+                    i += 1
+                }
+                if end >= 0 {
+                    let line = String(decoding: buffer[pos..<end], as: UTF8.self)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if Self.lineIsValid(line) { frames.append(.text(line)) }
+                    pos = end + 1
+                } else if invalid || i - pos >= maxLineLength {
+                    pos += 1
+                } else {
+                    break scan
+                }
+            } else {
+                pos += 1
+            }
+        }
+        buffer.removeFirst(pos)
+        return frames
+    }
+
+    /// NMEA with a checksum must match it; lines without one ([log] lines, some vendors) pass.
+    static func lineIsValid(_ line: String) -> Bool {
+        guard line.hasPrefix("$"), let star = line.lastIndex(of: "*") else { return !line.isEmpty }
+        let hex = line[line.index(after: star)...]
+        guard hex.count == 2, let expected = UInt8(hex, radix: 16) else { return false }
+        var sum: UInt8 = 0
+        for byte in line.utf8.dropFirst().prefix(while: { $0 != 0x2A }) { sum ^= byte }
+        return sum == expected
     }
 }
 #endif
