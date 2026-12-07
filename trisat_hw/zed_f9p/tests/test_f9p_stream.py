@@ -62,7 +62,7 @@ class TestF9pBridge(unittest.TestCase):
             patch.object(f9p_bridge.socket, "socket", return_value=udp),
             patch("builtins.print"),
         ):
-            f9p_bridge.main()
+            f9p_bridge.main([])
 
         commands = [write.args[0] for write in serial_port.write.call_args_list]
         self.assertEqual(commands[0], MON_VER_POLL)

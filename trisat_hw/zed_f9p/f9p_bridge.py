@@ -2,14 +2,16 @@
 """
 f9p_bridge.py
 -------------
-High-performance telemetry bridge for u-blox ZED-F9P receiver.
-Auto-detects USB ports (/dev/cu.usbmodem*) and broadcasts NMEA + UBX frames
-via UDP (:9090) across localhost and local LAN (for iPhone/iPad on Wi-Fi).
+Cross-platform telemetry bridge for u-blox ZED-F9P (and M8/M10) receivers.
+Auto-detects USB serial ports across macOS (/dev/cu.usbmodem*), Linux (/dev/ttyACM*),
+and Windows (COM*) and broadcasts NMEA + UBX frames via UDP (:9090) across localhost
+and local LAN (for iPhone/iPad/Desktop on Wi-Fi).
 """
 
-import sys
+import argparse
 import glob
 import socket
+import sys
 
 if __package__:
     from .f9p_stream import F9pStream, build_ubx_msg
@@ -18,18 +20,52 @@ else:
 
 UDP_PORT = 9090
 MAX_UDP_PAYLOAD = 65_507
+UBLOX_USB_VID = 0x1546
 
-def find_f9p_port():
-    candidates = glob.glob("/dev/cu.usbmodem*")
-    if candidates:
-        return candidates[0]
+
+def find_f9p_port(explicit_port=None):
+    """Return the serial port of a u-blox receiver.
+
+    Order: explicit --port, u-blox USB vendor ID, u-blox product description, then the first
+    USB CDC-ACM node (/dev/cu.usbmodem*, /dev/ttyACM*). Generic USB-UART nodes (/dev/ttyUSB*,
+    FTDI/CH340, e.g. a Geneq SXblue) are never guessed: pass --port for those, because this
+    bridge writes UBX configuration commands to the port it opens.
+    """
+    if explicit_port:
+        return explicit_port
+
+    try:
+        from serial.tools import list_ports
+
+        ports = list(list_ports.comports())
+        for p in ports:
+            if p.vid == UBLOX_USB_VID:
+                return p.device
+        for p in ports:
+            desc = f"{p.description or ''} {p.manufacturer or ''}".lower()
+            if "u-blox" in desc or "ublox" in desc:
+                return p.device
+    except Exception:
+        pass
+
+    for pattern in ("/dev/cu.usbmodem*", "/dev/ttyACM*"):
+        candidates = sorted(glob.glob(pattern))
+        if candidates:
+            print(f"[!] Warning: {candidates[0]} was not identified as u-blox (VID 0x1546); using it as a CDC-ACM fallback.")
+            return candidates[0]
     return None
 
-def main():
-    port = find_f9p_port()
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="TRISAT u-blox USB-to-UDP telemetry bridge")
+    parser.add_argument("--port", help="Explicit serial port (e.g. COM5, /dev/ttyACM0, /dev/cu.usbmodem2101)")
+    parser.add_argument("--baud", type=int, default=115200, help="Serial baud rate (default: 115200)")
+    args = parser.parse_args(argv)
+
+    port = find_f9p_port(args.port)
     if not port:
-        print("[-] Error: No u-blox ZED-F9P detected on USB (/dev/cu.usbmodem*).")
-        print("    Please connect the USB-C cable directly to the red ZED-F9P board.")
+        print("[-] Error: No u-blox GNSS receiver detected on USB (macOS/Linux/Windows).")
+        print("    Connect the USB-C cable directly to the u-blox board or pass --port COMx / /dev/ttyACMx.")
         sys.exit(1)
 
     import serial
@@ -45,10 +81,10 @@ def main():
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
 
     try:
-        ser = serial.Serial(port, 115200, timeout=1.0)
+        ser = serial.Serial(port, args.baud, timeout=1.0)
         ser.dtr = True
         ser.rts = True
-        print(f"[+] Connected to {port} at 115200 bps")
+        print(f"[+] Connected to {port} at {args.baud} bps")
     except Exception as e:
         sock.close()
         print(f"[-] Error opening {port}: {e}")
