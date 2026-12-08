@@ -8,6 +8,19 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-08 · Claude Code · iOS/iPadOS: build guide and Wi-Fi I/NAV fixes
+- **Changed:**
+  - New `docs/IPAD_IPHONE_GUIDE.md`: Xcode build and install on iPad/iPhone, Wi-Fi sources (ESP32 AP, Windows relay, `f9p_bridge.py`), when internet is needed, direct USB on Mac, and the DriverKit route for M-series iPads.
+  - `esp32_hybrid_bridge.ino`: the `$GALINAV` word type is now read from bits 29..24 of SFRBX word 0 (it read bits 7..2), and only E1 pages (sigId 0/1) are forwarded, because the sentence has no band field and E5b pages were labelled E1-B.
+  - iOS `GnssViewModel.handleInavMessage`: when a page passes CRC, its parsed word type replaces the one written in the sentence (`GalileoINavMessage.submessageId` is now `var`).
+  - iOS UDP status text no longer says it listens on 127.0.0.1 only.
+- **Verified:** nothing on Apple hardware or an ESP32; these were edited on Windows. No .NET code changed.
+- **Not verified:** Xcode build, firmware compile and flash, a live Wi-Fi run on iPhone.
+- **Follow-ups:**
+  - Port `OsnmaLiveVerifier` and `GalileoPvtSolver` to Swift (CryptoKit P-256 + HMAC-SHA256) so iOS can authenticate.
+  - `f9p_bridge.py` sends UBX as binary `RAW:` datagrams that iOS does not decode; it could also emit `$GALINAV` lines.
+  - DriverKit extension for M-series iPads is still only documented.
+
 ### 2026-12-08 · Claude Code · Windows: Galileo position from OSNMA-authenticated navigation data
 - **Changed:**
   - `UbxRawxParser` (new) decodes UBX-RXM-RAWX, and the ZED-F9P init sequence now enables it.
