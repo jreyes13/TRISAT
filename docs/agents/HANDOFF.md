@@ -8,6 +8,41 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-08 · Claude Code · Web downloads, session log analyzer, iOS EUSPA download button
+- **Changed:**
+  - `trisat_web`:
+    - The Downloads tab now offers the Android APK, a portable self-contained Windows x64 ZIP and a mirror of the EUSPA OSNMA XML files (`public/downloads/euspa/`, with `manifest.json`).
+    - Sizes and SHA-256 of the binaries come from `public/downloads/release-info.json`. `trisat_web/scripts/stage-downloads.ps1` builds the APK and the Windows ZIP, copies them and writes that file. Binaries and `release-info.json` are gitignored; the EUSPA XMLs are tracked.
+    - Without `release-info.json` the page falls back to the old `TRISAT-v2.5-debug.apk` and its known hash.
+    - New Log Analyzer tab (`LogAnalyzer.tsx`, `logAnalysis.ts`). It reads a Windows/Linux session log in the browser (streamed, never uploaded) and shows:
+      - a verdict;
+      - a timeline: first sentence, first E1-B page, KROOT, first TESLA key, first tag, first ephemeris, first authenticated fix;
+      - OSNMA event counts and authenticated SVs;
+      - I/NAV and receiver statistics;
+      - AUTH-PVT spread and offset statistics;
+      - OSNMA-STATUS changes and alerts.
+  - iOS:
+    - New `EuspaKeyDownloader.swift` and a "Download from trisat.jreyes13.net" button in the trust-anchor card.
+    - Downloaded files are accepted only if the key verifies as a Merkle leaf and the root equals the pinned root `832E15ED…F04E`.
+    - Fixed mojibake (`Â·`, `â€¦`) in `EuspaTrustAnchors.swift` strings.
+  - Android `versionCode` 4 / `versionName` 2.5.1. Windows footer and about text say v2.5.
+- **Verified:**
+  - `npm run build` passes.
+  - The log parser was run in Node on a synthetic log covering every category.
+  - `dotnet test trisat_win/TrisatWin.sln`: 42 pass.
+  - The Windows self-contained publish and ZIP were built (73.3 MB).
+  - The pinned root matches the root in the EUSPA Merkle XML.
+- **Not verified:**
+  - Android build: Gradle needs the SDK licences accepted for `build-tools;36.0.0` and `platforms;android-37.0`, which only the maintainer may do, so no new APK was built and the Android tests did not run.
+  - No Swift compiler: the iOS button has not been compiled.
+  - The analyzer has not been run on a real multi-hour log.
+  - Nothing has been uploaded to the server.
+- **Follow-ups:**
+  - Accept the SDK licences, run `stage-downloads.ps1`, `npm run build`, then upload `dist/`.
+  - An Inno Setup installer instead of the ZIP (Inno Setup is not installed).
+  - The iOS app does not write a session log, so the analyzer only covers Windows/Linux logs.
+  - When EUSPA renews the Merkle tree, update `pinnedMerkleRootHex` and the mirror files together.
+
 ### 2026-12-08 · Claude Code · iOS/macOS: live OSNMA verification and authenticated position in Swift
 - **Changed:**
   - New `trisat_ios/TRISAT/OsnmaLiveVerifier.swift`: port of the Windows `OsnmaLiveVerifier` (page timing from in-band time words, subframe assembly, DSM-KROOT ECDSA P-256 + P_DK with CryptoKit, TESLA chain, ADKD=0/4 tags, events, authenticated ephemerides).
