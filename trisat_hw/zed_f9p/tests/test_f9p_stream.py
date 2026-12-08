@@ -66,7 +66,9 @@ class TestF9pBridge(unittest.TestCase):
 
         commands = [write.args[0] for write in serial_port.write.call_args_list]
         self.assertEqual(commands[0], MON_VER_POLL)
-        self.assertEqual(commands[-1], bytes.fromhex("B5 62 06 01 03 00 02 13 01 20 6C"))
+        # SFRBX (Galileo I/NAV pages) then RAWX (pseudoranges for the authenticated position)
+        self.assertEqual(commands[-2], bytes.fromhex("B5 62 06 01 03 00 02 13 01 20 6C"))
+        self.assertEqual(commands[-1], bytes.fromhex("B5 62 06 01 03 00 02 15 01 22 70"))
         self.assertEqual(list(F9pStream().feed(b"".join(commands))), commands)
         self.assertEqual(udp.sendto.call_args_list, [
             call(payload, (host, 9090))

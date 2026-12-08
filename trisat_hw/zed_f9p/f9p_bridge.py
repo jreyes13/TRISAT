@@ -93,10 +93,11 @@ def main(argv=None):
     try:
         ser.write(build_ubx_msg(0x0A, 0x04))  # Poll hardware version.
         # The three-byte CFG-MSG sets the rate for the current port (USB).
-        # Enable NMEA GSV, GGA, RMC, GSA, GST, and the raw UBX-RXM-SFRBX message.
+        # Enable NMEA GSV, GGA, RMC, GSA, GST, the Galileo I/NAV pages (UBX-RXM-SFRBX) and the
+        # pseudoranges (UBX-RXM-RAWX) that TRISAT uses for the OSNMA-authenticated position.
         messages = (
             (0xF0, 0x03), (0xF0, 0x00), (0xF0, 0x04),
-            (0xF0, 0x02), (0xF0, 0x07), (0x02, 0x13),
+            (0xF0, 0x02), (0xF0, 0x07), (0x02, 0x13), (0x02, 0x15),
         )
         for msg_class, msg_id in messages:
             ser.write(build_ubx_msg(0x06, 0x01, bytes((msg_class, msg_id, 1))))
