@@ -34,6 +34,7 @@
 		100000000000000000000025 /* EuspaTrustAnchors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000025 /* EuspaTrustAnchors.swift */; };
 		100000000000000000000026 /* OsnmaLiveViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000026 /* OsnmaLiveViews.swift */; };
 		100000000000000000000027 /* EuspaKeyDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000027 /* EuspaKeyDownloader.swift */; };
+		100000000000000000000028 /* SessionLogWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000028 /* SessionLogWriter.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -65,6 +66,7 @@
 		200000000000000000000025 /* EuspaTrustAnchors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuspaTrustAnchors.swift; sourceTree = "<group>"; };
 		200000000000000000000026 /* OsnmaLiveViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OsnmaLiveViews.swift; sourceTree = "<group>"; };
 		200000000000000000000027 /* EuspaKeyDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuspaKeyDownloader.swift; sourceTree = "<group>"; };
+		200000000000000000000028 /* SessionLogWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLogWriter.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -114,6 +116,7 @@
 				200000000000000000000025 /* EuspaTrustAnchors.swift */,
 				200000000000000000000026 /* OsnmaLiveViews.swift */,
 				200000000000000000000027 /* EuspaKeyDownloader.swift */,
+				200000000000000000000028 /* SessionLogWriter.swift */,
 			);
 			path = TRISAT;
 			sourceTree = "<group>";
@@ -217,6 +220,7 @@
 				100000000000000000000025 /* EuspaTrustAnchors.swift in Sources */,
 				100000000000000000000026 /* OsnmaLiveViews.swift in Sources */,
 				100000000000000000000027 /* EuspaKeyDownloader.swift in Sources */,
+				100000000000000000000028 /* SessionLogWriter.swift in Sources */,
 			);
 		};
 /* End PBXSourcesBuildPhase section */
@@ -344,6 +348,8 @@
 				ENABLE_RESOURCE_ACCESS_USB = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
 				INFOPLIST_KEY_CFBundleIconFile = AppIcon;
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TRISAT requires Bluetooth access to connect to external GNSS receivers and stream raw satellite telemetry.";
@@ -406,6 +412,8 @@
 				ENABLE_RESOURCE_ACCESS_USB = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
 				INFOPLIST_KEY_CFBundleIconFile = AppIcon;
 				INFOPLIST_KEY_CFBundleIconName = AppIcon;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TRISAT requires Bluetooth access to connect to external GNSS receivers and stream raw satellite telemetry.";

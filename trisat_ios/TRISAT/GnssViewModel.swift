@@ -104,6 +104,11 @@ class GnssViewModel: ObservableObject {
     @Published var authPvtStatusText: String = "Waiting for OSNMA-authenticated ephemerides and UBX-RXM-RAWX pseudoranges."
     @Published var firstAuthenticatedFixAt: Date? = nil
     @Published var rawxEpochCount: Int = 0
+    // Per-session text log in the TRISAT for Windows format (read by the web Log Analyzer)
+    let sessionLog = SessionLogWriter(appLabel: "TRISAT \(SessionLogWriter.platformLabel)")
+    private var lastLoggedOsnmaStatus: String?
+    private var lastLoggedAuthPvtReason: String?
+    private var authFixCount = 0
     private var receiverReference: (latDeg: Double, lonDeg: Double, heightM: Double)? = nil
 
     // Differential & NMEA Telemetry Metrics
@@ -164,10 +169,18 @@ class GnssViewModel: ObservableObject {
     init(repository: GnssRepository? = nil, bluetoothManager: BluetoothManager? = nil) {
         self.repository = repository ?? GnssRepository()
         self.bluetoothManager = bluetoothManager ?? BluetoothManager()
+        logSystem(sessionLog.isActive
+            ? "[LOG] Session log: \(sessionLog.fileURL.path)"
+            : "[LOG] Session log disabled: \(sessionLog.lastError ?? "unknown error")")
         setupBindings()
         startTrackingEngine()
         updateSatellites()
         restoreEuspaKeys()
+    }
+
+    /// Writes a `[SYS]` line to the session log.
+    func logSystem(_ line: String) {
+        sessionLog.write("SYS", line)
     }
 
     // MARK: - Live OSNMA (local EUSPA keys) and OSNMA-authenticated position
@@ -181,6 +194,7 @@ class GnssViewModel: ObservableObject {
             osnmaVerifier.applyTrustAnchors(anchors)
             euspaAnchors = anchors
             euspaKeyStatusText = "Loaded: \(anchors.summary)"
+            logSystem("[EUSPA] Trust anchors loaded: \(anchors.summary)")
             if persist {
                 EuspaKeyFileStore.save(merkleTreeXml: merkleTreeXml, publicKeyXml: publicKeyXml)
             }
@@ -188,6 +202,7 @@ class GnssViewModel: ObservableObject {
             return true
         } catch {
             euspaKeyStatusText = "Rejected: \(error.localizedDescription)"
+            logSystem("[EUSPA] Trust anchors rejected: \(error.localizedDescription)")
             return false
         }
     }
@@ -215,23 +230,35 @@ class GnssViewModel: ObservableObject {
     private func refreshOsnmaLive() {
         let newEvents = osnmaVerifier.drainEvents()
         if !newEvents.isEmpty {
+            for e in newEvents {
+                sessionLog.write("OSNMA", "\(SessionLogWriter.logEventKind(e.kind)): \(e.message)", at: e.date)
+            }
             osnmaLiveEvents.append(contentsOf: newEvents)
             if osnmaLiveEvents.count > 300 {
                 osnmaLiveEvents.removeFirst(osnmaLiveEvents.count - 300)
             }
         }
         osnmaLiveSummary = osnmaVerifier.summary(hasAnyInavMessages: !messages.isEmpty)
+        let statusText = SessionLogWriter.statusLabel(osnmaLiveSummary.status)
+        if statusText != lastLoggedOsnmaStatus {
+            lastLoggedOsnmaStatus = statusText
+            sessionLog.write("OSNMA-STATUS", "\(statusText) · \(osnmaLiveSummary.detailText)")
+        }
     }
 
     /// Solves a Galileo position from the OSNMA-authenticated ephemerides and one UBX-RXM-RAWX epoch.
-    func handleRawxEpoch(_ epoch: RawxEpoch) {
+    /// Every epoch is logged raw (`[RAWX]`, hex of the frame or relayed payload) so fixes can be recomputed offline.
+    func handleRawxEpoch(_ epoch: RawxEpoch, rawHex: String? = nil) {
         guard selectedMode == 1 || selectedMode == 2 else { return }
         rawxEpochCount += 1
+        sessionLog.write("RAWX", rawHex ?? String(format: "WN %d TOW %.3f · %d measurements", epoch.week, epoch.rcvTowSeconds, epoch.measurements.count),
+                         at: epoch.receivedAt)
         let authenticated = osnmaVerifier.currentAuthenticatedEphemerides()
         guard !authenticated.isEmpty else {
             authPvtStatusText = euspaAnchors == nil
                 ? "Load the EUSPA XML files in Settings: without them no ephemeris can be authenticated."
                 : "Pseudoranges received; no OSNMA-authenticated ephemeris yet (needs a verified DSM-KROOT and ADKD=0 tags)."
+            logAuthPvtNoFix("no OSNMA-authenticated ephemeris", ephemerides: 0, at: epoch.receivedAt)
             return
         }
         let result = pvtSolver.solve(epoch: epoch, authenticated: authenticated, receiverReference: receiverReference)
@@ -239,14 +266,28 @@ class GnssViewModel: ObservableObject {
             authenticatedFix = fix
             if firstAuthenticatedFixAt == nil { firstAuthenticatedFixAt = fix.receivedAt }
             authPvtStatusText = "\(fix.usedSvids.count) authenticated SVs · \(fix.modeLabel) · \(fix.consistencyLabel)"
+            lastLoggedAuthPvtReason = nil
+            if authFixCount == 0 {
+                sessionLog.write("AUTH-PVT", "FIRST authenticated Galileo fix of the session", at: epoch.receivedAt)
+            }
+            authFixCount += 1
+            sessionLog.write("AUTH-PVT", SessionLogWriter.fixLine(fix), at: epoch.receivedAt)
         } else {
             authPvtStatusText = "No authenticated fix: \(result.reason)"
+            logAuthPvtNoFix(result.reason, ephemerides: authenticated.count, at: epoch.receivedAt)
             if let last = authenticatedFix, Date().timeIntervalSince(last.receivedAt) > 30 {
                 authenticatedFix = nil
             }
         }
     }
     
+    /// Logs a missing authenticated fix only when its reason changes, as on Windows.
+    private func logAuthPvtNoFix(_ reason: String, ephemerides: Int, at date: Date) {
+        guard reason != lastLoggedAuthPvtReason else { return }
+        lastLoggedAuthPvtReason = reason
+        sessionLog.write("AUTH-PVT", "NO FIX · \(reason) · authenticated ephemerides \(ephemerides)", at: date)
+    }
+
     func start() {
         repository.requestPermissions()
         repository.startLocationUpdates()
@@ -582,10 +623,12 @@ class GnssViewModel: ObservableObject {
         // Galileo pseudoranges relayed by TRISAT for Windows over Wi-Fi ($PTRSRAWX, UBX-RXM-RAWX payload)
         if trimmed.hasPrefix(UbxRawxParser.relaySentencePrefix) {
             if let epoch = UbxRawxParser.parseRelaySentence(trimmed, receivedAt: Date()) {
-                handleRawxEpoch(epoch)
+                let hex = trimmed.dropFirst(UbxRawxParser.relaySentencePrefix.count).prefix { $0 != "*" }
+                handleRawxEpoch(epoch, rawHex: String(hex))
             }
             return
         }
+        sessionLog.write("RX", trimmed)
 
         if trimmed.contains("$GPGGA") || trimmed.contains("$GNGGA") {
             parseGgaSentence(trimmed)
@@ -766,12 +809,13 @@ class GnssViewModel: ObservableObject {
             // Live OSNMA verification (E1-B pages only; E5b-I carries no OSNMA)
             if let p = parsed, !msg.band.contains("E5") {
                 osnmaVerifier.networkClockOffsetSeconds = networkClockOffsetSeconds
-                osnmaVerifier.ingest(page: p, receivedAt: Date())
+                osnmaVerifier.ingest(page: p, receivedAt: msg.timestamp)
                 refreshOsnmaLive()
             }
         }
 
         let finalMsg = enriched
+        sessionLog.write(finalMsg.isSimulated ? "INAV-SIMULATED" : "INAV", SessionLogWriter.inavLine(finalMsg), at: finalMsg.timestamp)
         DispatchQueue.main.async {
             if self.messages.count >= 80 {
                 self.messages.removeFirst()
