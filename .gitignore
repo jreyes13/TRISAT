@@ -6,6 +6,9 @@ dist/
 .vite/
 *.apk
 /trisat_web/public/downloads/*.apk
+/trisat_web/public/downloads/*.zip
+/trisat_web/public/downloads/*.exe
+/trisat_web/public/downloads/release-info.json
 
 /.idea/caches
 /.idea/libraries

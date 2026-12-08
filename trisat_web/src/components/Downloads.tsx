@@ -1,151 +1,218 @@
-import React from 'react';
-import { Download, Smartphone, ShieldCheck, CheckCircle2, HardDrive, Cpu, Cloud, FileCode, ExternalLink } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Download, Smartphone, ShieldCheck, CheckCircle2, Monitor, KeyRound, Cloud, FileCode, ExternalLink, Apple } from 'lucide-react';
+
+// Binaries are not tracked in git. trisat_web/scripts/stage-downloads.ps1 builds them, copies them into
+// public/downloads/ and writes release-info.json (size and SHA-256), which this page reads at runtime.
+interface ReleaseEntry {
+  url: string;
+  fileName: string;
+  version: string;
+  bytes: number;
+  sha256: string;
+  builtAt: string;
+}
+
+interface ReleaseInfo {
+  android: ReleaseEntry | null;
+  windows: ReleaseEntry | null;
+}
+
+const ANDROID_MIRROR = 'https://drive.google.com/file/d/1jjjgb-XtwdVf9qXxyHrRuI1HG-qJ_dW9/view?usp=drivesdk';
+
+const formatSize = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+const RELEASES = {
+  euspa: {
+    merkleTree: {
+      url: '/downloads/euspa/OSNMA_MerkleTree_20251210100000_newPKID_2.xml',
+      fileName: 'OSNMA_MerkleTree_20251210100000_newPKID_2.xml',
+      sha256: 'ed6092f600058ca382ecac4fa92047bc96500235e3318d617ebf40c4e5b0638f',
+    },
+    publicKey: {
+      url: '/downloads/euspa/OSNMA_PublicKey_20251210100000_newPKID_2.xml',
+      fileName: 'OSNMA_PublicKey_20251210100000_newPKID_2.xml',
+      sha256: 'a6fe581c01bc4c825353eae517e21f1595a30b4931944f659586726857cde59a',
+    },
+    merkleRoot: '832E15EDE55655EAC6E399A539477B7C034CCE24C3C93FFC904ACD9BF842F04E',
+  },
+};
+
+const Checksum: React.FC<{ value: string }> = ({ value }) => (
+  <div className="p-2 bg-slate-950 rounded-lg border border-slate-800 font-mono text-[10px] text-cyan-300 break-all select-all">
+    SHA-256 {value}
+  </div>
+);
+
+const Step: React.FC<{ n: number; title: string; children: React.ReactNode }> = ({ n, title, children }) => (
+  <li className="flex gap-3">
+    <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 font-bold flex items-center justify-center shrink-0 text-[11px]">{n}</span>
+    <div>
+      <strong className="text-white block">{title}</strong>
+      {children}
+    </div>
+  </li>
+);
+
+const primaryButton =
+  'flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-cyan-500/25';
+const secondaryButton =
+  'flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm border border-slate-700 transition';
 
 export const Downloads: React.FC = () => {
-  const gdriveUrl = "https://drive.google.com/file/d/1jjjgb-XtwdVf9qXxyHrRuI1HG-qJ_dW9/view?usp=drivesdk";
-  const directApkUrl = "/downloads/TRISAT-v2.5-debug.apk";
-  const sha256Checksum = "a492a284e7da0d28d4b6b33ba7ed22a3aa0adb9388ac10aedcb89e3cc8af0dae";
+  const { euspa } = RELEASES;
+  const [info, setInfo] = useState<ReleaseInfo | null>(null);
+  const [infoError, setInfoError] = useState(false);
+
+  useEffect(() => {
+    fetch('/downloads/release-info.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j: ReleaseInfo) => setInfo(j))
+      .catch(() => setInfoError(true));
+  }, []);
+
+  // Fallback: the v2.5.0 APK already published on the server before release-info.json existed.
+  const android: ReleaseEntry = info?.android ?? {
+    url: '/downloads/TRISAT-v2.5-debug.apk',
+    fileName: 'TRISAT-v2.5-debug.apk',
+    version: '2.5.0',
+    bytes: 0,
+    sha256: 'a492a284e7da0d28d4b6b33ba7ed22a3aa0adb9388ac10aedcb89e3cc8af0dae',
+    builtAt: '',
+  };
+  const windows = info?.windows ?? null;
+  const sizeText = (e: ReleaseEntry) => (e.bytes > 0 ? `, ${formatSize(e.bytes)}` : '');
 
   return (
     <div className="space-y-6">
-      {/* Hero Header */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 lg:p-8 backdrop-blur-xl relative overflow-hidden">
         <div className="absolute -right-16 -top-16 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-bold">
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>OFFICIAL ANDROID RELEASE</span>
-            </div>
-            <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
-              TRISAT Mobile v2.5 (Android APK)
-            </h2>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Standalone native build with Android GNSS HAL integration, SGP4 Keplerian orbital verification, Galileo I/NAV &amp; OSNMA field reception diagnostics, Assisted OSNMA 2-second bitwise cross-check, and Fuentecén (Ribera del Duero) reference base.
-            </p>
-          </div>
+        <div className="relative z-10 space-y-2 max-w-3xl">
+          <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">Downloads</h2>
+          <p className="text-sm text-slate-300 leading-relaxed">
+            TRISAT for Android and Windows, plus a mirror of the EUSPA OSNMA trust files. iPhone, iPad and Mac builds are
+            compiled from source in Xcode (see <code>docs/IPAD_IPHONE_GUIDE.md</code>).
+          </p>
+        </div>
+      </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto shrink-0">
-            <a
-              href={directApkUrl}
-              download="TRISAT-v2.5-debug.apk"
-              className="flex items-center justify-center gap-2.5 px-6 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-cyan-500/25"
-            >
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Android */}
+        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <h3 className="text-sm font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
+            <Smartphone className="w-4 h-4" />
+            <span>Android APK · v{android.version}</span>
+          </h3>
+          <p className="text-xs text-slate-300">
+            Android 9 to 15 (API 28+), debug sideload build{sizeText(android)}. Galileo I/NAV reception through the GNSS HAL, USB-C
+            OTG for u-blox receivers and the Assisted OSNMA bitwise cross-check (Android performs no OSNMA cryptography).
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <a href={android.url} download={android.fileName} className={primaryButton}>
               <Download className="w-4 h-4" />
-              <span>Direct Download (APK)</span>
+              <span>Download APK</span>
             </a>
-
-            <a
-              href={gdriveUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm border border-slate-700 transition"
-            >
+            <a href={ANDROID_MIRROR} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
               <Cloud className="w-4 h-4 text-cyan-400" />
-              <span>Google Drive Mirror</span>
+              <span>Google Drive mirror (older build)</span>
               <ExternalLink className="w-3 h-3 text-slate-400" />
             </a>
           </div>
-        </div>
-      </div>
-
-      {/* Package Telemetry & Specs */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 bg-slate-900/60 border border-slate-800 rounded-xl space-y-1">
-          <div className="flex items-center gap-2 text-slate-400 text-xs font-semibold">
-            <HardDrive className="w-4 h-4 text-cyan-400" />
-            <span>Package Size</span>
-          </div>
-          <p className="text-lg font-bold text-white font-mono">27.5 MB</p>
-          <p className="text-[11px] text-slate-500">Universal Debug APK</p>
-        </div>
-
-        <div className="p-4 bg-slate-900/60 border border-slate-800 rounded-xl space-y-1">
-          <div className="flex items-center gap-2 text-slate-400 text-xs font-semibold">
-            <Smartphone className="w-4 h-4 text-emerald-400" />
-            <span>Target OS</span>
-          </div>
-          <p className="text-lg font-bold text-white font-mono">Android 9.0 - 15</p>
-          <p className="text-[11px] text-slate-500">API 28 min · API 35 target</p>
-        </div>
-
-        <div className="p-4 bg-slate-900/60 border border-slate-800 rounded-xl space-y-1">
-          <div className="flex items-center gap-2 text-slate-400 text-xs font-semibold">
-            <Cpu className="w-4 h-4 text-amber-400" />
-            <span>Architecture</span>
-          </div>
-          <p className="text-lg font-bold text-white font-mono">arm64-v8a / x86_64</p>
-          <p className="text-[11px] text-slate-500">Compatible with all modern devices</p>
-        </div>
-
-        <div className="p-4 bg-slate-900/60 border border-slate-800 rounded-xl space-y-1">
-          <div className="flex items-center gap-2 text-slate-400 text-xs font-semibold">
-            <ShieldCheck className="w-4 h-4 text-blue-400" />
-            <span>Build Channel</span>
-          </div>
-          <p className="text-lg font-bold text-white font-mono">Debug Sideload</p>
-          <p className="text-[11px] text-slate-500">Direct install without store</p>
-        </div>
-      </div>
-
-      {/* Sideloading Walkthrough & Integrity Verification */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Step-by-Step Installation */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4">
-          <h3 className="text-sm font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4" />
-            <span>How to Install on Android</span>
-          </h3>
-
-          <ol className="space-y-3 text-xs text-slate-300">
-            <li className="flex gap-3">
-              <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 font-bold flex items-center justify-center shrink-0 text-[11px]">1</span>
-              <div>
-                <strong className="text-white block">Download the APK</strong>
-                Click the direct download button above or open the Google Drive mirror link on your phone.
-              </div>
-            </li>
-            <li className="flex gap-3">
-              <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 font-bold flex items-center justify-center shrink-0 text-[11px]">2</span>
-              <div>
-                <strong className="text-white block">Allow Unknown Sources</strong>
-                When prompted by Android, tap <em>Settings</em> and toggle <em>Allow from this source</em> for your browser or Google Drive.
-              </div>
-            </li>
-            <li className="flex gap-3">
-              <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-400 font-bold flex items-center justify-center shrink-0 text-[11px]">3</span>
-              <div>
-                <strong className="text-white block">Install & Launch TRISAT</strong>
-                Tap <em>Install</em>. Once opened, grant <em>Precise Location</em> permission so the HAL hardware callbacks can read real antenna raw measurements.
-              </div>
-            </li>
+          <Checksum value={android.sha256} />
+          <ol className="space-y-2 text-xs text-slate-300">
+            <Step n={1} title="Download">Open this page on the phone and tap Download APK.</Step>
+            <Step n={2} title="Allow the source">When Android asks, allow installs from your browser.</Step>
+            <Step n={3} title="Install and grant location">
+              Tap Install, then grant Precise Location so the app receives raw GNSS measurements. Installing over an older debug
+              build keeps your data; if Android refuses, uninstall the old one first.
+            </Step>
           </ol>
         </div>
 
-        {/* SHA-256 Checksum & Path */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4 flex flex-col justify-between">
-          <div className="space-y-3">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-              <FileCode className="w-4 h-4 text-cyan-400" />
-              <span>SHA-256 Integrity Checksum</span>
-            </h3>
+        {/* Windows */}
+        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <h3 className="text-sm font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
+            <Monitor className="w-4 h-4" />
+            <span>Windows 10/11{windows ? ` · v${windows.version}` : ''}</span>
+          </h3>
+          <p className="text-xs text-slate-300">
+            Portable x64 build{windows ? sizeText(windows) : ''}. Self-contained: no .NET install needed. Connects to a u-blox
+            ZED-F9P over USB, verifies OSNMA live with the EUSPA keys and relays the stream to phones over Wi-Fi.
+          </p>
+          {windows ? (
+            <>
+              <div className="flex flex-wrap gap-3">
+                <a href={windows.url} download={windows.fileName} className={primaryButton}>
+                  <Download className="w-4 h-4" />
+                  <span>Download for Windows (ZIP)</span>
+                </a>
+              </div>
+              <Checksum value={windows.sha256} />
+            </>
+          ) : (
+            <p className="text-xs text-amber-300">
+              {info || infoError ? 'The Windows build is not published on this server yet.' : 'Loading release list…'}
+            </p>
+          )}
+          <ol className="space-y-2 text-xs text-slate-300">
+            <Step n={1} title="Extract">Right-click the ZIP, choose Extract All, and pick a folder such as Documents\TRISAT.</Step>
+            <Step n={2} title="Run TRISAT.exe">
+              The build is not code-signed, so SmartScreen may warn: choose More info, then Run anyway.
+            </Step>
+            <Step n={3} title="Load the EUSPA keys">
+              In the OSNMA panel load the two XML files below; the app checks the public key against the Merkle tree.
+            </Step>
+          </ol>
+        </div>
+      </div>
 
-            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 font-mono text-[11px] text-cyan-300 break-all select-all">
-              {sha256Checksum}
+      {/* EUSPA trust files */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4">
+        <h3 className="text-sm font-bold uppercase tracking-wider text-amber-400 flex items-center gap-2">
+          <KeyRound className="w-4 h-4" />
+          <span>EUSPA OSNMA trust files (PKID 2, applicable from 2025-12-10)</span>
+        </h3>
+        <p className="text-xs text-slate-300 leading-relaxed">
+          Mirror of the public OSNMA Merkle tree and public key published by EUSPA on the GSC website. This server is not a trust
+          anchor: every TRISAT app recomputes the Merkle root from the public key and rejects files that do not match. The
+          iPhone/iPad app only accepts the download if the root equals the one compiled into the app.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[euspa.merkleTree, euspa.publicKey].map((f) => (
+            <div key={f.fileName} className="space-y-2">
+              <a href={f.url} download={f.fileName} className={secondaryButton}>
+                <Download className="w-4 h-4 text-amber-400" />
+                <span className="truncate">{f.fileName}</span>
+              </a>
+              <Checksum value={f.sha256} />
             </div>
-
-            <div className="space-y-1 text-xs text-slate-400">
-              <p><strong className="text-slate-300">Local Build Path:</strong></p>
-              <code className="text-[11px] font-mono text-slate-400 block p-2 bg-slate-950/70 rounded-lg break-all">
-                trisat_android/build/outputs/apk/debug/trisat_android-debug.apk
-              </code>
-            </div>
+          ))}
+        </div>
+        <div className="text-[11px] text-slate-400 font-mono break-all">Merkle root {euspa.merkleRoot}</div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-300">
+          <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
+            <strong className="text-white flex items-center gap-2"><Apple className="w-4 h-4" /> iPhone / iPad</strong>
+            <p>
+              Settings → OSNMA Trust Anchors → <em>Download from trisat.jreyes13.net</em>. Or download both files here in Safari
+              (they land in Files → Downloads), then <em>Select EUSPA XML files</em> and pick both at once.
+            </p>
           </div>
-
-          <div className="pt-2 text-[11px] text-slate-500 border-t border-slate-800">
-            Centrado geodésico por defecto: <strong>Fuentecén (Ribera del Duero / Burgos, ES) · 41.6378° N, 3.8689° W</strong>
+          <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
+            <strong className="text-white flex items-center gap-2"><ShieldCheck className="w-4 h-4" /> When EUSPA renews the keys</strong>
+            <p>
+              A new Merkle tree changes the root. Download the new files from the{' '}
+              <a className="text-cyan-400 underline" href="https://www.gsc-europa.eu/gsc-products/OSNMA/PKI" target="_blank" rel="noopener noreferrer">
+                GSC OSNMA PKI page
+              </a>{' '}
+              and load them by hand; the iOS download button refuses them until the app is updated.
+            </p>
           </div>
         </div>
+      </div>
+
+      <div className="text-[11px] text-slate-500 flex items-center gap-2">
+        <CheckCircle2 className="w-3.5 h-3.5" />
+        <FileCode className="w-3.5 h-3.5" />
+        <span>Check a download in PowerShell with <code>Get-FileHash &lt;file&gt;</code> and compare it with the SHA-256 shown.</span>
       </div>
     </div>
   );

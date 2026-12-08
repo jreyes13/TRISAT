@@ -1,7 +1,7 @@
 import React from 'react';
-import { Compass, Radio, ShieldAlert, Download, ArrowLeft } from 'lucide-react';
+import { Compass, Radio, ShieldAlert, Download, ArrowLeft, FileSearch } from 'lucide-react';
 
-export type ActiveTab = 'planner' | 'cockpit' | 'threats' | 'architecture' | 'downloads';
+export type ActiveTab = 'planner' | 'cockpit' | 'threats' | 'architecture' | 'logs' | 'downloads';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -22,7 +22,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, onSelectTab }) => {
             <div className="flex items-center gap-2">
               <h1 className="text-base font-extrabold tracking-tight text-white">TRISAT</h1>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
-                v2.4 WEB TERMINAL
+                v2.5 WEB TERMINAL
               </span>
             </div>
             <p className="text-[11px] text-slate-400 font-medium">
@@ -70,6 +70,18 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, onSelectTab }) => {
           </button>
 
           <button
+            onClick={() => onSelectTab('logs')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              activeTab === 'logs'
+                ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+            }`}
+          >
+            <FileSearch className="w-3.5 h-3.5" />
+            <span>Log Analyzer</span>
+          </button>
+
+          <button
             onClick={() => onSelectTab('downloads')}
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
               activeTab === 'downloads'
@@ -80,7 +92,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, onSelectTab }) => {
             <Download className="w-3.5 h-3.5" />
             <span>Downloads</span>
             <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-300">
-              APK
+              APK · WIN
             </span>
           </button>
         </nav>

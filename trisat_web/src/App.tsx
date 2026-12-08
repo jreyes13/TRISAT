@@ -6,6 +6,7 @@ import { MissionPlanner } from './components/MissionPlanner';
 import { ThreatAnalysis } from './components/ThreatAnalysis';
 import { InavTerminal } from './components/InavTerminal';
 import { Downloads } from './components/Downloads';
+import { LogAnalyzerPanel } from './components/LogAnalyzer';
 import { LOCATION_PRESETS, generate24HourForecast, calculateSatellitesForEpoch, calculateDop } from './core/orbitMath';
 import { MissionConfig, Satellite, ThreatState, ConstellationType } from './types/gnss';
 import {
@@ -573,7 +574,10 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 5: Downloads & Android APK Sideloading */}
+        {/* Tab 5: Session log analyzer (client-side only) */}
+        {activeTab === 'logs' && <LogAnalyzerPanel />}
+
+        {/* Tab 6: Downloads (Android APK, Windows build, EUSPA XML mirror) */}
         {activeTab === 'downloads' && (
           <Downloads />
         )}
