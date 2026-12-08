@@ -80,19 +80,23 @@ void handleUbxPacket(uint8_t mClass, uint8_t mId, uint16_t len, const uint8_t* p
   if (mClass == 0x02 && mId == 0x13 && len >= 8) {
     uint8_t gnssId = payload[0];
     uint8_t svId   = payload[1];
+    uint8_t sigId  = payload[2];
     uint8_t numWords = payload[4];
 
-    // Galileo (gnssId == 2) with 8 words (250 bits nominal)
-    if (gnssId == 2 && numWords >= 8) {
+    // Galileo (gnssId == 2) I/NAV pages are 8 words. Forward E1 only (sigId 0 = E1-C, also the
+    // reserved value on M8; 1 = E1-B). E5b-I pages (sigId 5) carry no OSNMA, and the $GALINAV
+    // sentence has no band field, so forwarding them would make clients treat them as E1-B.
+    if (gnssId == 2 && numWords >= 8 && (sigId == 0 || sigId == 1)) {
       int dataBytes = min((int)(numWords * 4), 32);
       const uint8_t* frameBytes = payload + 8;
 
-      // Extract Galileo Word Type from Word 0 (bits 2..7)
+      // SFRBX words are little-endian. Read MSB first, word 0 holds the even/odd bit (31),
+      // the page-type bit (30) and the 6-bit word type (bits 29..24), as in RTKLIB decode_enav.
       uint32_t w0 = (uint32_t)frameBytes[0] |
                     ((uint32_t)frameBytes[1] << 8) |
                     ((uint32_t)frameBytes[2] << 16) |
                     ((uint32_t)frameBytes[3] << 24);
-      uint8_t wordType = (w0 >> 2) & 0x3F;
+      uint8_t wordType = (w0 >> 24) & 0x3F;
       if (wordType == 0) wordType = 1;
 
       // Convert payload bytes to hexadecimal string
