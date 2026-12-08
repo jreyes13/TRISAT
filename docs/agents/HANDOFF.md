@@ -8,6 +8,22 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-08 · Claude Code · iPad port of the Windows OSNMA / authenticated-position session work
+- **Changed:**
+  - `trisat_ios/TRISAT/GnssTelemetryBridge.swift` + `GalileoAuthenticatedPvt.swift` (`UbxFrameDecoder`, `UbxGalileoSfrbx`): UDP datagrams `RAW:<UBX frame>` from `f9p_bridge.py` were silently dropped on iOS/iPadOS. They are now checksum-checked and decoded in UDP mode: UBX-RXM-SFRBX (Galileo E1-B / E5b-I) goes to live OSNMA, UBX-RXM-RAWX to the OSNMA-authenticated position.
+  - `trisat_hw/zed_f9p/f9p_bridge.py`: also enables UBX-RXM-RAWX on USB, so the iPad (and Mac) get pseudoranges over Wi-Fi; test updated.
+  - New `trisat_ios/TRISAT/SessionLogWriter.swift`: per-session log in the Windows `SessionLogWriter.cs` format (`RX`, `INAV`, `RAWX`, `OSNMA`, `OSNMA-STATUS`, `AUTH-PVT`, `SYS`; same status names as `ThreatAnalyzer`), so the web Log Analyzer reads iPad sessions. Files go to `Documents/Logs` (iOS/iPadOS, visible in the Files app: `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace` added to the generated Info.plist) or `Documents/TRISAT/Logs` (macOS).
+  - `GnssViewModel.swift`: writes the log; live OSNMA now uses the page arrival time (`msg.timestamp`) instead of `Date()`.
+- **Verified:**
+  - The Swift `OsnmaLiveVerifier` (compiled with `swiftc` outside Xcode) replayed `zedf9p_e1b_sfrbx_live.csv` with the EUSPA fixtures: KROOT verified, 8 TESLA keys, 23 tags authenticated / 0 failed, ephemerides of E03, E05, E13, E23, E27 authenticated, the same as the Windows tests; without keys it stays unverified.
+  - `xcodebuild` of `trisat_ios` for the iOS Simulator and macOS: no compiler warnings.
+  - iPad Pro 11-inch simulator: in UDP mode, 60 `RAW:` SFRBX frames sent to `:9090` appear as `[INAV] ... CRC OK` lines plus `OSNMA-STATUS` transitions in the session log.
+  - `python3 -m unittest discover -s trisat_hw/zed_f9p/tests` passes.
+- **Not verified:** a live ZED-F9P over Wi-Fi to a real iPad; a RAWX epoch end to end on iOS (no RAWX capture fixture); `trisat_mac` (not touched).
+- **Follow-ups:**
+  - The ESP32 bridge cannot forward UBX-RXM-RAWX, so there is no authenticated position over BLE / the ESP32 Wi-Fi AP.
+  - The OSNMA badge on iOS does not yet use the Windows colour palette (`OsnmaBadgePalette`).
+
 ### 2026-12-08 · Claude Code · Web downloads, session log analyzer, iOS EUSPA download button
 - **Changed:**
   - `trisat_web`:
