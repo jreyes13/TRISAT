@@ -92,9 +92,11 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         Assert.Equal(2, material.PublicKeyId);
 
         DateTimeOffset last = default;
+        var events = new List<OsnmaLiveEvent>();
         foreach (var (arrival, page) in LoadCapture())
         {
             verifier.IngestPage(page, nowUtcOverride: arrival);
+            events.AddRange(verifier.DrainEvents());
             last = arrival;
         }
 
@@ -106,6 +108,15 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         Assert.True(summary.VerifiedTags > 0);
         Assert.Equal(0, summary.FailedTags);
         Assert.Equal(OsnmaReceptionStatus.Authenticated, summary.Status);
+
+        // The event stream (session log) matches the counters
+        Assert.Single(events, e => e.Kind == OsnmaLiveEventKind.KrootVerified);
+        Assert.Equal(summary.VerifiedTeslaKeys, events.Count(e => e.Kind == OsnmaLiveEventKind.TeslaKeyVerified));
+        Assert.Equal(summary.VerifiedTags, events.Count(e => e.Kind == OsnmaLiveEventKind.TagAuthenticated));
+        Assert.DoesNotContain(events, e => e.Kind is OsnmaLiveEventKind.TagFailed or OsnmaLiveEventKind.KrootRejected);
+        Assert.Empty(verifier.DrainEvents());
+        foreach (var e in events.Take(4))
+            output.WriteLine($"{e.Kind}: {e.Message}");
     }
 
     [Fact]

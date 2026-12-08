@@ -35,6 +35,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly ProcessBridgeService _sdrProcess = new();
     private readonly ProcessBridgeService _sbfProcess = new();
     private readonly EuspaKeyPathStore _euspaKeyPathStore = new();
+    private readonly SessionLogWriter _sessionLog = new(appLabel: "TRISAT Windows");
+    private string? _lastLoggedOsnmaStatus;
 
     private IReadOnlyList<TleData> _cachedTles = Array.Empty<TleData>();
     private IReadOnlyList<SatelliteInfo> _externalSatellites = Array.Empty<SatelliteInfo>();
@@ -341,6 +343,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private ThreatAssessment _threatAssessment = null!;
     public ThreatAssessment ThreatAssessment { get => _threatAssessment; private set => SetProperty(ref _threatAssessment, value); }
+
+    // OSNMA status badge colours: green authenticated, blue bitwise-only, amber unverified, red tamper, grey no data.
+    private OsnmaBadgePalette _osnmaBadge = OsnmaBadgePalette.Unverified;
+    public OsnmaBadgePalette OsnmaBadge { get => _osnmaBadge; private set => SetProperty(ref _osnmaBadge, value); }
 
     private OsnmaSelfTestResult? _annexASelfTestResult;
     public OsnmaSelfTestResult? AnnexASelfTestResult
@@ -726,6 +732,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _udpService.Start(UdpPort);
         RefreshAllTelemetryViews();
         AppendSystemLog("[TRISAT] Native Windows GNSS Cockpit initialized.");
+        AppendSystemLog(_sessionLog.IsActive
+            ? $"[LOG] Session log: {_sessionLog.FilePath}"
+            : $"[LOG] Session log disabled: {_sessionLog.LastError}");
         RestoreEuspaXmlKeys();
     }
 
@@ -908,6 +917,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             liveSummary,
             gstStatus,
             bwStats);
+        OsnmaBadge = OsnmaBadgePalette.For(ThreatAssessment.OsnmaStatus, SimMacTamper);
+
+        if (!string.Equals(ThreatAssessment.OsnmaStatusText, _lastLoggedOsnmaStatus, StringComparison.Ordinal))
+        {
+            _lastLoggedOsnmaStatus = ThreatAssessment.OsnmaStatusText;
+            _sessionLog.Write("OSNMA-STATUS", $"{ThreatAssessment.OsnmaStatusText} · {ThreatAssessment.OsnmaDetails}");
+        }
     }
 
     private void UpdateActiveSourceHeader()
@@ -1320,6 +1336,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void AppendNmeaLine(string line)
     {
+        _sessionLog.Write("RX", line); // the session log keeps everything, even while the terminal view is paused
         if (PauseNmeaLog) return;
         NmeaLines.Add(line);
         while (NmeaLines.Count > 200)
@@ -1332,6 +1349,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         InavMessages.Insert(0, msg);
         while (InavMessages.Count > 150)
             InavMessages.RemoveAt(InavMessages.Count - 1);
+
+        _sessionLog.Write(
+            msg.IsSimulated ? "INAV-SIMULATED" : "INAV",
+            $"E{msg.Svid:D2} {msg.Band} WT{msg.SubmessageId} {(msg.CrcValid ? "CRC OK" : "CRC FAIL")} {Convert.ToHexString(msg.Data)}",
+            msg.Timestamp);
 
         if (msg.IsSimulated)
             return;
@@ -1351,6 +1373,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         // the serial frame is decoded, before the UI-thread hop). Fall back to the network clock only for
         // pages received before the first time word.
         GstTime? pageGst = parsed is not null ? _liveOsnma.IngestPage(parsed, nowUtcOverride: msg.Timestamp) : null;
+        foreach (var ev in _liveOsnma.DrainEvents())
+            _sessionLog.Write("OSNMA", $"{ev.Kind}: {ev.Message}", ev.Utc);
         GstTime epochGst = pageGst
             ?? (msg.GstWeek.HasValue && msg.GstTow.HasValue
                 ? new GstTime(msg.GstWeek.Value, msg.GstTow.Value)
@@ -1402,6 +1426,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void AppendSystemLog(string line)
     {
+        _sessionLog.Write("SYS", line);
         var stamped = $"[{DateTime.Now:HH:mm:ss}] {line}";
         SystemLogs.Insert(0, stamped);
         while (SystemLogs.Count > 150)
@@ -1435,5 +1460,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _locationService.Dispose();
         _sdrProcess.Dispose();
         _sbfProcess.Dispose();
+        _sessionLog.Dispose();
     }
 }

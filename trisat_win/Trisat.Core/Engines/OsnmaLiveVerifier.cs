@@ -99,12 +99,44 @@ public sealed class OsnmaLiveVerifier
     private int _bitwiseMatches;
     private int _bitwiseMismatches;
 
+    // Verification events waiting to be collected by the host (session log); bounded so an absent reader cannot grow it.
+    private const int MaxQueuedEvents = 10_000;
+    private readonly List<OsnmaLiveEvent> _events = new();
+    private string? _lastRejectedDsmKrootHex;
+
     public OsnmaLiveVerifier(GstClockService? gstClock = null)
     {
         _gstClock = gstClock ?? new GstClockService();
     }
 
     public GstClockService Clock => _gstClock;
+
+    /// <summary>
+    /// Returns and clears the verification events (DSM-KROOT, TESLA keys, tags) recorded since the last call.
+    /// </summary>
+    public IReadOnlyList<OsnmaLiveEvent> DrainEvents()
+    {
+        lock (_sync)
+        {
+            if (_events.Count == 0)
+                return Array.Empty<OsnmaLiveEvent>();
+            var drained = _events.ToArray();
+            _events.Clear();
+            return drained;
+        }
+    }
+
+    private void RecordEventLocked(OsnmaLiveEventKind kind, string message, DateTimeOffset utc)
+    {
+        if (_events.Count < MaxQueuedEvents)
+            _events.Add(new OsnmaLiveEvent(utc, kind, message));
+    }
+
+    private static string FormatGst(long totalSeconds)
+    {
+        var g = GstTime.FromTotalSeconds(totalSeconds);
+        return $"WN {g.WeekNumber} TOW {g.TowSeconds}";
+    }
 
     /// <summary>
     /// Loads official EUSPA Merkle Tree / Public Key XML files to arm live ECDSA P-256 verification.
@@ -736,7 +768,7 @@ public sealed class OsnmaLiveVerifier
             GstTime.FromTotalSeconds(s + SubframeSeconds), GstClockService.OsnmaMaxTeslaSyncOffsetSeconds, receivedUtc);
 
         if (_hasVerifiedKroot && timeOk && !_verifiedKeys.ContainsKey(s))
-            TryVerifyDisclosedKeyLocked(s, keyHex);
+            TryVerifyDisclosedKeyLocked(s, keyHex, receivedUtc);
 
         // 3. Queue this subframe's tags until the key of subframe s + 30 is known
         if (!_pendingTags.TryGetValue(s, out var pendingList))
@@ -824,7 +856,7 @@ public sealed class OsnmaLiveVerifier
         return true;
     }
 
-    private bool TryVerifyDisclosedKeyLocked(long keySubframeStart, string keyHex)
+    private bool TryVerifyDisclosedKeyLocked(long keySubframeStart, string keyHex, DateTimeOffset now)
     {
         if (!_hasVerifiedKroot || _krootHex is null || _alphaHex is null)
             return false;
@@ -852,11 +884,15 @@ public sealed class OsnmaLiveVerifier
         if (!ok)
         {
             _rejectedTeslaKeys++;
+            RecordEventLocked(OsnmaLiveEventKind.TeslaKeyRejected,
+                $"TESLA key REJECTED (does not hash to the verified chain) · subframe {FormatGst(keySubframeStart)} · key {keyHex.ToUpperInvariant()}", now);
             return false;
         }
 
         _verifiedKeys[keySubframeStart] = keyHex.ToUpperInvariant();
         _verifiedTeslaKeys++;
+        RecordEventLocked(OsnmaLiveEventKind.TeslaKeyVerified,
+            $"TESLA key verified · subframe {FormatGst(keySubframeStart)} · key {keyHex.ToUpperInvariant()}", now);
         _latestTeslaKeyHex = keyHex.ToUpperInvariant();
         if (_lastVerifiedKeyStart is null || keySubframeStart > _lastVerifiedKeyStart)
         {
@@ -877,7 +913,7 @@ public sealed class OsnmaLiveVerifier
         {
             foreach (var key in keys)
             {
-                if (TryVerifyDisclosedKeyLocked(s, key))
+                if (TryVerifyDisclosedKeyLocked(s, key, now))
                     break;
             }
         }
@@ -950,11 +986,16 @@ public sealed class OsnmaLiveVerifier
 
         var mac = HMACSHA256.HashData(key, w.ToArray());
         bool match = GalileoINavParser.ReadBits(mac, 0, lt) == expectedTag;
+        string tagLabel = $"E{prnD:D2} ADKD={adkd} {(isTag0 ? "Tag0" : $"Tag{ctr - 1}")} from E{entry.PrnA:D2} · subframe {FormatGst(entry.SubframeStart)}";
 
         if (!authenticated)
         {
             if (match) _consistentUnauthenticatedTags++;
             else _inconsistentUnauthenticatedTags++;
+            RecordEventLocked(
+                match ? OsnmaLiveEventKind.TagConsistentUnauthenticated : OsnmaLiveEventKind.TagInconsistentUnauthenticated,
+                $"Tag {(match ? "HMAC-consistent" : "HMAC-INCONSISTENT")} with the broadcast key (NOT authenticated: no verified KROOT) · {tagLabel}",
+                now);
             return;
         }
 
@@ -967,16 +1008,20 @@ public sealed class OsnmaLiveVerifier
                 tracker.AuthenticatedTags++;
                 tracker.LastAuthenticatedUtc = now;
             }
+            RecordEventLocked(OsnmaLiveEventKind.TagAuthenticated, $"Tag AUTHENTICATED · {tagLabel}", now);
         }
         else if (fresh)
         {
             _failedTags++;
             tracker.FailedTags++;
+            RecordEventLocked(OsnmaLiveEventKind.TagFailed, $"Tag FAILED (possible tampering) · {tagLabel}", now);
         }
         else
         {
             // The navigation data copy is older than the tag's subframe: a mismatch may just be a data update.
             _inconclusiveTags++;
+            RecordEventLocked(OsnmaLiveEventKind.TagInconclusive,
+                $"Tag inconclusive (navigation data older than the tag's subframe) · {tagLabel}", now);
         }
     }
 
@@ -1049,7 +1094,10 @@ public sealed class OsnmaLiveVerifier
         }
 
         if (!sigOk)
+        {
+            RecordKrootRejectionLocked(dsmBytes, "ECDSA P-256 signature does not verify with the local EUSPA public key", now);
             return false;
+        }
 
         // Verify P_DK padding if trailing padding bytes are present
         int pdkLen = dsmBytes.Length - pdkOffset;
@@ -1062,6 +1110,7 @@ public sealed class OsnmaLiveVerifier
             if (!expectedPdk.AsSpan(0, Math.Min(pdkLen, expectedPdk.Length))
                 .SequenceEqual(dsmBytes.AsSpan(pdkOffset, Math.Min(pdkLen, expectedPdk.Length))))
             {
+                RecordKrootRejectionLocked(dsmBytes, "P_DK padding mismatch", now);
                 return false;
             }
         }
@@ -1077,8 +1126,21 @@ public sealed class OsnmaLiveVerifier
         _macFunction = mf;
         _hasVerifiedKroot = true;
         _isAssistedBootstrap = isAssistedSource;
+        RecordEventLocked(OsnmaLiveEventKind.KrootVerified,
+            $"DSM-KROOT verified (ECDSA P-256 with local EUSPA PKID {_publicKeyId?.ToString() ?? "--"}) · source {(isAssistedSource ? "Assisted OSNMA" : "broadcast")} · KROOT {krootHex} · WN_K {wnK} TOWH_K {towhK} · key {keyBits} b · tag {tagBits} b",
+            now);
         OnKrootActivatedLocked(now);
         return true;
+    }
+
+    /// <summary>Records a DSM-KROOT rejection once per distinct DSM-KROOT message (it is re-assembled every few subframes).</summary>
+    private void RecordKrootRejectionLocked(byte[] dsmBytes, string reason, DateTimeOffset now)
+    {
+        var hex = Convert.ToHexString(dsmBytes);
+        if (string.Equals(hex, _lastRejectedDsmKrootHex, StringComparison.OrdinalIgnoreCase))
+            return;
+        _lastRejectedDsmKrootHex = hex;
+        RecordEventLocked(OsnmaLiveEventKind.KrootRejected, $"DSM-KROOT REJECTED: {reason}", now);
     }
 
     private SatelliteTracker GetOrCreateTrackerLocked(int svid)

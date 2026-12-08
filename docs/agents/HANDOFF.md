@@ -8,6 +8,36 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-08 · Claude Code · Windows: per-session log file and OSNMA status colours
+- **Changed:**
+  - New `trisat_win/Trisat.Core/Services/SessionLogWriter.cs`. Every TRISAT run writes `Documents\TRISAT\Logs\YYYYMMDD_HHMMSS_TRISAT.log`: the file name uses local start time, and each line is `UTC timestamp [CATEGORY] message`. Categories:
+    - `RX`: every received line, even while the terminal view is paused.
+    - `INAV`: every I/NAV page with its full hex payload (`INAV-SIMULATED` for simulated pages).
+    - `OSNMA`: verifier events.
+    - `OSNMA-STATUS`: each change of the OSNMA status, with details.
+    - `SYS`: system log lines.
+  - `OsnmaLiveVerifier` queues `OsnmaLiveEvent`s, collected with `DrainEvents()` (bounded at 10 000). The events are:
+    - DSM-KROOT verified or rejected; a rejection is logged once per distinct message;
+    - TESLA key verified or rejected;
+    - each tag: authenticated, failed, inconclusive, or HMAC-consistent/inconsistent without a verified KROOT (explicitly labelled NOT authenticated).
+
+    Each event names the SV, ADKD, tag index and subframe GST. New types `OsnmaLiveEventKind` and `OsnmaLiveEvent` are in `OsnmaModels.cs`.
+  - The OSNMA badge and the status-bar text are now coloured by state (`Trisat.Win/ViewModels/OsnmaBadgePalette.cs`):
+    - green: authenticated;
+    - blue: bitwise only;
+    - amber: unverified;
+    - red: tamper or simulated tamper;
+    - grey: no data.
+- **Verified:**
+  - `dotnet test trisat_win/TrisatWin.sln`: 36 passed. The real-capture test checks that event counts match the summary counters. `dotnet test trisat_linux/TrisatLinux.sln`: 9 passed.
+  - Live run on `COM3`: the EUSPA keys auto-loaded at startup, which also confirms the previous entry. KROOT `0A2DFD4F…` was verified at 08:29 UTC. The status changed to AUTHENTICATED (LIVE), logged with SVs E19, E23, E28 and E31. The badge showed green.
+  - The log grew by about 1 MB per 4 minutes.
+- **Not verified:** the UTF-8 BOM change in `SessionLogWriter` was made after the live run (tests pass).
+- **Follow-ups:**
+  - Logs are not rotated or deleted (about 14 MB/hour), and `Documents` is OneDrive-synced on the maintainer's PC.
+  - The Linux app has neither the session log nor the badge colours.
+  - The per-page "CRC OK · UNVERIFIED" badge is unchanged. Pages are not individually authenticated; tags authenticate data of the following subframe.
+
 ### 2026-12-08 · Claude Code · Windows: first live OSNMA authentication; remember EUSPA key files
 - **Changed:**
   - New `trisat_win/Trisat.Core/Services/EuspaKeyPathStore.cs`. It saves the MerkleTree/PublicKey XML paths of the last successful load to `%LOCALAPPDATA%\TRISAT\euspa_keys.json`. Only the paths are stored: the key material is always re-read and re-verified from the local XML files.

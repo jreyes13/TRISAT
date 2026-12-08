@@ -218,3 +218,22 @@ public sealed record OsnmaLiveSummary(
     int ConsistentUnauthenticatedTags = 0,
     int InconsistentUnauthenticatedTags = 0,
     int RejectedTeslaKeys = 0);
+
+public enum OsnmaLiveEventKind
+{
+    KrootVerified,
+    KrootRejected,
+    TeslaKeyVerified,
+    TeslaKeyRejected,
+    TagAuthenticated,
+    TagFailed,
+    TagInconclusive,
+    TagConsistentUnauthenticated,
+    TagInconsistentUnauthenticated
+}
+
+/// <summary>
+/// One live OSNMA verification step (for the session log). <see cref="Utc"/> is the local arrival time of the page
+/// that completed the step; the GST of the subframe involved is part of <see cref="Message"/>.
+/// </summary>
+public sealed record OsnmaLiveEvent(DateTimeOffset Utc, OsnmaLiveEventKind Kind, string Message);
