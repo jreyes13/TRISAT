@@ -332,7 +332,7 @@ class GnssTelemetryBridge: ObservableObject {
                     switch state {
                     case .ready:
                         self?.isListening = true
-                        self?.statusText = "Listening on UDP 127.0.0.1:\(port) [SXblue Bridge Active]"
+                        self?.statusText = "Listening on UDP :\(port) (all interfaces: localhost and Wi-Fi)"
                     case .failed(let err):
                         self?.isListening = false
                         self?.statusText = "UDP Bridge Failed: \(err.localizedDescription)"

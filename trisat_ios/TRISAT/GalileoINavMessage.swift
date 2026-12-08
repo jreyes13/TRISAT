@@ -4,7 +4,7 @@ import Foundation
 struct GalileoINavMessage: Identifiable, Hashable {
     let id = UUID()
     let svid: Int             // Satellite Vehicle ID (Galileo PRN, e.g., 1..36)
-    let submessageId: Int     // Message type / I/NAV subpage ID
+    var submessageId: Int     // Message type / I/NAV subpage ID (replaced by the CRC-checked word type when the page parses)
     let data: Data            // Raw byte payload
     let status: Int           // Frame status flag
     let timestamp: Date       // Arrival timestamp
