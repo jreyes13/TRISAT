@@ -8,7 +8,6 @@ plugins {
 android {
     namespace = "com.example.myapplication"
     compileSdk = 37
-    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.example.myapplication"
