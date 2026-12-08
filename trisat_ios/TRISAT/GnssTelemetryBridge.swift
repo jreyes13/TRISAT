@@ -430,6 +430,13 @@ class GnssTelemetryBridge: ObservableObject {
         // If native in-process simulator is running, ignore incoming UDP packets to avoid duplicate stream collisions
         guard !isSdrEngineRunning else { return }
 
+        // f9p_bridge.py sends each binary UBX frame as "RAW:" + frame (SFRBX pages, RAWX, MON-VER...)
+        let bytes = [UInt8](data)
+        if bytes.starts(with: UbxFrameDecoder.bridgeRawPrefix) {
+            handleBridgeUbxFrame(Array(bytes.dropFirst(UbxFrameDecoder.bridgeRawPrefix.count)))
+            return
+        }
+
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let payload = json["data"] as? String {
                 parseNmeaOrBinText(payload)
@@ -497,6 +504,22 @@ class GnssTelemetryBridge: ObservableObject {
                     vm.locationText = String(format: "%.6f° %@, %.6f° %@", abs(lat), latDir, abs(lon), lonDir)
                     vm.accuracyText = String(format: "%@ | %@ | Acc: ±%.2f m | Alt: %.1f m", source, mode, acc, alt)
                 }
+            }
+        }
+    }
+
+    /// Binary UBX frame relayed by f9p_bridge.py: Galileo SFRBX pages go to the OSNMA pipeline and
+    /// RAWX epochs to the authenticated-position solver, as with direct USB on the Mac.
+    private func handleBridgeUbxFrame(_ frame: [UInt8]) {
+        guard let vm = viewModel, vm.selectedMode == 2,
+              let ubx = UbxFrameDecoder.parse(frame) else { return }
+        if ubx.msgClass == UbxGalileoSfrbx.msgClass && ubx.msgId == UbxGalileoSfrbx.msgId {
+            if let msg = UbxGalileoSfrbx.message(from: ubx.payload) {
+                vm.handleInavMessage(msg)
+            }
+        } else if ubx.msgClass == UbxRawxParser.msgClass && ubx.msgId == UbxRawxParser.msgId {
+            if let epoch = UbxRawxParser.parsePayload(ubx.payload, receivedAt: Date()) {
+                vm.handleRawxEpoch(epoch)
             }
         }
     }

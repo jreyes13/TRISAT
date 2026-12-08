@@ -109,6 +109,56 @@ struct AuthenticatedPositionFix {
     }
 }
 
+// MARK: - UBX frames received as bytes (f9p_bridge.py "RAW:" UDP datagrams)
+
+enum UbxFrameDecoder {
+    /// Datagram prefix used by trisat_hw/zed_f9p/f9p_bridge.py for binary UBX frames.
+    static let bridgeRawPrefix: [UInt8] = Array("RAW:".utf8)
+
+    /// Returns (class, id, payload) of one complete UBX frame, or nil if the sync bytes, length or
+    /// Fletcher checksum do not match.
+    static func parse(_ frame: [UInt8]) -> (msgClass: UInt8, msgId: UInt8, payload: [UInt8])? {
+        guard frame.count >= 8, frame[0] == 0xB5, frame[1] == 0x62 else { return nil }
+        let length = Int(frame[4]) | (Int(frame[5]) << 8)
+        guard frame.count >= 8 + length else { return nil }
+        var ckA: UInt8 = 0, ckB: UInt8 = 0
+        for byte in frame[2..<(6 + length)] {
+            ckA = ckA &+ byte
+            ckB = ckB &+ ckA
+        }
+        guard frame[6 + length] == ckA, frame[7 + length] == ckB else { return nil }
+        return (frame[2], frame[3], Array(frame[6..<(6 + length)]))
+    }
+}
+
+enum UbxGalileoSfrbx {
+    static let msgClass: UInt8 = 0x02
+    static let msgId: UInt8 = 0x13
+
+    /// Galileo I/NAV page from a UBX-RXM-SFRBX payload: gnssId 2, 8 words, sigId 0/1 (E1-B, OSNMA) or 5 (E5b-I).
+    /// Other Galileo signals (E5a F/NAV, E5b-Q) and other constellations return nil.
+    static func message(from payload: [UInt8], receivedAt: Date = Date()) -> GalileoINavMessage? {
+        guard payload.count >= 8 else { return nil }
+        let svId = Int(payload[1])
+        let sigId = payload[2]
+        let numWords = Int(payload[4])
+        guard payload[0] == 2, (1...36).contains(svId), numWords == 8, payload.count >= 8 + numWords * 4 else { return nil }
+        let isE5b = (sigId == 5)
+        guard sigId == 0 || sigId == 1 || isE5b else { return nil }
+
+        let words = Data(payload[8..<(8 + numWords * 4)])
+        let parsed = GalileoINavBitParser.parseUbxSfrbx228(svid: svId, data: words)
+        return GalileoINavMessage(
+            svid: svId,
+            submessageId: parsed?.wordType ?? 0,
+            data: words,
+            status: 0,
+            timestamp: receivedAt,
+            band: isE5b ? "E5b-I" : "E1-B"
+        )
+    }
+}
+
 // MARK: - UBX-RXM-RAWX
 
 enum UbxRawxParser {
