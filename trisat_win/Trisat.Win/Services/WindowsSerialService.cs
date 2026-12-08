@@ -247,6 +247,9 @@ public sealed partial class WindowsSerialService : IDisposable
                             var epoch = UbxRawxParser.TryParse(frame.RawBytes, DateTimeOffset.UtcNow);
                             if (epoch is not null)
                                 RawxReceived?.Invoke(epoch, frame.RawBytes);
+                            // Galileo pseudoranges for Wi-Fi clients computing the authenticated position
+                            if (RelayToUdp9090 && UbxRawxParser.BuildGalileoRelaySentence(frame.RawBytes) is { } rawxSentence)
+                                RelayLineIfEnabled(rawxSentence);
                             continue;
                         }
 
