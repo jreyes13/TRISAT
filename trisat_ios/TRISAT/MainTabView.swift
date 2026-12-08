@@ -94,6 +94,13 @@ struct MainTabView: View {
                 }
             }
 
+            macSerialManager.onRawxReceived = { epoch in
+                DispatchQueue.main.async {
+                    guard !telemetryBridge.isSdrEngineRunning && viewModel.selectedMode != 2 else { return }
+                    viewModel.handleRawxEpoch(epoch)
+                }
+            }
+
             macSerialManager.onDisconnection = {
                 DispatchQueue.main.async {
                     bluetoothManager.isConnected = false

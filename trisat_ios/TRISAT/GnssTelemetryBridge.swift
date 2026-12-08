@@ -505,6 +505,12 @@ class GnssTelemetryBridge: ObservableObject {
         // Only ingest UDP telemetry if the user selected Mode 2 (UDP / Simulator)
         guard let vm = viewModel, vm.selectedMode == 2 else { return }
 
+        // RAWX relay lines are long hex payloads: solve with them, keep them out of the NMEA terminal
+        if text.hasPrefix(UbxRawxParser.relaySentencePrefix) {
+            vm.processIncomingNmea(text)
+            return
+        }
+
         if bluetoothManager?.nmeaSentences.count ?? 0 >= 100 {
             bluetoothManager?.nmeaSentences.removeFirst()
         }

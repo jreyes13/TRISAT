@@ -92,6 +92,20 @@ class GnssViewModel: ObservableObject {
     @Published var bitwiseMismatchCount: Int = 0
     @Published var lastBitwiseReason: String? = nil
 
+    // Live OSNMA verification on this device (trust anchor: local EUSPA XML files only)
+    private(set) var osnmaVerifier = OsnmaLiveVerifier()
+    private let pvtSolver = GalileoPvtSolver()
+    @Published var osnmaLiveSummary = OsnmaLiveSummary()
+    @Published var osnmaLiveEvents: [OsnmaLiveEvent] = []
+    @Published var euspaAnchors: EuspaTrustAnchors? = nil
+    @Published var euspaKeyStatusText: String = "No EUSPA keys loaded: live OSNMA authentication is off."
+    // Galileo position computed only from OSNMA-authenticated ephemerides (pseudoranges from UBX-RXM-RAWX)
+    @Published var authenticatedFix: AuthenticatedPositionFix? = nil
+    @Published var authPvtStatusText: String = "Waiting for OSNMA-authenticated ephemerides and UBX-RXM-RAWX pseudoranges."
+    @Published var firstAuthenticatedFixAt: Date? = nil
+    @Published var rawxEpochCount: Int = 0
+    private var receiverReference: (latDeg: Double, lonDeg: Double, heightM: Double)? = nil
+
     // Differential & NMEA Telemetry Metrics
     @Published var fixTypeDesc: String = "3D Autonomous GNSS"
     @Published var numSatellitesInFix: Int = 0
@@ -153,6 +167,84 @@ class GnssViewModel: ObservableObject {
         setupBindings()
         startTrackingEngine()
         updateSatellites()
+        restoreEuspaKeys()
+    }
+
+    // MARK: - Live OSNMA (local EUSPA keys) and OSNMA-authenticated position
+
+    /// Loads the EUSPA Merkle Tree / Public Key XML files. The public key must be a leaf of the Merkle tree when both
+    /// are given. On success the files are kept on the device and reloaded at the next start.
+    @discardableResult
+    func loadEuspaKeys(merkleTreeXml: Data?, publicKeyXml: Data?, persist: Bool = true) -> Bool {
+        do {
+            let anchors = try EuspaOsnmaXmlLoader.load(merkleTreeXml: merkleTreeXml, publicKeyXml: publicKeyXml)
+            osnmaVerifier.applyTrustAnchors(anchors)
+            euspaAnchors = anchors
+            euspaKeyStatusText = "Loaded: \(anchors.summary)"
+            if persist {
+                EuspaKeyFileStore.save(merkleTreeXml: merkleTreeXml, publicKeyXml: publicKeyXml)
+            }
+            refreshOsnmaLive()
+            return true
+        } catch {
+            euspaKeyStatusText = "Rejected: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    /// Forgets the EUSPA keys and the live OSNMA session (verified KROOT, keys, tags, authenticated ephemerides).
+    func clearEuspaKeys() {
+        EuspaKeyFileStore.clear()
+        osnmaVerifier = OsnmaLiveVerifier()
+        euspaAnchors = nil
+        euspaKeyStatusText = "No EUSPA keys loaded: live OSNMA authentication is off."
+        authenticatedFix = nil
+        firstAuthenticatedFixAt = nil
+        osnmaLiveEvents.removeAll()
+        refreshOsnmaLive()
+    }
+
+    private func restoreEuspaKeys() {
+        let saved = EuspaKeyFileStore.loadSaved()
+        guard saved.merkleTreeXml != nil || saved.publicKeyXml != nil else { return }
+        if loadEuspaKeys(merkleTreeXml: saved.merkleTreeXml, publicKeyXml: saved.publicKeyXml, persist: false) {
+            euspaKeyStatusText = "Restored: \(euspaAnchors?.summary ?? "")"
+        }
+    }
+
+    private func refreshOsnmaLive() {
+        let newEvents = osnmaVerifier.drainEvents()
+        if !newEvents.isEmpty {
+            osnmaLiveEvents.append(contentsOf: newEvents)
+            if osnmaLiveEvents.count > 300 {
+                osnmaLiveEvents.removeFirst(osnmaLiveEvents.count - 300)
+            }
+        }
+        osnmaLiveSummary = osnmaVerifier.summary(hasAnyInavMessages: !messages.isEmpty)
+    }
+
+    /// Solves a Galileo position from the OSNMA-authenticated ephemerides and one UBX-RXM-RAWX epoch.
+    func handleRawxEpoch(_ epoch: RawxEpoch) {
+        guard selectedMode == 1 || selectedMode == 2 else { return }
+        rawxEpochCount += 1
+        let authenticated = osnmaVerifier.currentAuthenticatedEphemerides()
+        guard !authenticated.isEmpty else {
+            authPvtStatusText = euspaAnchors == nil
+                ? "Load the EUSPA XML files in Settings: without them no ephemeris can be authenticated."
+                : "Pseudoranges received; no OSNMA-authenticated ephemeris yet (needs a verified DSM-KROOT and ADKD=0 tags)."
+            return
+        }
+        let result = pvtSolver.solve(epoch: epoch, authenticated: authenticated, receiverReference: receiverReference)
+        if let fix = result.fix {
+            authenticatedFix = fix
+            if firstAuthenticatedFixAt == nil { firstAuthenticatedFixAt = fix.receivedAt }
+            authPvtStatusText = "\(fix.usedSvids.count) authenticated SVs · \(fix.modeLabel) · \(fix.consistencyLabel)"
+        } else {
+            authPvtStatusText = "No authenticated fix: \(result.reason)"
+            if let last = authenticatedFix, Date().timeIntervalSince(last.receivedAt) > 30 {
+                authenticatedFix = nil
+            }
+        }
     }
     
     func start() {
@@ -487,6 +579,14 @@ class GnssViewModel: ObservableObject {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        // Galileo pseudoranges relayed by TRISAT for Windows over Wi-Fi ($PTRSRAWX, UBX-RXM-RAWX payload)
+        if trimmed.hasPrefix(UbxRawxParser.relaySentencePrefix) {
+            if let epoch = UbxRawxParser.parseRelaySentence(trimmed, receivedAt: Date()) {
+                handleRawxEpoch(epoch)
+            }
+            return
+        }
+
         if trimmed.contains("$GPGGA") || trimmed.contains("$GNGGA") {
             parseGgaSentence(trimmed)
         }
@@ -526,6 +626,12 @@ class GnssViewModel: ObservableObject {
         if let lat = parseNmeaCoord(parts[2], dir: parts[3]),
            let lon = parseNmeaCoord(parts[4], dir: parts[5]) {
             self.hasExternalHardwareFix = true
+            // Receiver's own fix (ellipsoidal height = MSL altitude + geoid separation): starting point and
+            // comparison reference for the OSNMA-authenticated position
+            if let altM = Double(alt) {
+                let geoidSep = parts.count > 11 ? (Double(parts[11]) ?? 0) : 0
+                self.receiverReference = (lat, lon, altM + geoidSep)
+            }
 
             if simulatedThreatMode == .nominal && (selectedMode == 1 || selectedMode == 2) {
                 if selectedMode == 1 || !self.fixTypeDesc.contains("DUAL-SDR") {
@@ -656,6 +762,12 @@ class GnssViewModel: ObservableObject {
                         self.assistedGstBanner = String(format: "GST %@ | Δt(RX-Net): %.1fs%@", gst.formatted, drift, drift > 5.0 ? " [TIME-SPOOFING ALERT]" : " [SYNC OK]")
                     }
                 }
+            }
+            // Live OSNMA verification (E1-B pages only; E5b-I carries no OSNMA)
+            if let p = parsed, !msg.band.contains("E5") {
+                osnmaVerifier.networkClockOffsetSeconds = networkClockOffsetSeconds
+                osnmaVerifier.ingest(page: p, receivedAt: Date())
+                refreshOsnmaLive()
             }
         }
 

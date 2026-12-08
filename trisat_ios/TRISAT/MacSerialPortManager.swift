@@ -40,6 +40,8 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
     var onLineReceived: ((String) -> Void)?
     var onInavFrameReceived: ((GalileoINavMessage) -> Void)?
+    /// UBX-RXM-RAWX epochs (pseudoranges for the OSNMA-authenticated position), delivered on the main queue.
+    var onRawxReceived: ((RawxEpoch) -> Void)?
     var onDisconnection: (() -> Void)?
     var onDataTimeout: (() -> Void)?
 
@@ -354,11 +356,13 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         let ubxEnableGst = [UInt8]([0xB5, 0x62, 0x06, 0x01, 0x08, 0x00, 0xF0, 0x07, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x0A, 0x5E])
         // Enable UBX-RXM-SFRBX on all ports including USB (rate[3]=1)
         let ubxEnableSfrbx = [UInt8]([0xB5, 0x62, 0x06, 0x01, 0x08, 0x00, 0x02, 0x13, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x29, 0x4C])
+        // Enable UBX-RXM-RAWX (pseudoranges for the OSNMA-authenticated position) on all ports
+        let ubxEnableRawx = [UInt8]([0xB5, 0x62, 0x06, 0x01, 0x08, 0x00, 0x02, 0x15, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x2B, 0x5A])
 
         // UBX-MON-VER poll (read-only): the reply fills receiverFirmware.
         let ubxPollMonVer = [UInt8]([0xB5, 0x62, 0x0A, 0x04, 0x00, 0x00, 0x0E, 0x34])
 
-        for ubx in [ubxValset, ubxEnableGsv, ubxEnableGga, ubxEnableRmc, ubxEnableGsa, ubxEnableGst, ubxEnableSfrbx, ubxPollMonVer] {
+        for ubx in [ubxValset, ubxEnableGsv, ubxEnableGga, ubxEnableRmc, ubxEnableGsa, ubxEnableGst, ubxEnableSfrbx, ubxEnableRawx, ubxPollMonVer] {
             ubx.withUnsafeBytes { rawPtr in
                 if let base = rawPtr.baseAddress {
                     Darwin.write(fd, base, ubx.count)
@@ -437,6 +441,16 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             let firmware = Self.parseMonVer(payload)
             DispatchQueue.main.async { [weak self] in
                 self?.receiverFirmware = firmware
+            }
+            return
+        }
+
+        // UBX-RXM-RAWX (Class: 0x02, ID: 0x15): raw pseudoranges
+        if msgClass == UbxRawxParser.msgClass && msgId == UbxRawxParser.msgId {
+            if let epoch = UbxRawxParser.parsePayload(payload, receivedAt: Date()) {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onRawxReceived?(epoch)
+                }
             }
             return
         }

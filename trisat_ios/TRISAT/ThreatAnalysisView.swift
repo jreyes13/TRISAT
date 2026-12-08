@@ -84,6 +84,10 @@ struct ThreatAnalysisView: View {
                     assistedOsnmaCard
                         .padding(.horizontal, isWideLayout ? 16 : 16)
 
+                    // MARK: - Live OSNMA verification on the device (local EUSPA keys)
+                    OsnmaLiveEventsCard(viewModel: viewModel)
+                        .padding(.horizontal, 16)
+
                     // MARK: - 6 Real-Time Threat Diagnostic Cards (2 Columns on Mac/iPad)
                     if isWideLayout {
                         HStack(alignment: .top, spacing: 14) {
@@ -556,6 +560,16 @@ struct ThreatAnalysisView: View {
             if telemetryBridge.isSdrEngineRunning && viewModel.simulatedThreatMode == .osnmaFailure {
                 return ("SIMULATED AUTH FAILURE", .orange, "The selected scenario injects an OSNMA failure.")
             }
+            // Live cryptographic verification on this device (DSM-KROOT signed by the local EUSPA key)
+            let live = viewModel.osnmaLiveSummary
+            if !telemetryBridge.isSdrEngineRunning {
+                if live.status == .tamperDetected {
+                    return ("OSNMA TAG FAILURE", .red, live.detailText)
+                }
+                if live.status == .authenticated {
+                    return ("AUTHENTICATED (LIVE)", .green, live.detailText)
+                }
+            }
             if viewModel.assistedOsnmaAuthStatus == .tamperDetected || viewModel.bitwiseMismatchCount > 0 {
                 return ("BITWISE MISMATCH ALERT", .red, viewModel.lastBitwiseReason ?? "40-bit OSNMA mismatch detected against Assisted OSNMA reference.")
             }
@@ -566,7 +580,7 @@ struct ThreatAnalysisView: View {
                 return ("BITWISE VERIFIED (2s)", .green, "40-bit OSNMA frames matched Assisted OSNMA reference (\(viewModel.bitwiseMatchedCount) frames).")
             }
             if OsnmaEngine().receptionStatus(inavMessages: received) == .unverified {
-                return ("I/NAV RECEIVED - UNVERIFIED", .orange, "Received Galileo E1-B pages have not been cryptographically verified.")
+                return ("I/NAV RECEIVED - UNVERIFIED", .orange, live.detailText)
             }
             if hasSimulation {
                 return ("SIMULATED", .cyan, "The session contains generated navigation messages.")

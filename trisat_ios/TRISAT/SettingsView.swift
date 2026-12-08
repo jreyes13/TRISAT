@@ -76,6 +76,7 @@ struct SettingsView: View {
 
                 // Quick Diagnostics & About (Stacked vertically)
                 VStack(spacing: 12) {
+                    OsnmaTrustAnchorsCard(viewModel: viewModel)
                     osnmaSection
                     aboutSection
                 }

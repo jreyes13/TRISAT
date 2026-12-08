@@ -50,6 +50,9 @@ struct DashboardView: View {
                             // Right Column: Position Telemetry, DOP Geometry, Map (fills the free height)
                             VStack(spacing: 12) {
                                 positionTelemetrySection
+                                if viewModel.selectedMode != 0 {
+                                    AuthenticatedPositionCard(viewModel: viewModel)
+                                }
                                 dopGeometrySection
                                 MiniMapView(coordinate: viewModel.currentCoordinate, mapHeight: fillHeight == nil ? 160 : nil)
                             }
@@ -62,6 +65,9 @@ struct DashboardView: View {
                         VStack(spacing: 14) {
                             skyPlotSection(height: 220)
                             positionTelemetrySection
+                            if viewModel.selectedMode != 0 {
+                                AuthenticatedPositionCard(viewModel: viewModel)
+                            }
                             constellationSummaryGridSection
                             dopGeometrySection
                             MiniMapView(coordinate: viewModel.currentCoordinate)

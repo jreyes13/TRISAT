@@ -1,0 +1,881 @@
+import Foundation
+import CryptoKit
+
+// Live Galileo OSNMA verifier: Swift port of trisat_win/Trisat.Core/Engines/OsnmaLiveVerifier.cs
+// (Galileo OSNMA SIS ICD v1.1 and Receiver Guidelines v1.3).
+//
+//   1. Places each E1-B page in GST from the in-band time words (WT0/WT5/WT6) and its arrival time.
+//   2. Assembles 30 s subframes per satellite (15 pages: 120-bit HKROOT + 480-bit MACK) and keeps the latest
+//      CRC-valid navigation words (WT1..6, WT10).
+//   3. Reassembles DSM-KROOT and verifies its ECDSA P-256 signature and P_DK padding with the EUSPA public key
+//      loaded from the local XML files. That key is the only trust anchor.
+//   4. Verifies each disclosed TESLA key against the KROOT (or the last verified key).
+//   5. Verifies ADKD=0 and ADKD=4 tags of subframe S with the key disclosed in S+30, over the navigation data
+//      received before S, and keeps the ephemeris an authenticated ADKD=0 tag covered.
+//
+// Not implemented (as on Windows): ADKD=12, MACSEQ/MAC look-up table checks, CMAC-AES, DSM-PKR.
+// Without a verified KROOT, tags are only checked for HMAC consistency and are never reported as authenticated.
+
+// MARK: - Bit and hex helpers
+
+enum OsnmaBits {
+    static func get(_ data: [UInt8], _ index: Int) -> Int {
+        Int((data[index >> 3] >> UInt8(7 - (index & 7))) & 1)
+    }
+
+    static func read(_ data: [UInt8], _ offset: Int, _ length: Int) -> UInt64 {
+        var value: UInt64 = 0
+        for i in 0..<length {
+            value = (value << 1) | UInt64(get(data, offset + i))
+        }
+        return value
+    }
+
+    static func copy(_ src: [UInt8], _ srcOffset: Int, _ dst: inout [UInt8], _ dstOffset: Int, _ length: Int) {
+        for i in 0..<length {
+            let idx = dstOffset + i
+            let mask = UInt8(0x80) >> UInt8(idx & 7)
+            if get(src, srcOffset + i) != 0 {
+                dst[idx >> 3] |= mask
+            } else {
+                dst[idx >> 3] &= ~mask
+            }
+        }
+    }
+}
+
+enum OsnmaHex {
+    static func decode(_ hex: String) -> [UInt8]? {
+        let clean = hex.filter { !$0.isWhitespace }
+        guard clean.count % 2 == 0 else { return nil }
+        var out: [UInt8] = []
+        out.reserveCapacity(clean.count / 2)
+        var idx = clean.startIndex
+        while idx < clean.endIndex {
+            let next = clean.index(idx, offsetBy: 2)
+            guard let byte = UInt8(clean[idx..<next], radix: 16) else { return nil }
+            out.append(byte)
+            idx = next
+        }
+        return out
+    }
+
+    static func encode<S: Sequence>(_ bytes: S) -> String where S.Element == UInt8 {
+        bytes.map { String(format: "%02X", $0) }.joined()
+    }
+}
+
+/// Appends bits MSB first; the output is zero-padded to a byte boundary.
+struct OsnmaBitWriter {
+    private(set) var bytes: [UInt8] = []
+    private var bitCount = 0
+
+    mutating func write(_ value: UInt64, _ bits: Int) {
+        for i in stride(from: bits - 1, through: 0, by: -1) {
+            writeBit(Int((value >> UInt64(i)) & 1))
+        }
+    }
+
+    mutating func writeBits(from src: [UInt8], _ fromBit: Int, _ len: Int) {
+        for i in 0..<len {
+            writeBit(OsnmaBits.get(src, fromBit + i))
+        }
+    }
+
+    private mutating func writeBit(_ bit: Int) {
+        if (bitCount & 7) == 0 { bytes.append(0) }
+        if bit != 0 { bytes[bytes.count - 1] |= UInt8(0x80) >> UInt8(bitCount & 7) }
+        bitCount += 1
+    }
+}
+
+// MARK: - Models
+
+enum OsnmaNmasStatus: Int {
+    case reserved = 0, test = 1, operational = 2, dontUse = 3
+
+    var label: String {
+        switch self {
+        case .reserved: return "RESERVED"
+        case .test: return "TEST"
+        case .operational: return "OPERATIONAL"
+        case .dontUse: return "DONT_USE"
+        }
+    }
+}
+
+/// 8-bit NMA header (first byte of every HKROOT message).
+struct OsnmaNmaHeader: Equatable {
+    let rawByte: UInt8
+    let nmas: OsnmaNmasStatus
+    let chainId: Int
+    let cpks: Int
+
+    init(rawByte: UInt8) {
+        self.rawByte = rawByte
+        self.nmas = OsnmaNmasStatus(rawValue: Int((rawByte >> 6) & 0x03)) ?? .reserved
+        self.chainId = Int((rawByte >> 4) & 0x03)
+        self.cpks = Int((rawByte >> 1) & 0x07)
+    }
+
+    var summary: String { "\(nmas.label) (CID=\(chainId), CPKS=\(cpks))" }
+}
+
+enum OsnmaLiveEventKind: String {
+    case krootVerified, krootRejected, teslaKeyVerified, teslaKeyRejected
+    case tagAuthenticated, tagFailed, tagInconclusive
+    case tagConsistentUnauthenticated, tagInconsistentUnauthenticated
+    case ephemerisAuthenticated
+}
+
+struct OsnmaLiveEvent: Identifiable {
+    let id = UUID()
+    let date: Date
+    let kind: OsnmaLiveEventKind
+    let message: String
+}
+
+struct OsnmaLiveSummary {
+    var status: OsnmaAuthStatus = .notAvailable
+    var detailText: String = "Awaiting Galileo I/NAV telemetry."
+    var hasTrustedPublicKey = false
+    var hasVerifiedKroot = false
+    var nmaHeader: OsnmaNmaHeader? = nil
+    var assembledSubframes = 0
+    var verifiedTeslaKeys = 0
+    var rejectedTeslaKeys = 0
+    var verifiedTags = 0
+    var failedTags = 0
+    var inconclusiveTags = 0
+    var consistentUnauthenticatedTags = 0
+    var inconsistentUnauthenticatedTags = 0
+    var activeOsnmaSatellites = 0
+    var authenticatedSvids: [Int] = []
+}
+
+// MARK: - Verifier
+
+final class OsnmaLiveVerifier {
+    static let subframeSeconds: Int64 = 30
+    private static let mackBits = 480
+    private static let authenticationValidity: TimeInterval = 300
+    /// OSNMA loose time synchronisation: the subframe must end within this of the independent clock.
+    static let maxTeslaSyncOffsetSeconds: Double = 30
+    private static let maxQueuedEvents = 10_000
+
+    /// Device clock correction (seconds) from an independent source; 0 trusts the device clock.
+    var networkClockOffsetSeconds: TimeInterval = 0
+
+    // Trust anchors (local EUSPA XML only)
+    private(set) var merkleRootHex: String?
+    private(set) var publicKeyId: Int?
+    private(set) var publicKeyCompressedHex: String?
+
+    // Verified TESLA chain parameters
+    private var hasVerifiedKroot = false
+    private var kroot: [UInt8] = []
+    private var alpha: [UInt8] = []
+    private var wnKroot = 0
+    private var tow0Kroot = 0
+    private var keySizeBits = 128
+    private var tagSizeBits = 40
+    private var macFunction = 0
+    private var dsmKrootHex: String?
+    private var latestNmaHeader: OsnmaNmaHeader?
+    private var lastVerifiedKeyStart: Int64?
+    private var lastVerifiedKey: [UInt8]?
+
+    // Broadcast (unverified) DSM-KROOT parameters for the consistency check only
+    private var bcastKeySizeBits = 128
+    private var bcastTagSizeBits = 40
+    private var bcastMacFunction = 0
+
+    private var arrivalToGstOffsetSeconds: Double?
+
+    private struct SubframeKey: Hashable { let svid: Int; let start: Int64 }
+    private struct NavKey: Hashable { let svid: Int; let wordType: Int }
+
+    private final class SubframeBuffer {
+        let svid: Int
+        let start: Int64
+        var pages: [ParsedGalileoINavPage?] = Array(repeating: nil, count: 15)
+        var processed = false
+        private(set) var receivedCount = 0
+        init(svid: Int, start: Int64) { self.svid = svid; self.start = start }
+        var isComplete: Bool { receivedCount == 15 }
+        func set(_ index: Int, _ page: ParsedGalileoINavPage) {
+            if pages[index] == nil { receivedCount += 1 }
+            pages[index] = page
+        }
+    }
+
+    private struct MackTag { let index: Int; let tag: UInt64; let prnD: Int; let adkd: Int }
+
+    private final class PendingTags {
+        let prnA: Int
+        let subframeStart: Int64
+        let nmas: Int
+        let tag0: UInt64
+        let tags: [MackTag]
+        let timeOk: Bool
+        var authenticationDone = false
+        var consistencyDone = false
+        init(prnA: Int, subframeStart: Int64, nmas: Int, tag0: UInt64, tags: [MackTag], timeOk: Bool) {
+            self.prnA = prnA; self.subframeStart = subframeStart; self.nmas = nmas
+            self.tag0 = tag0; self.tags = tags; self.timeOk = timeOk
+        }
+    }
+
+    private final class Tracker {
+        let svid: Int
+        var hasOsnmaSignal = false
+        var authenticatedTags = 0
+        var failedTags = 0
+        var lastAuthenticated: Date?
+        init(svid: Int) { self.svid = svid }
+    }
+
+    private var subframes: [SubframeKey: SubframeBuffer] = [:]
+    private var dsmKrootBlocks: [Int: [Int: [UInt8]]] = [:]
+    private var navWords: [NavKey: [(start: Int64, data: [UInt8])]] = [:]
+    private var disclosedKeys: [Int64: [[UInt8]]] = [:]
+    private var verifiedKeys: [Int64: [UInt8]] = [:]
+    private var pendingTags: [Int64: [PendingTags]] = [:]
+    private var satellites: [Int: Tracker] = [:]
+    private var authenticatedEphemerides: [Int: AuthenticatedEphemeris] = [:]
+    private var events: [OsnmaLiveEvent] = []
+    private var lastRejectedDsmKrootHex: String?
+
+    private var assembledSubframes = 0
+    private var verifiedTeslaKeys = 0
+    private var rejectedTeslaKeys = 0
+    private var verifiedTags = 0
+    private var failedTags = 0
+    private var inconclusiveTags = 0
+    private var consistentUnauthenticatedTags = 0
+    private var inconsistentUnauthenticatedTags = 0
+
+    // MARK: Trust anchors
+
+    /// Arms verification with the EUSPA public key (and Merkle root) read from the local XML files.
+    func applyTrustAnchors(_ anchors: EuspaTrustAnchors, now: Date = Date()) {
+        merkleRootHex = anchors.merkleRootHex
+        publicKeyId = anchors.publicKeyId
+        publicKeyCompressedHex = anchors.publicKeyCompressedHex.uppercased()
+        // Over-the-air DSM-KROOT blocks may already be complete
+        for dsmId in dsmKrootBlocks.keys.sorted() {
+            tryActivateDsmKroot(dsmId, now)
+        }
+    }
+
+    var hasTrustedPublicKey: Bool { publicKeyCompressedHex != nil }
+
+    // MARK: Events and results
+
+    /// Returns and clears the verification events recorded since the last call.
+    func drainEvents() -> [OsnmaLiveEvent] {
+        let drained = events
+        events.removeAll()
+        return drained
+    }
+
+    func currentAuthenticatedEphemerides() -> [Int: AuthenticatedEphemeris] {
+        authenticatedEphemerides
+    }
+
+    func reset() {
+        subframes.removeAll()
+        dsmKrootBlocks.removeAll()
+        navWords.removeAll()
+        disclosedKeys.removeAll()
+        verifiedKeys.removeAll()
+        pendingTags.removeAll()
+        satellites.removeAll()
+        authenticatedEphemerides.removeAll()
+        events.removeAll()
+        assembledSubframes = 0
+        verifiedTeslaKeys = 0
+        rejectedTeslaKeys = 0
+        verifiedTags = 0
+        failedTags = 0
+        inconclusiveTags = 0
+        consistentUnauthenticatedTags = 0
+        inconsistentUnauthenticatedTags = 0
+        lastVerifiedKeyStart = nil
+        lastVerifiedKey = nil
+        arrivalToGstOffsetSeconds = nil
+    }
+
+    /// A satellite counts as authenticated while it has an ADKD=0 tag verified in the last 5 minutes.
+    func summary(hasAnyInavMessages: Bool, now: Date = Date()) -> OsnmaLiveSummary {
+        var s = OsnmaLiveSummary()
+        let authSvids = satellites.values
+            .filter { $0.authenticatedTags > 0 && ($0.lastAuthenticated.map { now.timeIntervalSince($0) <= Self.authenticationValidity } ?? false) }
+            .map { $0.svid }
+            .sorted()
+        let active = satellites.values.filter { $0.hasOsnmaSignal }.count
+
+        s.hasTrustedPublicKey = publicKeyCompressedHex != nil
+        s.hasVerifiedKroot = hasVerifiedKroot
+        s.nmaHeader = latestNmaHeader
+        s.assembledSubframes = assembledSubframes
+        s.verifiedTeslaKeys = verifiedTeslaKeys
+        s.rejectedTeslaKeys = rejectedTeslaKeys
+        s.verifiedTags = verifiedTags
+        s.failedTags = failedTags
+        s.inconclusiveTags = inconclusiveTags
+        s.consistentUnauthenticatedTags = consistentUnauthenticatedTags
+        s.inconsistentUnauthenticatedTags = inconsistentUnauthenticatedTags
+        s.activeOsnmaSatellites = active
+        s.authenticatedSvids = authSvids
+
+        if failedTags > 0 {
+            s.status = .tamperDetected
+            s.detailText = "OSNMA integrity alert: \(failedTags) tag failure(s) across \(active) Galileo SV(s)."
+        } else if verifiedTags > 0 && !authSvids.isEmpty {
+            s.status = .authenticated
+            let list = authSvids.map { String(format: "E%02d", $0) }.joined(separator: ",")
+            s.detailText = "Live OSNMA authenticated (ECDSA P-256 + TESLA, local EUSPA key): \(verifiedTags) tag(s) and \(verifiedTeslaKeys) TESLA key(s) verified · authenticated SVs \(list)."
+        } else if hasAnyInavMessages || active > 0 {
+            s.status = .unverified
+            let anchor: String
+            if hasVerifiedKroot {
+                anchor = "KROOT verified · \(verifiedTeslaKeys) TESLA key(s) verified · awaiting tags with complete navigation data"
+            } else if publicKeyCompressedHex != nil {
+                anchor = "EUSPA public key loaded · assembling DSM-KROOT"
+            } else {
+                anchor = "Load the EUSPA XML files in Settings for live authentication"
+            }
+            let total = consistentUnauthenticatedTags + inconsistentUnauthenticatedTags
+            let consistency = total > 0
+                ? " · \(consistentUnauthenticatedTags)/\(total) tag(s) HMAC-consistent with broadcast keys (not authenticated)"
+                : ""
+            s.detailText = "Galileo I/NAV received (\(active) SV(s) with OSNMA bits, \(assembledSubframes) subframe(s) assembled). \(anchor)\(consistency)."
+        } else {
+            s.status = .notAvailable
+            s.detailText = "Awaiting Galileo I/NAV telemetry from USB, Bluetooth or UDP."
+        }
+        return s
+    }
+
+    // MARK: Page ingestion
+
+    /// Ingests a decoded Galileo E1-B nominal page received at `receivedAt`. Returns the GST page start used, or nil
+    /// while no time word has been seen yet.
+    @discardableResult
+    func ingest(page: ParsedGalileoINavPage, receivedAt: Date = Date()) -> Int64? {
+        guard (1...36).contains(page.svid) else { return nil }
+        guard let pageStart = resolvePageStart(page, receivedAt) else { return nil }
+
+        let tracker = trackerFor(page.svid)
+        guard page.crcValid else { return pageStart }
+
+        storeNavWord(page.svid, page.wordType, page.data128, pageStart)
+        guard page.hasNonZeroOsnma else { return pageStart }
+        tracker.hasOsnmaSignal = true
+
+        let sfStart = pageStart - Self.mod(pageStart, Self.subframeSeconds)
+        let pageIdx = Int(Self.mod(pageStart, Self.subframeSeconds) / 2)
+        let key = SubframeKey(svid: page.svid, start: sfStart)
+        let buf: SubframeBuffer
+        if let existing = subframes[key] {
+            buf = existing
+        } else {
+            buf = SubframeBuffer(svid: page.svid, start: sfStart)
+            subframes[key] = buf
+        }
+        buf.set(pageIdx, page)
+
+        if buf.isComplete && !buf.processed {
+            buf.processed = true
+            assembledSubframes += 1
+            processCompletedSubframe(buf, receivedAt)
+        }
+        prune(sfStart)
+        return pageStart
+    }
+
+    private func resolvePageStart(_ page: ParsedGalileoINavPage, _ receivedAt: Date) -> Int64? {
+        let receivedSec = receivedAt.timeIntervalSince1970
+        var fromWord: Int64? = nil
+        if page.crcValid {
+            if let gst = page.decodedGst {
+                fromWord = Self.timeWordToPageStart(gst.totalSeconds)
+            } else if let towOnly = page.decodedTowOnly, let offset = arrivalToGstOffsetSeconds {
+                // WT6 carries TOW only: take the week from the current estimate (nearest candidate)
+                let estimate = receivedSec + offset
+                let week = Int64(floor(estimate / Double(GstTime.secondsPerWeek)))
+                var best = Int64.max
+                for w in (week - 1)...(week + 1) {
+                    let candidate = Self.timeWordToPageStart(w * Int64(GstTime.secondsPerWeek) + Int64(towOnly))
+                    if abs(Double(candidate) - estimate) < abs(Double(best) - estimate) {
+                        best = candidate
+                    }
+                }
+                fromWord = best
+            }
+        }
+        if let start = fromWord {
+            arrivalToGstOffsetSeconds = Double(start) - receivedSec
+            return start
+        }
+        guard let offset = arrivalToGstOffsetSeconds else { return nil }
+        return Int64(((receivedSec + offset) / 2.0).rounded(.toNearestOrAwayFromZero)) * 2
+    }
+
+    /// The TOW in WT0/WT5/WT6 is the GST at the page start + 1 s (odd on live signals).
+    private static func timeWordToPageStart(_ t: Int64) -> Int64 {
+        mod(t, 2) == 1 ? t - 1 : t
+    }
+
+    private func storeNavWord(_ svid: Int, _ wordType: Int, _ data128: [UInt8], _ pageStart: Int64) {
+        guard (1...6).contains(wordType) || wordType == 10 else { return }
+        let key = NavKey(svid: svid, wordType: wordType)
+        var list = navWords[key] ?? []
+        if let last = list.last, last.start == pageStart {
+            list[list.count - 1] = (pageStart, data128)
+        } else {
+            list.append((pageStart, data128))
+        }
+        if list.count > 8 { list.removeFirst() }
+        navWords[key] = list
+    }
+
+    private func latestNavWord(before cutoff: Int64, svid: Int, wordType: Int) -> (start: Int64, data: [UInt8])? {
+        guard let list = navWords[NavKey(svid: svid, wordType: wordType)] else { return nil }
+        return list.last(where: { $0.start < cutoff })
+    }
+
+    /// ADKD=0: WT1[6..125] WT2[6..125] WT3[6..127] WT4[6..125] WT5[6..72]; ADKD=4: WT6[6..104] WT10[86..127].
+    /// `fresh` is false when a word is older than the preceding subframe(s).
+    private func appendNavData(_ w: inout OsnmaBitWriter, prnD: Int, adkd: Int, sfStart: Int64) -> (ok: Bool, fresh: Bool) {
+        let segments: [(wt: Int, from: Int, len: Int, maxAge: Int64)]
+        switch adkd {
+        case 0: segments = [(1, 6, 120, 30), (2, 6, 120, 30), (3, 6, 122, 30), (4, 6, 120, 30), (5, 6, 67, 30)]
+        case 4: segments = [(6, 6, 99, 30), (10, 86, 42, 60)]
+        default: return (false, false)
+        }
+        var fresh = true
+        for seg in segments {
+            guard let word = latestNavWord(before: sfStart, svid: prnD, wordType: seg.wt) else { return (false, fresh) }
+            if word.start < sfStart - seg.maxAge { fresh = false }
+            w.writeBits(from: word.data, seg.from, seg.len)
+        }
+        return (true, fresh)
+    }
+
+    // MARK: Subframe processing
+
+    private func processCompletedSubframe(_ sf: SubframeBuffer, _ now: Date) {
+        var hkroot = [UInt8](repeating: 0, count: 15)
+        var mack = [UInt8](repeating: 0, count: 60)
+        for i in 0..<15 {
+            guard let p = sf.pages[i], let osnma = OsnmaHex.decode(p.osnma40Hex), osnma.count == 5 else { return }
+            hkroot[i] = osnma[0]
+            for j in 0..<4 { mack[i * 4 + j] = osnma[1 + j] }
+        }
+
+        let nmaHeader = OsnmaNmaHeader(rawByte: hkroot[0])
+        latestNmaHeader = nmaHeader
+        let dsmId = Int((hkroot[1] >> 4) & 0x0F)
+        let dsmBid = Int(hkroot[1] & 0x0F)
+
+        // DSM_ID 0..11 carry DSM-KROOT, 12..15 DSM-PKR
+        if dsmId <= 11 {
+            let block = Array(hkroot[2..<15])
+            var blocks = dsmKrootBlocks[dsmId] ?? [:]
+            blocks[dsmBid] = block
+            dsmKrootBlocks[dsmId] = blocks
+            if dsmBid == 0 { readBroadcastKrootParameters(block) }
+            tryActivateDsmKroot(dsmId, now)
+        }
+
+        // NMAS "don't use" or reserved: the MACK must not be used
+        if nmaHeader.nmas == .dontUse || nmaHeader.nmas == .reserved { return }
+
+        let lt = hasVerifiedKroot ? tagSizeBits : bcastTagSizeBits
+        let lk = hasVerifiedKroot ? keySizeBits : bcastKeySizeBits
+        guard let parsed = Self.parseMack(mack, lt, lk) else { return }
+
+        let s = sf.start
+        var keys = disclosedKeys[s] ?? []
+        if !keys.contains(parsed.key) { keys.append(parsed.key) }
+        disclosedKeys[s] = keys
+
+        // Loose time synchronisation (OSNMA SIS ICD v1.1 Section 6.6)
+        let timeOk = isSubframeTimeAcceptable(s + Self.subframeSeconds, now)
+        if hasVerifiedKroot && timeOk && verifiedKeys[s] == nil {
+            _ = tryVerifyDisclosedKey(s, parsed.key, now)
+        }
+
+        var list = pendingTags[s] ?? []
+        list.append(PendingTags(prnA: sf.svid, subframeStart: s, nmas: nmaHeader.nmas.rawValue,
+                                tag0: parsed.tag0, tags: parsed.tags, timeOk: timeOk))
+        pendingTags[s] = list
+
+        processPendingTags(s - Self.subframeSeconds, now)
+        processPendingTags(s, now)
+    }
+
+    private func isSubframeTimeAcceptable(_ subframeEndGst: Int64, _ now: Date) -> Bool {
+        let networkGst = GstTime.fromUtc(now.addingTimeInterval(networkClockOffsetSeconds)).totalSeconds
+        return abs(Double(subframeEndGst - networkGst)) <= Self.maxTeslaSyncOffsetSeconds
+    }
+
+    private func readBroadcastKrootParameters(_ block0: [UInt8]) {
+        bcastMacFunction = Int(block0[1] & 0x03)
+        let ks = Self.decodeKeySizeBits(Int((block0[2] >> 4) & 0x0F))
+        let ts = Self.decodeTagSizeBits(Int(block0[2] & 0x0F))
+        if ks > 0 { bcastKeySizeBits = ks }
+        if ts > 0 { bcastTagSizeBits = ts }
+    }
+
+    private func tryActivateDsmKroot(_ dsmId: Int, _ now: Date) {
+        guard publicKeyCompressedHex != nil, let blocks = dsmKrootBlocks[dsmId], let b0 = blocks[0] else { return }
+        let expected = Self.decodeNbDk(Int((b0[0] >> 4) & 0x0F))
+        guard expected > 0 else { return }
+        var assembled: [UInt8] = []
+        for b in 0..<expected {
+            guard let block = blocks[b] else { return }
+            assembled.append(contentsOf: block)
+        }
+        if hasVerifiedKroot && OsnmaHex.encode(assembled) == dsmKrootHex { return }
+        _ = tryVerifyAndActivateDsmKroot(assembled, now)
+    }
+
+    private static func parseMack(_ mack: [UInt8], _ lt: Int, _ lk: Int) -> (tag0: UInt64, tags: [MackTag], key: [UInt8])? {
+        guard lt > 0, lt <= 64, lk > 0, lk % 8 == 0 else { return nil }
+        // MACK = Tag0 (lt) | MACSEQ (12) | COP (4) | (nt-1) x [Tag (lt) | PRN_D (8) | ADKD (4) | COP (4)] | Key (lk) | pad
+        let nt = (mackBits - lk) / (lt + 16)
+        guard nt >= 1 else { return nil }
+        let tag0 = OsnmaBits.read(mack, 0, lt)
+        var off = lt + 16
+        var tags: [MackTag] = []
+        for i in 1..<max(nt, 1) {
+            let tag = OsnmaBits.read(mack, off, lt)
+            let info = Int(OsnmaBits.read(mack, off + lt, 16))
+            tags.append(MackTag(index: i, tag: tag, prnD: (info >> 8) & 0xFF, adkd: (info >> 4) & 0x0F))
+            off += lt + 16
+        }
+        guard off + lk <= mackBits else { return nil }
+        var key = [UInt8](repeating: 0, count: lk / 8)
+        OsnmaBits.copy(mack, off, &key, 0, lk)
+        if key.allSatisfy({ $0 == 0 }) { return nil }
+        return (tag0, tags, key)
+    }
+
+    // MARK: TESLA chain
+
+    /// One TESLA step: K_{t-30} = trunc(SHA256(K_t || GST(t-30) || alpha)).
+    static func teslaStep(_ key: [UInt8], gstTotal: Int64, alpha: [UInt8], keyBytes: Int) -> [UInt8] {
+        let g = GstTime.fromTotalSeconds(gstTotal)
+        let v: UInt32 = (UInt32(g.weekNumber & 0xFFF) << 20) | UInt32(g.towSeconds & 0xFFFFF)
+        var input = key
+        input.append(contentsOf: [UInt8(v >> 24), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)])
+        input.append(contentsOf: alpha)
+        return Array(Array(SHA256.hash(data: input)).prefix(keyBytes))
+    }
+
+    private func tryVerifyDisclosedKey(_ keyStart: Int64, _ key: [UInt8], _ now: Date) -> Bool {
+        guard hasVerifiedKroot, !kroot.isEmpty, !alpha.isEmpty else { return false }
+        let keyBytes = keySizeBits / 8
+        var ok = false
+        if let lastStart = lastVerifiedKeyStart, let lastKey = lastVerifiedKey, keyStart >= lastStart,
+           (keyStart - lastStart) / Self.subframeSeconds <= 240 {
+            var cur = key
+            var t = keyStart
+            while t > lastStart {
+                cur = Self.teslaStep(cur, gstTotal: t - Self.subframeSeconds, alpha: alpha, keyBytes: keyBytes)
+                t -= Self.subframeSeconds
+            }
+            ok = cur == lastKey
+        } else {
+            // Hash down to the KROOT, which is the key of the subframe before WN_K/TOWH_K
+            let krootGst = Int64(wnKroot) * Int64(GstTime.secondsPerWeek) + Int64(tow0Kroot) - Self.subframeSeconds
+            let steps = (keyStart - krootGst) / Self.subframeSeconds
+            if steps >= 0 && steps <= 5000 {
+                var cur = key
+                var t = keyStart
+                for _ in 0..<steps {
+                    cur = Self.teslaStep(cur, gstTotal: t - Self.subframeSeconds, alpha: alpha, keyBytes: keyBytes)
+                    t -= Self.subframeSeconds
+                }
+                ok = cur == kroot
+            }
+        }
+
+        let keyHex = OsnmaHex.encode(key)
+        if !ok {
+            rejectedTeslaKeys += 1
+            record(.teslaKeyRejected, "TESLA key REJECTED (does not hash to the verified chain) · subframe \(Self.formatGst(keyStart)) · key \(keyHex)", now)
+            return false
+        }
+        verifiedKeys[keyStart] = key
+        verifiedTeslaKeys += 1
+        record(.teslaKeyVerified, "TESLA key verified · subframe \(Self.formatGst(keyStart)) · key \(keyHex)", now)
+        if lastVerifiedKeyStart == nil || keyStart > (lastVerifiedKeyStart ?? Int64.min) {
+            lastVerifiedKeyStart = keyStart
+            lastVerifiedKey = key
+        }
+        return true
+    }
+
+    private func onKrootActivated(_ now: Date) {
+        verifiedKeys.removeAll()
+        lastVerifiedKeyStart = nil
+        lastVerifiedKey = nil
+        // Re-check keys and tags that arrived before the KROOT could be verified
+        for s in disclosedKeys.keys.sorted() {
+            for key in disclosedKeys[s] ?? [] where tryVerifyDisclosedKey(s, key, now) {
+                break
+            }
+        }
+        for s in pendingTags.keys.sorted() {
+            processPendingTags(s, now)
+        }
+    }
+
+    // MARK: Tags
+
+    /// Verifies the queued tags of subframe `sfStart` with the key disclosed in sfStart + 30.
+    private func processPendingTags(_ sfStart: Int64, _ now: Date) {
+        guard let entries = pendingTags[sfStart] else { return }
+        let keyStart = sfStart + Self.subframeSeconds
+        let verifiedKey = verifiedKeys[keyStart]
+        let broadcastKey = disclosedKeys[keyStart]?.first
+        if verifiedKey == nil && broadcastKey == nil { return }
+
+        for entry in entries {
+            if let vk = verifiedKey, entry.timeOk, !entry.authenticationDone, macFunction == 0 {
+                entry.authenticationDone = true
+                verifyTags(entry, vk, tagSizeBits, authenticated: true, now)
+            } else if verifiedKey == nil, let bk = broadcastKey, !entry.consistencyDone, bcastMacFunction == 0 {
+                entry.consistencyDone = true
+                verifyTags(entry, bk, bcastTagSizeBits, authenticated: false, now)
+            }
+        }
+    }
+
+    private func verifyTags(_ entry: PendingTags, _ key: [UInt8], _ lt: Int, authenticated: Bool, _ now: Date) {
+        // Tag0 authenticates the transmitting satellite's own ADKD=0 data (CTR = 1)
+        verifyOneTag(entry, key, lt, entry.tag0, prnD: entry.prnA, adkd: 0, ctr: 1, isTag0: true, authenticated: authenticated, now)
+        for t in entry.tags where t.adkd == 0 || t.adkd == 4 {
+            // ADKD=12 (slow MAC) and reserved values are not verified here
+            verifyOneTag(entry, key, lt, t.tag, prnD: t.prnD, adkd: t.adkd, ctr: t.index + 1, isTag0: false, authenticated: authenticated, now)
+        }
+    }
+
+    private func verifyOneTag(_ entry: PendingTags, _ key: [UInt8], _ lt: Int, _ expectedTag: UInt64,
+                              prnD: Int, adkd: Int, ctr: Int, isTag0: Bool, authenticated: Bool, _ now: Date) {
+        guard (1...36).contains(prnD) else { return }
+
+        // m = [PRN_D (8)] || PRN_A (8) || GST_SF (32) || CTR (8) || NMAS (2) || NavData || zero padding
+        var w = OsnmaBitWriter()
+        if !isTag0 { w.write(UInt64(prnD), 8) }
+        w.write(UInt64(entry.prnA), 8)
+        let gst = GstTime.fromTotalSeconds(entry.subframeStart)
+        w.write((UInt64(gst.weekNumber & 0xFFF) << 20) | UInt64(gst.towSeconds & 0xFFFFF), 32)
+        w.write(UInt64(ctr), 8)
+        w.write(UInt64(entry.nmas), 2)
+        let nav = appendNavData(&w, prnD: prnD, adkd: adkd, sfStart: entry.subframeStart)
+        guard nav.ok else { return }
+
+        let mac = Array(HMAC<SHA256>.authenticationCode(for: w.bytes, using: SymmetricKey(data: key)))
+        let match = OsnmaBits.read(mac, 0, lt) == expectedTag
+        let label = String(format: "E%02d ADKD=%d %@ from E%02d · subframe %@",
+                           prnD, adkd, isTag0 ? "Tag0" : "Tag\(ctr - 1)", entry.prnA, Self.formatGst(entry.subframeStart))
+
+        if !authenticated {
+            if match { consistentUnauthenticatedTags += 1 } else { inconsistentUnauthenticatedTags += 1 }
+            record(match ? .tagConsistentUnauthenticated : .tagInconsistentUnauthenticated,
+                   "Tag \(match ? "HMAC-consistent" : "HMAC-INCONSISTENT") with the broadcast key (NOT authenticated: no verified KROOT) · \(label)", now)
+            return
+        }
+
+        let tracker = trackerFor(prnD)
+        if match {
+            verifiedTags += 1
+            if adkd == 0 {
+                tracker.authenticatedTags += 1
+                tracker.lastAuthenticated = now
+            }
+            record(.tagAuthenticated, "Tag AUTHENTICATED · \(label)", now)
+            if adkd == 0 { storeAuthenticatedEphemeris(prnD, entry.subframeStart, now) }
+        } else if nav.fresh {
+            failedTags += 1
+            tracker.failedTags += 1
+            record(.tagFailed, "Tag FAILED (possible tampering) · \(label)", now)
+        } else {
+            // The navigation data copy is older than the tag's subframe: a mismatch may just be a data update
+            inconclusiveTags += 1
+            record(.tagInconclusive, "Tag inconclusive (navigation data older than the tag's subframe) · \(label)", now)
+        }
+    }
+
+    // MARK: DSM-KROOT
+
+    /// Verifies a complete DSM-KROOT (ECDSA P-256 signature and P_DK padding) against the local EUSPA public key.
+    private func tryVerifyAndActivateDsmKroot(_ dsm: [UInt8], _ now: Date) -> Bool {
+        guard dsm.count >= 104, let pkHex = publicKeyCompressedHex else { return false }
+
+        // Byte 0: NB_DK|PKID · 1: CIDKR|res|HF|MF · 2: KS|TS · 3: MACLT · 4-5: res|WN_K · 6: TOWH_K
+        // 7..12: alpha · 13..: KROOT · then DS (64 bytes, r||s) · then P_DK
+        let mf = Int(dsm[1] & 0x03)
+        let keyBits = Self.decodeKeySizeBits(Int((dsm[2] >> 4) & 0x0F))
+        let tagBits = Self.decodeTagSizeBits(Int(dsm[2] & 0x0F))
+        guard keyBits > 0, tagBits > 0 else { return false }
+        let keyLen = keyBits / 8
+        let wnK = (Int(dsm[4] & 0x0F) << 8) | Int(dsm[5])
+        let towhK = Int(dsm[6])
+        let alphaOffset = 7
+        let krootOffset = alphaOffset + 6
+        let dsOffset = krootOffset + keyLen
+        let pdkOffset = dsOffset + 64
+        guard pdkOffset <= dsm.count else { return false }
+
+        let ds = Array(dsm[dsOffset..<pdkOffset])
+        // Signed message M = NMA header (1 byte) || DSM-KROOT bytes 1 .. KROOT end
+        var signedM = [UInt8](repeating: 0, count: dsOffset)
+        signedM[0] = latestNmaHeader?.rawByte ?? 0x82
+        for i in 1..<dsOffset { signedM[i] = dsm[i] }
+
+        var sigOk = Self.verifyEcdsaP256(compressedKeyHex: pkHex, message: signedM, signature: ds)
+        if !sigOk {
+            // The header is part of the signed message: try the usual values when none has been seen yet
+            for candidate: UInt8 in [0x82, 0x92, 0xA2, 0xB2, 0x42, 0x80, 0x84] where candidate != signedM[0] {
+                var m = signedM
+                m[0] = candidate
+                if Self.verifyEcdsaP256(compressedKeyHex: pkHex, message: m, signature: ds) {
+                    sigOk = true
+                    signedM = m
+                    latestNmaHeader = OsnmaNmaHeader(rawByte: candidate)
+                    break
+                }
+            }
+        }
+        guard sigOk else {
+            recordKrootRejection(dsm, "ECDSA P-256 signature does not verify with the local EUSPA public key", now)
+            return false
+        }
+
+        let pdkLen = dsm.count - pdkOffset
+        if pdkLen > 0 {
+            let expected = Array(SHA256.hash(data: signedM + ds))
+            let n = min(pdkLen, expected.count)
+            if Array(expected.prefix(n)) != Array(dsm[pdkOffset..<(pdkOffset + n)]) {
+                recordKrootRejection(dsm, "P_DK padding mismatch", now)
+                return false
+            }
+        }
+
+        dsmKrootHex = OsnmaHex.encode(dsm)
+        kroot = Array(dsm[krootOffset..<dsOffset])
+        alpha = Array(dsm[alphaOffset..<krootOffset])
+        wnKroot = wnK
+        tow0Kroot = towhK * 3600
+        keySizeBits = keyBits
+        tagSizeBits = tagBits
+        macFunction = mf
+        hasVerifiedKroot = true
+        record(.krootVerified,
+               "DSM-KROOT verified (ECDSA P-256 with local EUSPA PKID \(publicKeyId.map { String($0) } ?? "--")) · KROOT \(OsnmaHex.encode(kroot)) · WN_K \(wnK) TOWH_K \(towhK) · key \(keyBits) b · tag \(tagBits) b",
+               now)
+        onKrootActivated(now)
+        return true
+    }
+
+    static func verifyEcdsaP256(compressedKeyHex: String, message: [UInt8], signature: [UInt8]) -> Bool {
+        guard signature.count == 64, let keyBytes = OsnmaHex.decode(compressedKeyHex),
+              let key = try? P256.Signing.PublicKey(compressedRepresentation: keyBytes),
+              let sig = try? P256.Signing.ECDSASignature(rawRepresentation: signature) else { return false }
+        return key.isValidSignature(sig, for: message)
+    }
+
+    private func recordKrootRejection(_ dsm: [UInt8], _ reason: String, _ now: Date) {
+        let hex = OsnmaHex.encode(dsm)
+        if hex == lastRejectedDsmKrootHex { return }
+        lastRejectedDsmKrootHex = hex
+        record(.krootRejected, "DSM-KROOT REJECTED: \(reason)", now)
+    }
+
+    // MARK: Authenticated ephemeris
+
+    /// Keeps the ephemeris decoded from exactly the words an authenticated ADKD=0 tag covered.
+    private func storeAuthenticatedEphemeris(_ prnD: Int, _ sfStart: Int64, _ now: Date) {
+        func word(_ wt: Int) -> [UInt8]? { latestNavWord(before: sfStart, svid: prnD, wordType: wt)?.data }
+        guard let eph = GalileoEphemerisDecoder.decode(svid: prnD, wt1: word(1), wt2: word(2), wt3: word(3), wt4: word(4), wt5: word(5)) else { return }
+        let existing = authenticatedEphemerides[prnD]
+        if let e = existing, e.authenticatedSubframeGst > sfStart { return }
+        let isNewSet = existing == nil || existing?.ephemeris.iodNav != eph.iodNav
+        authenticatedEphemerides[prnD] = AuthenticatedEphemeris(ephemeris: eph, authenticatedSubframeGst: sfStart, authenticatedAt: now)
+        if isNewSet {
+            record(.ephemerisAuthenticated,
+                   String(format: "Ephemeris AUTHENTICATED · E%02d IODnav %d toe %.0f s · healthy %@ · subframe %@",
+                          prnD, eph.iodNav, eph.toe, eph.isHealthy ? "true" : "false", Self.formatGst(sfStart)),
+                   now)
+        }
+    }
+
+    // MARK: Helpers
+
+    private func record(_ kind: OsnmaLiveEventKind, _ message: String, _ date: Date) {
+        if events.count < Self.maxQueuedEvents {
+            events.append(OsnmaLiveEvent(date: date, kind: kind, message: message))
+        }
+    }
+
+    private func trackerFor(_ svid: Int) -> Tracker {
+        if let t = satellites[svid] { return t }
+        let t = Tracker(svid: svid)
+        satellites[svid] = t
+        return t
+    }
+
+    private func prune(_ currentSfStart: Int64) {
+        let threshold = currentSfStart - 300 // keep the last 10 subframes
+        subframes = subframes.filter { $0.key.start >= threshold }
+        pendingTags = pendingTags.filter { $0.key >= threshold }
+        disclosedKeys = disclosedKeys.filter { $0.key >= threshold }
+        verifiedKeys = verifiedKeys.filter { $0.key >= threshold }
+    }
+
+    private static func formatGst(_ total: Int64) -> String {
+        let g = GstTime.fromTotalSeconds(total)
+        return "WN \(g.weekNumber) TOW \(g.towSeconds)"
+    }
+
+    private static func mod(_ value: Int64, _ m: Int64) -> Int64 {
+        ((value % m) + m) % m
+    }
+
+    private static func decodeNbDk(_ code: Int) -> Int {
+        (1...8).contains(code) ? code + 6 : 0
+    }
+
+    // OSNMA SIS ICD v1.1 Table 10 (KS) and Table 11 (TS)
+    private static func decodeKeySizeBits(_ code: Int) -> Int {
+        switch code {
+        case 0: return 96
+        case 1: return 104
+        case 2: return 112
+        case 3: return 120
+        case 4: return 128
+        case 5: return 160
+        case 6: return 192
+        case 7: return 224
+        case 8: return 256
+        default: return 0
+        }
+    }
+
+    private static func decodeTagSizeBits(_ code: Int) -> Int {
+        switch code {
+        case 5: return 20
+        case 6: return 24
+        case 7: return 28
+        case 8: return 32
+        case 9: return 40
+        default: return 0
+        }
+    }
+}
