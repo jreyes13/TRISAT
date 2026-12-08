@@ -1164,7 +1164,7 @@
                             <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel>
                                     <TextBlock Text="ABOUT TRISAT WINDOWS" FontWeight="Bold" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                                    <TextBlock Text="TRISAT v2.4 · Native .NET 8 WPF + WinRT (Windows 10/11)" FontSize="11" Foreground="White" />
+                                    <TextBlock Text="TRISAT v2.5 · Native .NET 8 WPF + WinRT (Windows 10/11)" FontSize="11" Foreground="White" />
                                     <TextBlock Text="Supports u-blox ZED-F9P (USB COM + UBX-RXM-SFRBX), Geneq SXblue (COM), ESP32 Hybrid Bridge (BLE NUS + Wi-Fi UDP), Windows Location API, CelesTrak TLE SGP4, TRISAT-SDR, and Septentrio SBF Replay."
                                                FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,6" />
                                     <TextBlock Text="Data provenance: Live Galileo I/NAV pages are displayed as unverified until checked offline with trusted EUSPA XML keys. The Annex A self-test checks a fixed reference vector separately from live session status."
@@ -1186,7 +1186,7 @@
                 BorderThickness="0,1,0,0"
                 Padding="16,6">
             <DockPanel LastChildFill="False">
-                <TextBlock DockPanel.Dock="Left" Text="TRISAT v2.4 · Windows Native (.NET 8 WPF + WinRT)"
+                <TextBlock DockPanel.Dock="Left" Text="TRISAT v2.5 · Windows Native (.NET 8 WPF + WinRT)"
                            FontFamily="Consolas" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
                 <TextBlock DockPanel.Dock="Right"
                            Text="{Binding ThreatAssessment.OsnmaStatusText, StringFormat=OSNMA: {0}}"

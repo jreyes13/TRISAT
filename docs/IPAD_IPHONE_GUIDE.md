@@ -20,10 +20,20 @@ The Swift code is a line-by-line port of the Windows engine, which was verified 
 live ZED-F9P captures. The Swift port itself was written without a Swift compiler and has
 not been run yet: the first Xcode build and the first outdoor session are its first test.
 
-How to arm it: **Settings > OSNMA Trust Anchors (EUSPA XML) > Select EUSPA XML files** and
-pick both the Merkle Tree and the Public Key files (from the Galileo Service Centre; copy
-them to the device with AirDrop or the Files app). The public key must be a leaf of the
-Merkle tree. The files are kept on the device and reloaded at every start. Then:
+How to arm it, in **Settings > OSNMA Trust Anchors (EUSPA XML)**:
+
+- **Download from trisat.jreyes13.net** (needs internet once). The app fetches
+  `downloads/euspa/manifest.json` and the two XML files from the website mirror and accepts
+  them only if the public key verifies as a leaf of the Merkle tree **and** the tree root
+  equals the root compiled into the app (`EuspaKeyDownloader.pinnedMerkleRootHex`, the
+  2025-12-10 PKID 2 tree). The mirror is never a trust anchor. When EUSPA publishes a new
+  tree the download is refused until the pinned root is updated in the app.
+- **Select EUSPA XML files**: pick both the Merkle Tree and the Public Key files at once
+  (from the Galileo Service Centre or the Downloads page of the website; copy them to the
+  device with AirDrop, or download them in Safari so they land in Files > Downloads). The
+  public key must be a leaf of the Merkle tree.
+
+The files are kept on the device and reloaded at every start. Then:
 
 - **Threat Analysis** shows "AUTHENTICATED (LIVE)" once an ADKD=0 tag verifies with a TESLA
   key that chains to a DSM-KROOT signed by that key (expect about 4 minutes after the first

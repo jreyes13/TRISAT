@@ -14,8 +14,8 @@ struct EuspaTrustAnchors: Codable, Equatable {
     let merkleVerified: Bool
 
     var summary: String {
-        let root = merkleRootHex.map { "Merkle root \($0.prefix(12))â€¦" } ?? "no Merkle tree"
-        return "PKID \(publicKeyId) Â· \(publicKeyType) Â· \(root)\(merkleVerified ? " Â· key verified in tree" : "")"
+        let root = merkleRootHex.map { "Merkle root \($0.prefix(12))..." } ?? "no Merkle tree"
+        return "PKID \(publicKeyId) · \(publicKeyType) · \(root)\(merkleVerified ? " · key verified in tree" : "")"
     }
 }
 
@@ -47,7 +47,7 @@ enum EuspaOsnmaXmlLoader {
         var verified = false
         if let t = tree, t.nodes.count > 1, key.leafIndex != nil {
             guard verifyPublicKeyInMerkleTree(t, key) else {
-                throw EuspaXmlError(message: "Public Key PKID=\(key.publicKeyId) is not a leaf of the Merkle Tree (root \(t.rootHex.prefix(12))â€¦): wrong or mismatched files.")
+                throw EuspaXmlError(message: "Public Key PKID=\(key.publicKeyId) is not a leaf of the Merkle Tree (root \(t.rootHex.prefix(12))...): wrong or mismatched files.")
             }
             verified = true
         }

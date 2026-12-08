@@ -9,6 +9,7 @@ struct OsnmaTrustAnchorsCard: View {
     @ObservedObject var viewModel: GnssViewModel
     @State private var showImporter = false
     @State private var importMessage: String? = nil
+    @State private var isDownloading = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -20,7 +21,7 @@ struct OsnmaTrustAnchorsCard: View {
                     .fontWeight(.bold)
             }
 
-            Text("Live authentication uses only the EUSPA Public Key and Merkle Tree files stored on this device. Download them from the Galileo Service Centre (GSC) and select both files at once.")
+            Text("Live authentication uses only the EUSPA Public Key and Merkle Tree files stored on this device. Download them from the TRISAT mirror (accepted only if they match the Merkle root built into this app), or get them from the Galileo Service Centre (GSC) and select both files at once.")
                 .font(.tCaption2)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -36,9 +37,25 @@ struct OsnmaTrustAnchorsCard: View {
                     .foregroundColor(.secondary)
             }
 
+            Button {
+                Task { await downloadFromMirror() }
+            } label: {
+                HStack(spacing: 6) {
+                    if isDownloading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "icloud.and.arrow.down")
+                    }
+                    Text("Download from trisat.jreyes13.net")
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.green)
+            .disabled(isDownloading)
+
             HStack(spacing: 10) {
                 Button("Select EUSPA XML files") { showImporter = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .tint(.cyan)
                 if viewModel.euspaAnchors != nil {
                     Button("Forget keys", role: .destructive) { viewModel.clearEuspaKeys() }
@@ -52,6 +69,21 @@ struct OsnmaTrustAnchorsCard: View {
         .cornerRadius(14)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.xml, .data], allowsMultipleSelection: true) { result in
             handleImport(result)
+        }
+    }
+
+    private func downloadFromMirror() async {
+        isDownloading = true
+        importMessage = "Downloading EUSPA files..."
+        defer { isDownloading = false }
+        do {
+            let files = try await EuspaKeyDownloader.fetch()
+            let ok = viewModel.loadEuspaKeys(merkleTreeXml: files.merkleTreeXml, publicKeyXml: files.publicKeyXml)
+            importMessage = ok
+                ? "Downloaded and verified against the built-in Merkle root (PKID \(files.anchors.publicKeyId))."
+                : nil
+        } catch {
+            importMessage = "Download refused: \(error.localizedDescription)"
         }
     }
 
