@@ -8,6 +8,22 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-08 · Claude Code · iOS/macOS: live OSNMA verification and authenticated position in Swift
+- **Changed:**
+  - New `trisat_ios/TRISAT/OsnmaLiveVerifier.swift`: port of the Windows `OsnmaLiveVerifier` (page timing from in-band time words, subframe assembly, DSM-KROOT ECDSA P-256 + P_DK with CryptoKit, TESLA chain, ADKD=0/4 tags, events, authenticated ephemerides).
+  - New `EuspaTrustAnchors.swift`: EUSPA Merkle/Public Key XML loader (Merkle leaf check, PEM/SEC1/DER keys), copies kept in Application Support and reloaded at start.
+  - New `GalileoAuthenticatedPvt.swift`: RAWX parser, I/NAV ephemeris decoder, `GalileoPvtSolver` and `Geodesy` ports.
+  - New `OsnmaLiveViews.swift`: Settings card to pick the XML files, Dashboard authenticated-position card, Threat Analysis live event card. The OSNMA threat card shows "AUTHENTICATED (LIVE)" or "OSNMA TAG FAILURE" from the on-device verifier.
+  - `GnssViewModel` feeds E1-B pages to the verifier and RAWX epochs to the solver; GGA gives the receiver reference (ellipsoidal height).
+  - `MacSerialPortManager` enables and decodes UBX-RXM-RAWX. UDP clients get RAWX as `$PTRSRAWX,<hex>` from the Windows relay.
+  - Windows: `UbxRawxParser.BuildGalileoRelaySentence` and the relay of `$PTRSRAWX` when "Relay COM Stream to Wi-Fi UDP :9090" is ticked.
+- **Verified:** `dotnet test trisat_win/TrisatWin.sln`: 42 Core tests pass (2 new RAWX relay tests).
+- **Not verified:** no Swift compiler on the Windows machine; the Swift code has not been compiled or run. Needs an Xcode build, then a live run on Mac USB and over the Windows relay, comparing against the Windows session log.
+- **Follow-ups:**
+  - Swift unit tests replaying the capture in `OsnmaLiveCaptureTests.cs` (same vectors).
+  - ESP32 cannot forward RAWX (256-byte UBX buffer); the authenticated position over the ESP32 AP needs a firmware change.
+  - `trisat_mac/` is a separate copy of the sources and did not get these changes.
+
 ### 2026-12-08 · Claude Code · iOS/iPadOS: build guide and Wi-Fi I/NAV fixes
 - **Changed:**
   - New `docs/IPAD_IPHONE_GUIDE.md`: Xcode build and install on iPad/iPhone, Wi-Fi sources (ESP32 AP, Windows relay, `f9p_bridge.py`), when internet is needed, direct USB on Mac, and the DriverKit route for M-series iPads.

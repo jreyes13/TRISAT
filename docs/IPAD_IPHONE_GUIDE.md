@@ -12,13 +12,25 @@ Be clear about this before a field test (AGENTS.md rule 2):
 | Capability | Windows (`trisat_win`) | iOS / iPadOS / macOS (`trisat_ios`) |
 | :--- | :--- | :--- |
 | Receive Galileo I/NAV pages, CRC-24Q check, GST | Yes | Yes |
-| OSNMA cryptography (ECDSA DSM-KROOT, TESLA chain, MAC tags) | Yes (`OsnmaLiveVerifier`) | **Not yet** |
+| OSNMA cryptography (ECDSA DSM-KROOT, TESLA chain, MAC tags) | Yes (`OsnmaLiveVerifier`) | Yes (`OsnmaLiveVerifier.swift`, CryptoKit) — **not yet tested on a device** |
 | Bitwise 40-bit cross-check against the Assisted OSNMA reference | Yes | Yes (needs internet) |
-| Position from OSNMA-authenticated ephemerides (`GalileoPvtSolver`) | Yes (needs UBX-RXM-RAWX) | **Not yet** |
+| Position from OSNMA-authenticated ephemerides (`GalileoPvtSolver`) | Yes (needs UBX-RXM-RAWX) | Yes (`GalileoAuthenticatedPvt.swift`) — needs RAWX: Mac USB or the Windows relay |
 
-The strongest status the Apple app can show is **BITWISE VERIFIED**. It never shows a
-cryptographic "AUTHENTICATED (LIVE)" state. Porting `OsnmaLiveVerifier` and
-`GalileoPvtSolver` to Swift (CryptoKit has P-256 ECDSA and HMAC-SHA256) is the next step.
+The Swift code is a line-by-line port of the Windows engine, which was verified against
+live ZED-F9P captures. The Swift port itself was written without a Swift compiler and has
+not been run yet: the first Xcode build and the first outdoor session are its first test.
+
+How to arm it: **Settings > OSNMA Trust Anchors (EUSPA XML) > Select EUSPA XML files** and
+pick both the Merkle Tree and the Public Key files (from the Galileo Service Centre; copy
+them to the device with AirDrop or the Files app). The public key must be a leaf of the
+Merkle tree. The files are kept on the device and reloaded at every start. Then:
+
+- **Threat Analysis** shows "AUTHENTICATED (LIVE)" once an ADKD=0 tag verifies with a TESLA
+  key that chains to a DSM-KROOT signed by that key (expect about 4 minutes after the first
+  pages), and the "Live OSNMA Verification" card lists every KROOT, key, tag and
+  ephemeris event.
+- **Dashboard** shows the "OSNMA-Authenticated Position (Galileo)" card when UBX-RXM-RAWX
+  pseudoranges arrive (see section 3 for which sources carry them).
 
 ## 2. Build and install from Xcode
 
@@ -67,16 +79,21 @@ This network has **no internet**. iOS usually keeps mobile data for internet tra
 joined to a Wi-Fi network without internet, so on an iPhone with mobile data the bitwise
 cross-check can still reach the Assisted OSNMA server. On a Wi-Fi-only iPad it cannot.
 
+The ESP32 forwards I/NAV pages and NMEA, not UBX-RXM-RAWX: with this option the app can
+authenticate OSNMA on the device but cannot compute the authenticated position.
+
 ### Option B — Windows laptop running TRISAT (home or office Wi-Fi)
 
 1. Connect the ZED-F9P to the laptop by USB and connect in TRISAT for Windows.
 2. Tick **Relay COM Stream to Wi-Fi UDP :9090**. Windows rebroadcasts NMEA, `$GALINAV`
-   (E1, 32-byte SFRBX hex with the CRC-checked word type) and `$GALE5` (E5b, ignored by iOS).
+   (E1, 32-byte SFRBX hex with the CRC-checked word type), `$GALE5` (E5b, ignored by iOS)
+   and `$PTRSRAWX` (the UBX-RXM-RAWX payload with only its Galileo measurements, hex).
 3. Put the iPhone/iPad on the same Wi-Fi network and select **UDP** mode.
 
-The device keeps its internet connection, and the laptop performs the real OSNMA
-cryptography and the authenticated position at the same time, so this is the best setup
-for comparing both apps. Some routers isolate Wi-Fi clients or block broadcast; if nothing
+The device keeps its internet connection and receives everything it needs for both the
+OSNMA authentication and the authenticated position. The laptop does the same work
+independently, so this is the best setup for comparing both apps (Windows session log
+against the iOS "Live OSNMA Verification" card). Some routers isolate Wi-Fi clients or block broadcast; if nothing
 arrives, try a phone hotspot or another router.
 
 ### Option C — `f9p_bridge.py` on a Mac/Linux/Windows computer
@@ -88,9 +105,9 @@ reaches iOS this way; there is no OSNMA data. Use Option A or B for OSNMA.
 ### Do I need internet?
 
 - **Receiving and showing data:** no.
-- **Real OSNMA cryptography** (Windows today, iOS once ported): no. The trust anchors are the
-  local EUSPA XML files (Public Key and Merkle tree). The device clock must be correct to
-  within the TESLA time tolerance; a phone whose clock was synchronised by the network
+- **Real OSNMA cryptography** (Windows and iOS): no. The trust anchors are the local EUSPA
+  XML files (Public Key and Merkle tree). The device clock must be within 30 s of GST for
+  the TESLA keys to be accepted; a phone whose clock was synchronised by the network
   recently is fine.
 - **Bitwise cross-check** (iOS today): yes, it compares against the Assisted OSNMA server.
 - **TLE orbits** in *Internal + TLE* mode: yes, from CelesTrak.
@@ -101,7 +118,8 @@ reaches iOS this way; there is no OSNMA data. Use Option A or B for OSNMA.
 
 The macOS build of the same project already reads the receiver directly:
 `MacSerialPortManager.swift` opens `/dev/cu.usbmodem*` (ZED-F9P USB CDC) or
-`/dev/cu.usbserial*` and decodes UBX-RXM-SFRBX pages. No driver is needed. Build with the
+`/dev/cu.usbserial*`, enables and decodes UBX-RXM-SFRBX pages and UBX-RXM-RAWX
+pseudoranges, so both live OSNMA and the authenticated position work. No driver is needed. Build with the
 **My Mac** destination, or use the dedicated `trisat_mac/` project:
 
 ```sh
@@ -133,7 +151,8 @@ None of this is in the repository yet. Until it is, use Option A or B over Wi-Fi
 
 ## 5. Field checklist for an iPhone/iPad test
 
-1. EUSPA files are not needed on iOS yet (no crypto); the bitwise check needs internet.
+1. Load the EUSPA XML files once in **Settings > OSNMA Trust Anchors** (they stay on the
+   device). The bitwise check is optional and needs internet.
 2. Flash the current ESP32 firmware (Option A) or tick the Windows relay (Option B).
 3. Join the right Wi-Fi network, open TRISAT, select **UDP** mode.
 4. Allow Local Network access when asked. If you denied it earlier, enable it in
