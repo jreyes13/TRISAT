@@ -8,6 +8,19 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-08 · Claude Code · Windows: first live OSNMA authentication; remember EUSPA key files
+- **Changed:**
+  - New `trisat_win/Trisat.Core/Services/EuspaKeyPathStore.cs`. It saves the MerkleTree/PublicKey XML paths of the last successful load to `%LOCALAPPDATA%\TRISAT\euspa_keys.json`. Only the paths are stored: the key material is always re-read and re-verified from the local XML files.
+  - `trisat_win/Trisat.Win/ViewModels/MainViewModel.cs` saves the paths after a successful "Load EUSPA XML Keys". It reloads them at startup when the files still exist; if they don't, it logs a message. Tests are in `EuspaKeyPathStoreTests.cs`.
+- **Verified:**
+  - **First live authenticated OSNMA on Windows.** Setup: ZED-F9P on `COM3` outdoors, real EUSPA PKID 2 key. Result: `AUTHENTICATED (LIVE)` with 65 tags and 19 TESLA keys verified and 0 failures. SVs E10, E11, E19, E21, E23, E27 and E28 were authenticated; NMA status was OPERATIONAL. Before the keys were loaded, 141/141 tags were HMAC-consistent (unauthenticated).
+  - `dotnet test trisat_win/TrisatWin.sln`: 34 passed. `dotnet test trisat_linux/TrisatLinux.sln`: 9 passed. `Trisat.Win` builds with 0 warnings.
+- **Not verified:** the startup auto-load has not been tested in the running app yet (the app was running an older build).
+- **Follow-ups:**
+  - The threat score showed 85% "CRITICAL THREAT" only because the jamming C/N0 average includes satellites at 0 dB-Hz.
+  - The serial port still opens at 19200 baud.
+  - The Linux app has no equivalent of the startup auto-load.
+
 ### 2026-12-07 · Claude Code · Windows: live OSNMA tag verification, EUSPA Merkle loader fix, console auto-scroll, icon
 - **Changed:**
   - `trisat_win/Trisat.Win/Controls/AutoScrollBehavior.cs` (new): the NMEA and SDR console lists follow the latest line and stop following only on real user input (wheel, click, keys, thumb drag).

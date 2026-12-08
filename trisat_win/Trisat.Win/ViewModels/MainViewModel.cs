@@ -34,6 +34,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly TestTelemetryGenerator _testGenerator = new();
     private readonly ProcessBridgeService _sdrProcess = new();
     private readonly ProcessBridgeService _sbfProcess = new();
+    private readonly EuspaKeyPathStore _euspaKeyPathStore = new();
 
     private IReadOnlyList<TleData> _cachedTles = Array.Empty<TleData>();
     private IReadOnlyList<SatelliteInfo> _externalSatellites = Array.Empty<SatelliteInfo>();
@@ -725,6 +726,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _udpService.Start(UdpPort);
         RefreshAllTelemetryViews();
         AppendSystemLog("[TRISAT] Native Windows GNSS Cockpit initialized.");
+        RestoreEuspaXmlKeys();
     }
 
     // =========================================================================
@@ -1017,11 +1019,42 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _assistStore.UpdateAssistMaterial(mat);
             AppendSystemLog($"[OSNMA] Loaded EUSPA XML keys (PKID={mat.PublicKeyId?.ToString() ?? "--"}, MerkleRoot={(mat.MerkleRootHex is not null ? mat.MerkleRootHex[..12] + "..." : "--")}).");
             RefreshThreats();
+            SaveEuspaKeyPaths();
         }
         catch (Exception ex)
         {
             AppendSystemLog($"[OSNMA] Failed to load EUSPA XML: {ex.Message}");
         }
+    }
+
+    private void SaveEuspaKeyPaths()
+    {
+        try
+        {
+            _euspaKeyPathStore.Save(new EuspaKeyPaths(
+                string.IsNullOrWhiteSpace(MerkleTreeXmlPath) ? null : MerkleTreeXmlPath,
+                string.IsNullOrWhiteSpace(PublicKeyXmlPath) ? null : PublicKeyXmlPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppendSystemLog($"[OSNMA] Could not remember the EUSPA XML paths: {ex.Message}");
+        }
+    }
+
+    /// <summary>Reloads the EUSPA XML files saved after the last successful load, if they still exist.</summary>
+    private void RestoreEuspaXmlKeys()
+    {
+        var saved = _euspaKeyPathStore.Load();
+        if (saved is null) return;
+        if (!saved.AllFilesExist)
+        {
+            AppendSystemLog("[OSNMA] Saved EUSPA XML files not found; load the keys again.");
+            return;
+        }
+
+        MerkleTreeXmlPath = saved.MerkleTreeXmlPath ?? string.Empty;
+        PublicKeyXmlPath = saved.PublicKeyXmlPath ?? string.Empty;
+        LoadEuspaXmlKeys();
     }
 
     private void ToggleAssistServer()
