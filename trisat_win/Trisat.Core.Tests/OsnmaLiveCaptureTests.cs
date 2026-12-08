@@ -120,6 +120,116 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void LiveCapture_RealEuspaKey_YieldsPlausibleAuthenticatedEphemerides()
+    {
+        var auth = ReplayWithRealKey().GetAuthenticatedEphemerides();
+        output.WriteLine($"authenticated ephemerides: {string.Join(",", auth.Keys.OrderBy(k => k).Select(k => $"E{k:D2}"))}");
+        Assert.True(auth.Count >= 4, "at least four authenticated ephemerides expected in the capture");
+
+        foreach (var (svid, a) in auth)
+        {
+            var eph = a.Ephemeris;
+            Assert.Equal(svid, eph.Svid);
+            Assert.InRange(eph.SqrtA, 5430, 5450);                         // a ~ 29 600 km
+            Assert.InRange(eph.Eccentricity, 0, 0.01);
+            Assert.InRange(eph.I0 * 180 / Math.PI, 54, 58);                // Galileo inclination ~56 deg
+            var pos = GalileoPvtSolver.SatellitePosition(eph, eph.Toe, out _);
+            double r = Math.Sqrt(pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]);
+            Assert.InRange(r, 29.3e6, 29.9e6);
+            output.WriteLine($"E{svid:D2} IODnav {eph.IodNav} toe {eph.Toe} healthy {eph.IsHealthy} |r| {r / 1000:F1} km");
+        }
+    }
+
+    [Fact]
+    public void AuthenticatedPvt_SyntheticRangesFromCaptureEphemerides_RecoverKnownPosition()
+    {
+        var auth = ReplayWithRealKey().GetAuthenticatedEphemerides();
+        var truth = (Lat: 50.110100, Lon: 14.446428, H: 262.4);
+        var truthEcef = Geodesy.LlhToEcef(truth.Lat, truth.Lon, truth.H);
+        double tRx = auth.Values.Max(a => a.Ephemeris.Toe) + 600;
+        const double clockBiasM = 12_345.6;
+
+        // Pseudoranges generated with the same model the solver inverts (light time, Sagnac, satellite clock, troposphere)
+        var meas = new List<RawxMeasurement>();
+        foreach (var eph in auth.Values.Select(a => a.Ephemeris))
+        {
+            double range = 2.3e7;
+            for (int i = 0; i < 10; i++)
+            {
+                double tTx = tRx - range / GalileoPvtSolver.SpeedOfLight;
+                tTx -= GalileoPvtSolver.SatelliteClock(eph, tTx, AuthenticatedPvtMode.DualFrequencyIonoFree);
+                var p = GalileoPvtSolver.SatellitePosition(eph, tTx, out double rel);
+                double clk = (GalileoPvtSolver.SatelliteClock(eph, tTx, AuthenticatedPvtMode.DualFrequencyIonoFree) + rel) * GalileoPvtSolver.SpeedOfLight;
+                double tau = Dist(p, truthEcef) / GalileoPvtSolver.SpeedOfLight;
+                double ang = 7.2921151467e-5 * tau;
+                var pr = new[] { Math.Cos(ang) * p[0] + Math.Sin(ang) * p[1], -Math.Sin(ang) * p[0] + Math.Cos(ang) * p[1], p[2] };
+                double el = Geodesy.Elevation(truthEcef, pr, truth.Lat * Math.PI / 180, truth.Lon * Math.PI / 180);
+                double s = Math.Sin(el);
+                double tropo = 2.3 * Math.Exp(-0.116e-3 * truth.H) * 1.001 / Math.Sqrt(0.002001 + s * s);
+                range = Dist(pr, truthEcef) + clockBiasM - clk + tropo;
+                if (i == 9 && el < 10 * Math.PI / 180) range = double.NaN;
+            }
+            if (double.IsNaN(range)) continue;
+            meas.Add(new RawxMeasurement(2, eph.Svid, 0, range, 0, 0, 40, 0.5, true));
+            meas.Add(new RawxMeasurement(2, eph.Svid, 5, range, 0, 0, 40, 0.5, true)); // no ionosphere: E1 == E5b
+        }
+        output.WriteLine($"visible authenticated satellites: {meas.Count / 2}");
+        Assert.True(meas.Count / 2 >= 4, "need four visible satellites for the synthetic check");
+
+        var epoch = new RawxEpoch(tRx, 1424 + 1024, 18, true, meas, DateTimeOffset.UtcNow);
+        var fix = new GalileoPvtSolver().Solve(epoch, auth, receiverReference: null, out var reason);
+
+        Assert.True(fix is not null, reason);
+        var enu = Geodesy.EcefToEnu(truthEcef, Geodesy.LlhToEcef(fix!.LatitudeDeg, fix.LongitudeDeg, fix.HeightM),
+            truth.Lat * Math.PI / 180, truth.Lon * Math.PI / 180);
+        double err = Math.Sqrt(enu[0] * enu[0] + enu[1] * enu[1] + enu[2] * enu[2]);
+        output.WriteLine($"fix {fix.LatitudeDeg:F6},{fix.LongitudeDeg:F6} h {fix.HeightM:F2} err {err:F3} m PDOP {fix.Pdop:F1} sats {string.Join(",", fix.UsedSvids)}");
+        Assert.True(err < 0.05, $"position error {err:F3} m");
+        Assert.Equal(AuthenticatedPvtMode.DualFrequencyIonoFree, fix.Mode);
+        Assert.InRange(fix.ReceiverClockBiasM, clockBiasM - 0.05, clockBiasM + 0.05);
+    }
+
+    [Fact]
+    public void AuthenticatedPvt_UnauthenticatedSatellitesAreNeverUsed()
+    {
+        var auth = ReplayWithRealKey().GetAuthenticatedEphemerides();
+        // Measurements only for satellites without an authenticated ephemeris
+        var meas = Enumerable.Range(1, 36).Where(s => !auth.ContainsKey(s))
+            .Select(s => new RawxMeasurement(2, s, 0, 2.3e7, 0, 0, 40, 0.5, true)).ToList();
+        var epoch = new RawxEpoch(auth.Values.Max(a => a.Ephemeris.Toe), 2448, 18, true, meas, DateTimeOffset.UtcNow);
+        Assert.Null(new GalileoPvtSolver().Solve(epoch, auth, null, out var reason));
+        Assert.Contains("0 authenticated", reason);
+    }
+
+    [Fact]
+    public void AuthenticatedPvt_WeakSignalsAreExcluded()
+    {
+        var auth = ReplayWithRealKey().GetAuthenticatedEphemerides();
+        var meas = auth.Keys.SelectMany(s => new[]
+        {
+            new RawxMeasurement(2, s, 0, 2.3e7, 0, 0, 28, 0.5, true),
+            new RawxMeasurement(2, s, 5, 2.3e7, 0, 0, 28, 0.5, true)
+        }).ToList();
+        var epoch = new RawxEpoch(auth.Values.Max(a => a.Ephemeris.Toe), 2448, 18, true, meas, DateTimeOffset.UtcNow);
+        Assert.Null(new GalileoPvtSolver().Solve(epoch, auth, null, out var reason));
+        Assert.Contains("weak", reason);
+    }
+
+    private static double Dist(double[] a, double[] b) =>
+        Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+
+    private static OsnmaLiveVerifier ReplayWithRealKey()
+    {
+        var clock = new GstClockService();
+        clock.ApplyExternalNetworkUtc(DateTimeOffset.UtcNow.AddSeconds(-CapturePcClockAheadSeconds), "test (capture PC offset)");
+        var verifier = new OsnmaLiveVerifier(clock);
+        verifier.LoadEuspaXmlKeys(FixturePath(EuspaMerkleXml), FixturePath(EuspaPublicKeyXml));
+        foreach (var (arrival, page) in LoadCapture())
+            verifier.IngestPage(page, nowUtcOverride: arrival);
+        return verifier;
+    }
+
+    [Fact]
     public void LiveCapture_TamperedEphemeris_IsDetectedAsTagFailure()
     {
         // Flip one bit of M0 in every E03 WT1 page after the first two (CRC recomputed, so the page still looks valid)

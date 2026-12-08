@@ -37,6 +37,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly EuspaKeyPathStore _euspaKeyPathStore = new();
     private readonly SessionLogWriter _sessionLog = new(appLabel: "TRISAT Windows");
     private string? _lastLoggedOsnmaStatus;
+    private readonly GalileoPvtSolver _pvtSolver = new();
+    private string? _lastAuthPvtReason;
+    private int _authFixCount;
 
     private IReadOnlyList<TleData> _cachedTles = Array.Empty<TleData>();
     private IReadOnlyList<SatelliteInfo> _externalSatellites = Array.Empty<SatelliteInfo>();
@@ -347,6 +350,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     // OSNMA status badge colours: green authenticated, blue bitwise-only, amber unverified, red tamper, grey no data.
     private OsnmaBadgePalette _osnmaBadge = OsnmaBadgePalette.Unverified;
     public OsnmaBadgePalette OsnmaBadge { get => _osnmaBadge; private set => SetProperty(ref _osnmaBadge, value); }
+
+    // Galileo-only position from OSNMA-authenticated navigation data
+    private AuthenticatedPositionFix? _authFix;
+    public AuthenticatedPositionFix? AuthenticatedFix { get => _authFix; private set => SetProperty(ref _authFix, value); }
+
+    private OsnmaBadgePalette _authPvtBadge = OsnmaBadgePalette.NoData;
+    public OsnmaBadgePalette AuthPvtBadge { get => _authPvtBadge; private set => SetProperty(ref _authPvtBadge, value); }
+
+    private string _authPvtBadgeText = "NO RAW DATA";
+    public string AuthPvtBadgeText { get => _authPvtBadgeText; private set => SetProperty(ref _authPvtBadgeText, value); }
+
+    private string _authPvtLocationText = "--";
+    public string AuthPvtLocationText { get => _authPvtLocationText; private set => SetProperty(ref _authPvtLocationText, value); }
+
+    private string _authPvtDetailText = "Needs UBX-RXM-RAWX pseudoranges (enabled automatically on ZED-F9P USB) and at least four Galileo satellites with OSNMA-authenticated ephemeris.";
+    public string AuthPvtDetailText { get => _authPvtDetailText; private set => SetProperty(ref _authPvtDetailText, value); }
 
     private OsnmaSelfTestResult? _annexASelfTestResult;
     public OsnmaSelfTestResult? AnnexASelfTestResult
@@ -667,6 +686,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _serialService.LogMessage += msg => RunOnUi(() => AppendSystemLog(msg));
         _serialService.NmeaLineReceived += line => RunOnUi(() => IngestTelemetryLine(line, _serialService.ConnectedPortName));
         _serialService.InavFrameReceived += msg => RunOnUi(() => AddInavMessage(msg));
+        _serialService.RawxReceived += (epoch, raw) => RunOnUi(() => HandleRawxEpoch(epoch, raw));
 
         _bleService.DevicesUpdated += devices => RunOnUi(() =>
         {
@@ -1422,6 +1442,61 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 });
             }
         }
+    }
+
+    /// <summary>
+    /// Solves the Galileo-only position from OSNMA-authenticated ephemerides for one UBX-RXM-RAWX epoch.
+    /// Every epoch is logged raw ([RAWX]) so authenticated fixes can be recomputed offline.
+    /// </summary>
+    private void HandleRawxEpoch(RawxEpoch epoch, byte[] rawFrame)
+    {
+        _sessionLog.Write("RAWX", Convert.ToHexString(rawFrame), epoch.ReceivedUtc);
+
+        var ephemerides = _liveOsnma.GetAuthenticatedEphemerides();
+        (double, double, double)? reference = _livePosition is { IsSimulated: false, EllipsoidalHeightMeters: { } h } p
+            ? (p.Latitude, p.Longitude, h)
+            : null;
+
+        var fix = _pvtSolver.Solve(epoch, ephemerides, reference, out var reason);
+        AuthenticatedFix = fix;
+
+        if (fix is null)
+        {
+            AuthPvtBadge = ephemerides.Count == 0 ? OsnmaBadgePalette.NoData : OsnmaBadgePalette.Unverified;
+            AuthPvtBadgeText = ephemerides.Count == 0 ? "WAITING FOR OSNMA" : "NOT ENOUGH SVs";
+            AuthPvtLocationText = "--";
+            AuthPvtDetailText = $"No authenticated fix: {reason}. Authenticated ephemerides: " +
+                (ephemerides.Count == 0 ? "none yet" : string.Join(", ", ephemerides.Keys.OrderBy(k => k).Select(k => $"E{k:D2}"))) + ".";
+            if (!string.Equals(reason, _lastAuthPvtReason, StringComparison.Ordinal))
+            {
+                _lastAuthPvtReason = reason;
+                _sessionLog.Write("AUTH-PVT", $"NO FIX · {reason} · authenticated ephemerides {ephemerides.Count}", epoch.ReceivedUtc);
+            }
+            return;
+        }
+
+        _lastAuthPvtReason = null;
+        string sats = string.Join(",", fix.UsedSvids.Select(s => $"E{s:D2}"));
+        string excludedText = fix.ExcludedSvids.Count > 0
+            ? " · excluded (weak/inconsistent): " + string.Join(",", fix.ExcludedSvids.Select(s => $"E{s:D2}"))
+            : string.Empty;
+        string offset = fix.HorizontalOffsetToReceiverM is { } ho
+            ? FormattableString.Invariant($" · vs receiver: {ho:F1} m horizontal, {fix.VerticalOffsetToReceiverM:+0.0;-0.0} m vertical")
+            : string.Empty;
+
+        AuthPvtBadge = fix.Consistency == PvtConsistency.Failed ? OsnmaBadgePalette.Unverified : OsnmaBadgePalette.Authenticated;
+        AuthPvtBadgeText = fix.Consistency == PvtConsistency.Failed
+            ? $"AUTH DATA · CHECK FAILED · {fix.SatelliteCount} SVs"
+            : $"AUTH FIX · {fix.SatelliteCount} SVs";
+        AuthPvtLocationText = FormattableString.Invariant($"{fix.LatitudeDeg:F6}°, {fix.LongitudeDeg:F6}°, h {fix.HeightM:F1} m");
+        AuthPvtDetailText = FormattableString.Invariant(
+            $"{sats}{excludedText} · {fix.ModeLabel} · PDOP {fix.Pdop:F1} · RMS {fix.ResidualRmsM:F1} m · {fix.ConsistencyLabel}{offset}. OSNMA authenticates the navigation data; the ranges are receiver measurements.");
+
+        if (_authFixCount++ == 0)
+            _sessionLog.Write("AUTH-PVT", "FIRST authenticated Galileo fix of the session", epoch.ReceivedUtc);
+        _sessionLog.Write("AUTH-PVT", FormattableString.Invariant(
+            $"FIX {fix.LatitudeDeg:F7},{fix.LongitudeDeg:F7},{fix.HeightM:F2} · {fix.Gst} · {fix.SatelliteCount} SVs {sats}{excludedText} · {fix.ModeLabel} · PDOP {fix.Pdop:F1} HDOP {fix.Hdop:F1} VDOP {fix.Vdop:F1} · RMS {fix.ResidualRmsM:F2} m · {fix.ConsistencyLabel}{offset}"),
+            epoch.ReceivedUtc);
     }
 
     private void AppendSystemLog(string line)

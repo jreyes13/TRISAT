@@ -73,7 +73,8 @@ public sealed class UbxF9pStream
             (0xF0, 0x04), // RMC
             (0xF0, 0x02), // GSA
             (0xF0, 0x07), // GST
-            (0x02, 0x13)  // UBX-RXM-SFRBX (Raw Galileo I/NAV subframes)
+            (0x02, 0x13), // UBX-RXM-SFRBX (Raw Galileo I/NAV subframes)
+            (0x02, 0x15)  // UBX-RXM-RAWX (pseudoranges for the OSNMA-authenticated Galileo position)
         ];
 
         foreach (var (cls, id) in messages)

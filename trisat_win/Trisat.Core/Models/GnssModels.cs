@@ -76,8 +76,12 @@ public sealed record GnssPosition(
     string Hdop = "--",
     string DgpsAge = "N/A",
     string DgpsStationId = "N/A",
-    bool IsSimulated = false)
+    bool IsSimulated = false,
+    double? GeoidSeparationMeters = null)
 {
+    /// <summary>Ellipsoidal height (MSL altitude + geoid separation from GGA), when the separation is known.</summary>
+    public double? EllipsoidalHeightMeters => GeoidSeparationMeters is { } n ? AltitudeMeters + n : null;
+
     public string FormattedCoordinates
     {
         get

@@ -77,6 +77,10 @@ public static class NmeaParser
         int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out var numSats);
         var hdop = string.IsNullOrWhiteSpace(parts[8]) ? "--" : parts[8].Trim();
         double.TryParse(parts[9], NumberStyles.Float, CultureInfo.InvariantCulture, out var alt);
+        double? geoidSep = parts.Length > 11
+            && double.TryParse(parts[11], NumberStyles.Float, CultureInfo.InvariantCulture, out var sep)
+                ? sep
+                : null;
 
         var fixDesc = fixQuality switch
         {
@@ -116,7 +120,8 @@ public static class NmeaParser
             Hdop: hdop,
             DgpsAge: dgpsAge,
             DgpsStationId: dgpsStation,
-            IsSimulated: fixQuality == "0");
+            IsSimulated: fixQuality == "0",
+            GeoidSeparationMeters: geoidSep);
     }
 
     public static ParsedGst? TryParseGst(string line)

@@ -104,6 +104,9 @@ public sealed class OsnmaLiveVerifier
     private readonly List<OsnmaLiveEvent> _events = new();
     private string? _lastRejectedDsmKrootHex;
 
+    // Ephemeris decoded from navigation words covered by an authenticated ADKD=0 tag, per SVID
+    private readonly Dictionary<int, AuthenticatedEphemeris> _authenticatedEphemerides = new();
+
     public OsnmaLiveVerifier(GstClockService? gstClock = null)
     {
         _gstClock = gstClock ?? new GstClockService();
@@ -570,6 +573,7 @@ public sealed class OsnmaLiveVerifier
             _disclosedKeys.Clear();
             _verifiedKeys.Clear();
             _pendingTags.Clear();
+            _authenticatedEphemerides.Clear();
             _assembledSubframes = 0;
             _verifiedTeslaKeys = 0;
             _rejectedTeslaKeys = 0;
@@ -1009,6 +1013,8 @@ public sealed class OsnmaLiveVerifier
                 tracker.LastAuthenticatedUtc = now;
             }
             RecordEventLocked(OsnmaLiveEventKind.TagAuthenticated, $"Tag AUTHENTICATED · {tagLabel}", now);
+            if (adkd == 0)
+                StoreAuthenticatedEphemerisLocked(prnD, entry.SubframeStart, now);
         }
         else if (fresh)
         {
@@ -1131,6 +1137,37 @@ public sealed class OsnmaLiveVerifier
             now);
         OnKrootActivatedLocked(now);
         return true;
+    }
+
+    /// <summary>
+    /// Keeps the ephemeris decoded from exactly the words an authenticated ADKD=0 tag covered (the latest words received
+    /// before the tag's subframe, as in <see cref="AppendNavDataLocked"/>).
+    /// </summary>
+    private void StoreAuthenticatedEphemerisLocked(int prnD, long sfStart, DateTimeOffset now)
+    {
+        byte[]? Word(int wt) => LatestNavWordBeforeLocked(prnD, wt, sfStart)?.Data;
+        var eph = GalileoEphemerisDecoder.TryDecode(prnD, Word(1), Word(2), Word(3), Word(4), Word(5));
+        if (eph is null)
+            return;
+
+        if (_authenticatedEphemerides.TryGetValue(prnD, out var existing) && existing.AuthenticatedSubframeGst > sfStart)
+            return;
+
+        bool isNewSet = existing is null || existing.Ephemeris.IodNav != eph.IodNav;
+        _authenticatedEphemerides[prnD] = new AuthenticatedEphemeris(eph, sfStart, now);
+        if (isNewSet)
+        {
+            RecordEventLocked(OsnmaLiveEventKind.EphemerisAuthenticated,
+                $"Ephemeris AUTHENTICATED · E{prnD:D2} IODnav {eph.IodNav} toe {eph.Toe:F0} s · healthy {eph.IsHealthy} · subframe {FormatGst(sfStart)}",
+                now);
+        }
+    }
+
+    /// <summary>Latest OSNMA-authenticated ephemeris per Galileo SVID.</summary>
+    public IReadOnlyDictionary<int, AuthenticatedEphemeris> GetAuthenticatedEphemerides()
+    {
+        lock (_sync)
+            return new Dictionary<int, AuthenticatedEphemeris>(_authenticatedEphemerides);
     }
 
     /// <summary>Records a DSM-KROOT rejection once per distinct DSM-KROOT message (it is re-assembled every few subframes).</summary>

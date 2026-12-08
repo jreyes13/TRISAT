@@ -272,6 +272,28 @@
                                         <Button Content="Open in OpenStreetMap" Command="{Binding OpenMapsCommand}"
                                                 Style="{StaticResource SubtleButtonStyle}" Margin="6,0,0,0" />
                                     </UniformGrid>
+
+                                    <!-- Galileo-only position from OSNMA-authenticated navigation data -->
+                                    <Border BorderBrush="#1E293B" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+                                        <StackPanel>
+                                            <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                                                <TextBlock DockPanel.Dock="Left" Text="OSNMA-AUTHENTICATED POSITION (GALILEO)"
+                                                           FontWeight="Bold" FontSize="12" VerticalAlignment="Center"
+                                                           Foreground="{StaticResource CyanAccentBrush}" />
+                                                <Border DockPanel.Dock="Right" Background="{Binding AuthPvtBadge.Background}" BorderBrush="{Binding AuthPvtBadge.Border}"
+                                                        BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding AuthPvtBadgeText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                               Foreground="{Binding AuthPvtBadge.Foreground}" />
+                                                </Border>
+                                            </DockPanel>
+                                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,2,0,2">
+                                                <TextBlock Text="{Binding AuthPvtLocationText}" FontFamily="Consolas" FontSize="16" FontWeight="Bold"
+                                                           Foreground="{Binding AuthPvtBadge.Foreground}" />
+                                            </Viewbox>
+                                            <TextBlock Text="{Binding AuthPvtDetailText}" FontSize="11"
+                                                       Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
                             </Border>
 

@@ -8,6 +8,35 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-08 · Claude Code · Windows: Galileo position from OSNMA-authenticated navigation data
+- **Changed:**
+  - `UbxRawxParser` (new) decodes UBX-RXM-RAWX, and the ZED-F9P init sequence now enables it.
+  - `GalileoEphemerisDecoder` (new) decodes I/NAV words 1..5: ephemeris, clock, BGD and health.
+  - `OsnmaLiveVerifier` keeps, per SV, the ephemeris decoded from exactly the words an authenticated ADKD=0 tag covered (`GetAuthenticatedEphemerides()`, event `EphemerisAuthenticated`).
+  - `GalileoPvtSolver` (new) computes a Galileo-only weighted least-squares fix from those ephemerides only:
+    - E1+E5b iono-free combination with at least 4 dual-frequency SVs, otherwise E1 with BGD and no iono model;
+    - troposphere model and Sagnac correction;
+    - C/N0 ≥ 35 dB-Hz and receiver pseudorange sigma ≤ 2 m;
+    - chi-square fault detection and exclusion when 2 or more SVs are redundant.
+  - New model `GnssPvtModels.cs`. `GnssPosition` now carries the GGA geoid separation.
+  - Dashboard: new "OSNMA-authenticated position (Galileo)" panel, green when consistent and amber when the residual check fails. The session log gets `[RAWX]` (raw frames) and `[AUTH-PVT]` lines (first fix, every fix, no-fix reasons).
+  - UI and logs state that OSNMA authenticates the navigation data, not the pseudoranges.
+- **Verified:**
+  - 40 Core tests pass, including:
+    - plausible authenticated ephemerides from the real capture;
+    - a synthetic-range test that recovers a known position exactly;
+    - unauthenticated or weak SVs are never used.
+  - Linux: 9 tests pass.
+  - Live on `COM3`: the first authenticated fix came 1 s after the KROOT, 216 s after connecting. Replaying the session log through the verifier and solver gives a median of 9 m (max 18 m) horizontal against the receiver's own SBAS fix, using 4 SVs.
+  - Before the C/N0 and sigma filters, weak reflected SVs (E04, E21 at 27-30 dB-Hz) biased the fix by 50-120 m.
+- **Not verified:**
+  - Only 4-5 authenticated SVs were in view on an obstructed terrace (average C/N0 about 20 dB-Hz), so fault exclusion has not been exercised with real redundancy.
+  - No open-sky accuracy figure yet.
+- **Follow-ups:**
+  - Use GPS/other constellations only as an unauthenticated cross-check, never in the authenticated fix.
+  - Linux has no RAWX/PVT wiring.
+  - ADKD=4 (GST-UTC/GGTO) is not used.
+
 ### 2026-12-08 · Claude Code · Windows: per-session log file and OSNMA status colours
 - **Changed:**
   - New `trisat_win/Trisat.Core/Services/SessionLogWriter.cs`. Every TRISAT run writes `Documents\TRISAT\Logs\YYYYMMDD_HHMMSS_TRISAT.log`: the file name uses local start time, and each line is `UTC timestamp [CATEGORY] message`. Categories:

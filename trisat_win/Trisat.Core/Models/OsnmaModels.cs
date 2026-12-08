@@ -229,7 +229,8 @@ public enum OsnmaLiveEventKind
     TagFailed,
     TagInconclusive,
     TagConsistentUnauthenticated,
-    TagInconsistentUnauthenticated
+    TagInconsistentUnauthenticated,
+    EphemerisAuthenticated
 }
 
 /// <summary>
