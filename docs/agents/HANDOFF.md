@@ -8,6 +8,32 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-09 (evening) · Claude Code · iPad field test, weak-signal mode, website deploy — handover to Gemini for the web
+- **Changed:**
+  - `ios`: optional **30 dB-Hz weak-signal mode** for the Galileo-only authenticated position (`GalileoPvtSolver.weakSignalMinCnoDbHz`, `GnssViewModel.acceptWeakSignals` persisted in `UserDefaults` as `authPvtAcceptWeakSignals`, toggle in *Settings › OSNMA Trust Anchors*). Off by default (35 dB-Hz). The threshold appears on the position card, in NO FIX reasons and in the first-fix log line. Windows `Trisat.Core` still uses a fixed 35 dB-Hz.
+  - `ios`: the Files app now shows *On My iPad › TRISAT* (Logs, EUSPA). Xcode silently drops `INFOPLIST_KEY_UIFileSharingEnabled`, so the key comes from the partial `trisat_ios/TRISAT/Info.plist` (`INFOPLIST_FILE`, merged with the generated plist).
+  - `web`: rebuilt and **deployed** to trisat.jreyes13.net with `deploy-claude`. The EUSPA mirror `/downloads/euspa/` is live (all files 200 and byte-identical to the repo). The previous index is kept as `index.html.bak-20261209`. Nothing was deleted on the server.
+  - `docs`: new `docs/WEBSITE_GUIDE.md` (site structure, EUSPA mirror, build, per-agent deploy, rollback, open items). `USB_DRIVERKIT_IPADOS.md` now has the field-test status, the paid-account requirement, the weak-signal mode and a troubleshooting table.
+- **Verified:**
+  - iPad Air M4 live, ZED-F9P on USB-C, antenna outdoors:
+    - link stable for about 30 min (6.5 MB, 0 read errors);
+    - DSM-KROOT verified 5.5 min after start (ECDSA P-256, PKID 2);
+    - 48 TESLA keys, 386 tags and 17 ephemerides from 9 SVs authenticated.
+  - iOS-device and macOS builds pass after every change.
+  - Website endpoints return 200.
+- **Not verified:**
+  - **No live authenticated position yet**: the site was partly obstructed (Galileo E1 mostly 25–33 dB-Hz).
+  - The 30 dB-Hz mode was installed but not run live.
+  - The RTL-SDR with RTLBridge on the iPad.
+  - No Android or Windows tests were run; those modules were not touched.
+- **Findings / open items:**
+  1. **E18:** all 59 failed tags of the session came from E18 (its own tags, ADKD 0 and 4), while every other satellite verified. E18 is most likely not in OSNMA service. TRISAT rejects it correctly but labels it "possible tampering", which also triggers web log-analyzer alerts. Proposal: classify repeated failures confined to one SV whose other data is consistent as "SV not in OSNMA service", without the tampering wording. Needs a decision across Windows, iOS and the web analyzer.
+  2. **Website (Gemini):** see `docs/WEBSITE_GUIDE.md` §7: `release-info.json` missing (404), the Downloads page lacks the iPad USB-C path, and `portada/` is undecided. Deploy with the `deploy-gemini` alias, never `--delete`.
+  3. The ESP32 bridge still cannot forward UBX-RXM-RAWX, so there is no authenticated position over BLE.
+  4. iOS OSNMA badge colours (Windows `OsnmaBadgePalette`) are still pending.
+  5. Next iPad field test: a clear sky, or the 30 dB-Hz mode; look for `[AUTH-PVT] FIRST authenticated Galileo fix` in the log.
+- **Local commits not pushed:** the maintainer pushes.
+
 ### 2026-12-09 · Claude Code · First hardware run on the iPad Air M4 (ZED-F9P over USB-C)
 - **Changed:**
   - Driver: the bulk OUT buffer is now created `kIOMemoryDirectionInOut`. With `kIOMemoryDirectionOut` the dext's mapping is read-only, so the `memcpy` in `WriteBytes` crashed (SIGBUS) on every UBX command, and the receiver link cycled every 4 s.
