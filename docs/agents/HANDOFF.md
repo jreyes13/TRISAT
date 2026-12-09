@@ -8,6 +8,23 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-09 · Claude Code · First hardware run on the iPad Air M4 (ZED-F9P over USB-C)
+- **Changed:**
+  - Driver: the bulk OUT buffer is now created `kIOMemoryDirectionInOut`. With `kIOMemoryDirectionOut` the dext's mapping is read-only, so the `memcpy` in `WriteBytes` crashed (SIGBUS) on every UBX command, and the receiver link cycled every 4 s.
+  - Driver: diagnostic fields (last read/write status, line-state status, endpoints, last user-client selector) in the former reserved bytes of the ring header; the app logs them as `[USB] driver: ...`.
+  - App: `Settings.bundle` added, so iPadOS shows *Settings › Apps › TRISAT › Drivers* (the driver toggle was not listed anywhere without it).
+  - App: Bluetooth no longer starts or scans on launch or on mode change on iOS; it starts only with *Scan BLE*, as on macOS. Mode 1 is labelled "Bluetooth/External".
+- **Verified on hardware (iPad Air 11-inch M4):**
+  - signing with the paid team;
+  - the driver toggle and driver loading;
+  - a stable driver PID;
+  - receiver configuration accepted;
+  - NMEA and UBX-RXM-RAWX received over USB-C;
+  - macOS build still passes.
+- **Not verified:**
+  - an OSNMA-authenticated fix: the antenna was indoors with no Galileo C/N0;
+  - the RTL-SDR with RTLBridge.
+
 ### 2026-12-09 · Claude Code · iPad M-series: ZED-F9P over USB-C (DriverKit) and RTL-SDR interference monitor
 - **Changed:**
   - New DriverKit extension `trisat_ios/TRISATUbloxDriver/` (target `TRISATUbloxDriver`, embedded in `TRISAT.app/SystemExtensions`, iOS only via platform filter):

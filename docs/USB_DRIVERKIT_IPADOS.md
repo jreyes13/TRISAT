@@ -48,8 +48,8 @@ developer.apple.com/system-extensions).
    - With automatic signing, Xcode registers the `com.jreyes13.TRISAT.UbloxDriver` App ID with the DriverKit capabilities on the first build.
    - If signing fails, open *Signing & Capabilities* for both targets (**TRISAT** and **TRISATUbloxDriver**) and let Xcode fix the profiles.
 2. Plug the ZED-F9P into the iPad (through the hub).
-3. On the iPad, open **Settings › General › Drivers** (on some versions *Settings › Privacy & Security › Drivers*) and turn **TRISAT** on. This is needed once.
-4. In TRISAT open **Settings › Bluetooth / External**. The *u-blox Receiver on USB-C (DriverKit)* card turns **CONNECTED**, and TRISAT switches to Mode 1 on that first connection. It also sends `CFG-MSG` for UBX-RXM-SFRBX and UBX-RXM-RAWX and polls `MON-VER`.
+3. On the iPad, open **Settings › Apps › TRISAT › Drivers** (or **Settings › General › Drivers**, which lists every installed driver) and turn the TRISAT driver on. This is needed once. The per-app *Drivers* entry exists only because TRISAT ships a `Settings.bundle`.
+4. In TRISAT open **Settings** and select the **Bluetooth/External** mode: the USB card is at the top of that panel. The *u-blox Receiver on USB-C (DriverKit)* card turns **CONNECTED**, and TRISAT switches to Mode 1 on that first connection. It also sends `CFG-MSG` for UBX-RXM-SFRBX and UBX-RXM-RAWX and polls `MON-VER`.
 
 The driver has two matching personalities:
 - `idVendor 5446 / idProduct 425 (0x01A9) / configuration 1 / interface 1`: the ZED-F9P CDC data interface.
@@ -74,8 +74,8 @@ The driver has two matching personalities:
 
 ## 5. RTL-SDR interference monitor
 
-1. Install RTLBridge (TestFlight), plug in the RTL-SDR, allow its driver in Settings › General › Drivers, and turn on its **rtl_tcp server** (port 1234).
-2. In TRISAT, open *Settings › Bluetooth / External › RTL-SDR Interference Monitor*:
+1. Install RTLBridge (TestFlight), plug in the RTL-SDR, allow its driver in Settings › Apps › RTLBridge › Drivers (or Settings › General › Drivers), and turn on its **rtl_tcp server** (port 1234).
+2. In TRISAT, open *Settings*, select the **Bluetooth/External** mode and go to *RTL-SDR Interference Monitor*:
    - host `127.0.0.1`, port `1234`, gain 40 dB;
    - Bias tee as explained in §2;
    - press **Connect**.
