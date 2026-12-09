@@ -117,7 +117,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             Picker("Operating Mode", selection: $viewModel.selectedMode) {
                 Text("🛰️ Internal + TLE").tag(0)
-                Text("📡 Bluetooth").tag(1)
+                Text("📡 Bluetooth/External").tag(1)
                 Text("🌐 UDP").tag(2)
             }
             .pickerStyle(.segmented)
@@ -130,12 +130,7 @@ struct SettingsView: View {
                     telemetryBridge.stopPingEngine()
                 } else if newMode == 1 {
                     telemetryBridge.stopPingEngine()
-                    #if !os(macOS)
-                    // iOS: start looking for the BLE receiver. macOS: Bluetooth only via "Scan BLE".
-                    if !bluetoothManager.isConnected {
-                        bluetoothManager.startScanning(trisatOnly: false)
-                    }
-                    #endif
+                    // Bluetooth stays off until the user presses "Scan BLE".
                 } else if newMode == 2 {
                     if !telemetryBridge.isListening {
                         telemetryBridge.startUdpListener(port: 9090)

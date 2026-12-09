@@ -73,14 +73,9 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
 
     override init() {
         super.init()
-        #if os(macOS)
-        // macOS: no CBCentralManager, no scan and no accessory observers until the user presses
+        // No CBCentralManager, no scan and no accessory observers until the user presses
         // "Scan BLE" (startScanning). Creating CBCentralManager is what powers up Bluetooth access.
         logDebug("BluetoothManager initialized. Bluetooth stays off until a scan is requested.")
-        #else
-        scanRequested = true // iOS keeps scanning automatically once Bluetooth is on
-        activateBluetooth()
-        #endif
     }
 
     /// Creates the CoreBluetooth central and the accessory observers. Idempotent.
