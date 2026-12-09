@@ -95,6 +95,25 @@ class GnssViewModel: ObservableObject {
     // Live OSNMA verification on this device (trust anchor: local EUSPA XML files only)
     private(set) var osnmaVerifier = OsnmaLiveVerifier()
     private let pvtSolver = GalileoPvtSolver()
+
+    /// Weak-signal mode: the authenticated position accepts E1 signals down to 30 dB-Hz instead of 35.
+    /// Off by default; weaker signals are more often reflected, so the fix is less accurate.
+    @Published var acceptWeakSignals: Bool = UserDefaults.standard.bool(forKey: GnssViewModel.weakSignalsKey) {
+        didSet {
+            guard acceptWeakSignals != oldValue else { return }
+            UserDefaults.standard.set(acceptWeakSignals, forKey: GnssViewModel.weakSignalsKey)
+            applyCnoThreshold()
+            lastLoggedAuthPvtReason = nil
+            logSystem("[AUTH-PVT] Minimum E1 C/N0 for the authenticated position: \(pvtSolver.minCnoDbHz) dB-Hz"
+                      + (acceptWeakSignals ? " (weak-signal mode)" : ""))
+        }
+    }
+    private static let weakSignalsKey = "authPvtAcceptWeakSignals"
+    var authPvtMinCnoDbHz: Int { pvtSolver.minCnoDbHz }
+
+    private func applyCnoThreshold() {
+        pvtSolver.minCnoDbHz = acceptWeakSignals ? GalileoPvtSolver.weakSignalMinCnoDbHz : GalileoPvtSolver.defaultMinCnoDbHz
+    }
     @Published var osnmaLiveSummary = OsnmaLiveSummary()
     @Published var osnmaLiveEvents: [OsnmaLiveEvent] = []
     @Published var euspaAnchors: EuspaTrustAnchors? = nil
@@ -169,9 +188,13 @@ class GnssViewModel: ObservableObject {
     init(repository: GnssRepository? = nil, bluetoothManager: BluetoothManager? = nil) {
         self.repository = repository ?? GnssRepository()
         self.bluetoothManager = bluetoothManager ?? BluetoothManager()
+        applyCnoThreshold()
         logSystem(sessionLog.isActive
             ? "[LOG] Session log: \(sessionLog.fileURL.path)"
             : "[LOG] Session log disabled: \(sessionLog.lastError ?? "unknown error")")
+        if acceptWeakSignals {
+            logSystem("[AUTH-PVT] Weak-signal mode on: minimum E1 C/N0 \(pvtSolver.minCnoDbHz) dB-Hz")
+        }
         setupBindings()
         startTrackingEngine()
         updateSatellites()
@@ -268,7 +291,7 @@ class GnssViewModel: ObservableObject {
             authPvtStatusText = "\(fix.usedSvids.count) authenticated SVs · \(fix.modeLabel) · \(fix.consistencyLabel)"
             lastLoggedAuthPvtReason = nil
             if authFixCount == 0 {
-                sessionLog.write("AUTH-PVT", "FIRST authenticated Galileo fix of the session", at: epoch.receivedAt)
+                sessionLog.write("AUTH-PVT", "FIRST authenticated Galileo fix of the session (minimum E1 C/N0 \(pvtSolver.minCnoDbHz) dB-Hz)", at: epoch.receivedAt)
             }
             authFixCount += 1
             sessionLog.write("AUTH-PVT", SessionLogWriter.fixLine(fix), at: epoch.receivedAt)

@@ -62,6 +62,21 @@ struct OsnmaTrustAnchorsCard: View {
                         .buttonStyle(.bordered)
                 }
             }
+
+            Divider()
+
+            Toggle(isOn: $viewModel.acceptWeakSignals) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Accept weaker signals (30 dB-Hz)")
+                        .font(.tCaption)
+                        .fontWeight(.semibold)
+                    Text("The authenticated position normally uses only Galileo signals of at least 35 dB-Hz on E1. With a partly obstructed sky, 30 dB-Hz lets it reach 4 satellites sooner, but weak signals are more often reflected and the position is less accurate. The navigation data stays OSNMA-authenticated either way.")
+                        .font(.tCaption2)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(.orange)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -185,6 +200,7 @@ struct AuthenticatedPositionCard: View {
         if let h = fix.horizontalOffsetToReceiverM, let v = fix.verticalOffsetToReceiverM {
             line += String(format: " · vs receiver: %.1f m horizontal, %+.1f m vertical", h, v)
         }
+        line += " · min C/N0 \(viewModel.authPvtMinCnoDbHz) dB-Hz" + (viewModel.acceptWeakSignals ? " (weak-signal mode)" : "")
         if !fix.excludedSvids.isEmpty {
             line += " · excluded " + fix.excludedSvids.map { String(format: "E%02d", $0) }.joined(separator: ",")
         }

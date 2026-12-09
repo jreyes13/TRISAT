@@ -312,7 +312,11 @@ final class GalileoPvtSolver {
 
     var elevationMaskDeg = 10.0
     /// Weaker signals are not used (35 dB-Hz removed the weak, reflected signals on a live capture).
-    var minCnoDbHz = 35
+    var minCnoDbHz = GalileoPvtSolver.defaultMinCnoDbHz
+
+    /// Default C/N0 floor, and the lower floor of the optional weak-signal mode (partly obstructed sky).
+    static let defaultMinCnoDbHz = 35
+    static let weakSignalMinCnoDbHz = 30
     /// Measurements whose receiver-reported sigma exceeds this are excluded.
     var maxPseudorangeSigmaM = 2.0
     /// Elevation-dependent noise floor (m at zenith) added to the receiver's own pseudorange sigma.
@@ -393,7 +397,7 @@ final class GalileoPvtSolver {
         if obs.count < 4 {
             let reason = excluded.isEmpty
                 ? "\(obs.count) authenticated Galileo satellite(s) with pseudoranges (4 needed)"
-                : "\(obs.count) authenticated Galileo satellite(s) with strong enough signals (4 needed; weak: \(Self.formatSvids(excluded)))"
+                : "\(obs.count) authenticated Galileo satellite(s) with strong enough signals (4 needed; weak, below \(minCnoDbHz) dB-Hz: \(Self.formatSvids(excluded)))"
             return (nil, reason)
         }
 
