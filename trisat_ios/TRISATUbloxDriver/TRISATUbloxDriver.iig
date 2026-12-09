@@ -31,6 +31,9 @@ public:
     /// [0] bytes received, [1] completed reads, [2] read errors, [3] idProduct.
     virtual void GetStatus(uint64_t * status4) LOCALONLY;
 
+    /// Records the last user-client call in the ring header (diagnostics).
+    virtual void NoteMethod(uint32_t selector, uint32_t info) LOCALONLY;
+
 protected:
     virtual void ReadComplete(OSAction * action TARGET,
                               IOReturn status,

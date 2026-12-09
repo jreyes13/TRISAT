@@ -131,13 +131,18 @@ struct MainTabView: View {
                 bluetoothManager.isConnected = true
                 bluetoothManager.connectedPeripheralName = "u-blox receiver (USB-C)"
                 viewModel.logSystem("[USB] u-blox receiver connected over USB-C (DriverKit)")
+                DispatchQueue.main.async { viewModel.logSystem("[USB] \(usbManager.statusText)") }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { viewModel.logSystem("[USB] \(usbManager.driverDiagnostics)") }
+            }
+            usbManager.onDiagnostics = { text in
+                viewModel.logSystem("[USB] \(text)")
             }
             usbManager.onDisconnected = {
                 if bluetoothManager.connectedPeripheralName == "u-blox receiver (USB-C)" {
                     bluetoothManager.isConnected = false
                     bluetoothManager.connectedPeripheralName = "None"
                 }
-                viewModel.logSystem("[USB] u-blox receiver disconnected")
+                viewModel.logSystem("[USB] \(usbManager.statusText) Bytes received: \(usbManager.bytesReceived).")
                 viewModel.resetHardwareTelemetry()
             }
             usbManager.onLineReceived = { line in

@@ -24,6 +24,7 @@
 		100000000000000000000015 /* TleDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* TleDownloader.swift */; };
 		100000000000000000000016 /* TRISATApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* TRISATApp.swift */; };
 		100000000000000000000017 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* Assets.xcassets */; };
+		100000000000000000000035 /* Settings.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000035 /* Settings.bundle */; platformFilter = ios; };
 		100000000000000000000018 /* MiniMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000018 /* MiniMapView.swift */; };
 		100000000000000000000019 /* BuildInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000019 /* BuildInfo.swift */; };
 		100000000000000000000020 /* BleDevicePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000020 /* BleDevicePickerSheet.swift */; };
@@ -89,6 +90,7 @@
 		200000000000000000000015 /* TleDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TleDownloader.swift; sourceTree = "<group>"; };
 		200000000000000000000016 /* TRISATApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TRISATApp.swift; sourceTree = "<group>"; };
 		200000000000000000000017 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		200000000000000000000035 /* Settings.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; path = Settings.bundle; sourceTree = "<group>"; };
 		200000000000000000000018 /* MiniMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniMapView.swift; sourceTree = "<group>"; };
 		200000000000000000000019 /* BuildInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildInfo.swift; sourceTree = "<group>"; };
 		200000000000000000000020 /* BleDevicePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BleDevicePickerSheet.swift; sourceTree = "<group>"; };
@@ -164,6 +166,7 @@
 				200000000000000000000015 /* TleDownloader.swift */,
 				200000000000000000000016 /* TRISATApp.swift */,
 				200000000000000000000017 /* Assets.xcassets */,
+				200000000000000000000035 /* Settings.bundle */,
 				200000000000000000000018 /* MiniMapView.swift */,
 				200000000000000000000019 /* BuildInfo.swift */,
 				200000000000000000000020 /* BleDevicePickerSheet.swift */,
@@ -298,6 +301,7 @@
 			isa = PBXResourcesBuildPhase;
 			files = (
 				100000000000000000000017 /* Assets.xcassets in Resources */,
+				100000000000000000000035 /* Settings.bundle in Resources */,
 			);
 		};
 /* End PBXResourcesBuildPhase section */

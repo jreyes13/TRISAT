@@ -44,7 +44,16 @@ typedef struct {
     uint64_t readErrors;
     uint32_t idVendor;
     uint32_t idProduct;
-    uint8_t reserved[24];
+    // Diagnostics (written by the driver, logged by the app).
+    uint32_t lastReadStatus;     // last bulk IN completion status
+    uint32_t lastWriteStatus;    // last bulk OUT IO status
+    uint32_t lineStateStatus;    // CDC SET_CONTROL_LINE_STATE result
+    uint8_t inEndpoint;
+    uint8_t outEndpoint;
+    uint8_t interfaceNumber;
+    uint8_t reserved0;
+    uint32_t lastMethodSelector; // last user-client selector
+    uint32_t lastMethodInfo;     // scalarOutput present (bit 16) | scalarOutputCount
 } TrisatUbloxRingHeader;
 
 /// Acquire load of the ring's writeCount: data bytes read after it are at least as new as the count.

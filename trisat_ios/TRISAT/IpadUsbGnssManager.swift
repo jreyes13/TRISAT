@@ -28,6 +28,7 @@ final class IpadUsbGnssManager: ObservableObject {
     @Published private(set) var droppedBytes: UInt64 = 0
     @Published private(set) var lastWriteError: String? = nil
 
+    var onDiagnostics: ((String) -> Void)?
     var onConnected: (() -> Void)?
     var onDisconnected: (() -> Void)?
     var onLineReceived: ((String) -> Void)?
@@ -281,12 +282,30 @@ final class IpadUsbGnssManager: ObservableObject {
         var count: UInt32 = 4
         let kr = IOConnectCallScalarMethod(connection, Shared.methodStatus, nil, 0, &output, &count)
         if kr != KERN_SUCCESS {
-            disconnect(reason: "USB receiver disconnected.")
+            onDiagnostics?(driverDiagnostics)
+            disconnect(reason: String(format: "USB receiver disconnected (status call 0x%08x).", kr))
             return
         }
         if Date().timeIntervalSince(lastDataAt) > 10 {
             statusText = "Connected over USB-C, but no data for \(Int(Date().timeIntervalSince(lastDataAt))) s."
         }
+    }
+
+    /// One-line summary of the driver's diagnostic fields in the ring header.
+    var driverDiagnostics: String {
+        guard connection != 0 || ringAddress != 0, let base = UnsafeRawPointer(bitPattern: UInt(ringAddress)) else {
+            return "no ring mapped"
+        }
+        func u32(_ o: Int) -> UInt32 { base.load(fromByteOffset: o, as: UInt32.self) }
+        return String(format: "driver: bytes %llu, reads ok %llu / errors %llu, last read 0x%08x, last write 0x%08x, line state 0x%08x, IF %u IN 0x%02x OUT 0x%02x, last method %u info 0x%05x",
+                      base.load(fromByteOffset: 0, as: UInt64.self),
+                      base.load(fromByteOffset: 16, as: UInt64.self),
+                      base.load(fromByteOffset: 24, as: UInt64.self),
+                      u32(40), u32(44), u32(48),
+                      UInt32(base.load(fromByteOffset: 54, as: UInt8.self)),
+                      UInt32(base.load(fromByteOffset: 52, as: UInt8.self)),
+                      UInt32(base.load(fromByteOffset: 53, as: UInt8.self)),
+                      u32(56), u32(60))
     }
 
     private func disconnect(reason: String) {

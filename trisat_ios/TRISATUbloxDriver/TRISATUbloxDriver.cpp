@@ -163,6 +163,9 @@ kern_return_t IMPL(TRISATUbloxDriver, Start)
                 ivars->ringHeader->magic = TRISAT_UBLOX_RING_MAGIC;
                 ivars->ringHeader->idVendor = idVendor;
                 ivars->ringHeader->idProduct = ivars->idProduct;
+                ivars->ringHeader->inEndpoint = inAddress;
+                ivars->ringHeader->outEndpoint = outAddress;
+                ivars->ringHeader->interfaceNumber = interfaceNumber;
             }
         }
     }
@@ -182,6 +185,9 @@ kern_return_t IMPL(TRISATUbloxDriver, Start)
         uint16_t transferred = 0;
         kern_return_t lineRet = ivars->interface->DeviceRequest(0x21, 0x22, 0x0003, interfaceNumber - 1, 0,
                                                                  nullptr, &transferred, 1000);
+        if (ivars->ringHeader != nullptr) {
+            ivars->ringHeader->lineStateStatus = static_cast<uint32_t>(lineRet);
+        }
         if (lineRet != kIOReturnSuccess) {
             os_log(OS_LOG_DEFAULT, LOG_PREFIX "SET_CONTROL_LINE_STATE not accepted (0x%x); continuing", lineRet);
         }
@@ -220,6 +226,9 @@ kern_return_t IMPL(TRISATUbloxDriver, Stop)
 void IMPL(TRISATUbloxDriver, ReadComplete)
 {
     TrisatUbloxRingHeader * header = ivars->ringHeader;
+    if (header != nullptr) {
+        header->lastReadStatus = static_cast<uint32_t>(status);
+    }
     if (status == kIOReturnSuccess && actualByteCount > 0 && header != nullptr) {
         uint64_t write = header->writeCount;
         const uint32_t capacity = TRISAT_UBLOX_RING_CAPACITY;
@@ -286,7 +295,7 @@ kern_return_t TRISATUbloxDriver::WriteBytes(const uint8_t * bytes, uint32_t leng
         return kIOReturnBadArgument;
     }
     IOBufferMemoryDescriptor * buffer = nullptr;
-    kern_return_t ret = ivars->interface->CreateIOBuffer(kIOMemoryDirectionOut, length, &buffer);
+    kern_return_t ret = ivars->interface->CreateIOBuffer(kIOMemoryDirectionInOut, length, &buffer); // Out-only buffers are mapped read-only here
     if (ret != kIOReturnSuccess) {
         return ret;
     }
@@ -302,7 +311,21 @@ kern_return_t TRISATUbloxDriver::WriteBytes(const uint8_t * bytes, uint32_t leng
         }
     }
     buffer->release();
+    if (ivars->ringHeader != nullptr) {
+        ivars->ringHeader->lastWriteStatus = static_cast<uint32_t>(ret);
+    }
+    if (ret != kIOReturnSuccess) {
+        os_log(OS_LOG_DEFAULT, LOG_PREFIX "bulk OUT write of %u bytes failed 0x%x", length, ret);
+    }
     return ret;
+}
+
+void TRISATUbloxDriver::NoteMethod(uint32_t selector, uint32_t info)
+{
+    if (ivars->ringHeader != nullptr) {
+        ivars->ringHeader->lastMethodSelector = selector;
+        ivars->ringHeader->lastMethodInfo = info;
+    }
 }
 
 void TRISATUbloxDriver::GetStatus(uint64_t * status4)

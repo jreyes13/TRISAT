@@ -65,6 +65,9 @@ kern_return_t TRISATUbloxUserClient::ExternalMethod(uint64_t selector,
     if (ivars->driver == nullptr || arguments == nullptr) {
         return kIOReturnNotReady;
     }
+    ivars->driver->NoteMethod(static_cast<uint32_t>(selector),
+                              (arguments->scalarOutput != nullptr ? 0x10000u : 0u) |
+                              (arguments->scalarOutputCount & 0xFFFFu));
     switch (selector) {
         case kTrisatUbloxMethodWrite: {
             // Only small inline structures (<= 4096 bytes); large descriptors are refused.
