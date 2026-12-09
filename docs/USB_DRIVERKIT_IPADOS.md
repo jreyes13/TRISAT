@@ -1,117 +1,103 @@
-# iPadOS M-Series (`USBDriverKit`) Direct USB GNSS Guide
+# iPad (M-series): ZED-F9P over USB-C and RTL-SDR interference monitor
 
-This document describes how to connect a **u-blox ZED-F9P** (or other USB CDC-ACM GNSS receiver) directly via USB-C to an **Apple Silicon iPad (M1, M2, M4)** in **TRISAT** using a **DriverKit Extension (`.dext`)**.
+This guide covers how TRISAT on an **M-series iPad** (M1, M2, M3, M4 and later) reaches a
+**Galileo-only, OSNMA-authenticated position** with a u-blox ZED-F9P on USB-C. It also covers how an
+RTL-SDR on the same iPad watches the E1/L1 band for interference.
 
-> **Important Platform Constraint:**
-> - **Supported:** iPad Pro / iPad Air with **M-series chips (M1, M2, M4+)** running iPadOS 16+.
-> - **Not Supported:** **iPhone** and A-series iPads do **not** support `USBDriverKit`. They must continue using Bluetooth LE (`TRISAT-GNSS-BLE` via ESP32) or Wi-Fi UDP (`:9090`).
+> **Status (2026-12-09):** implemented and built (iOS device, iOS Simulator and macOS builds, no warnings).
+> Two parts are verified on the Mac:
+> - **Signal chain:** the real ZED-F9P capture with the EUSPA keys gives authenticated ephemerides, and a synthetic UBX-RXM-RAWX frame then gives the expected fix.
+> - **Interference monitor:** tested against a simulated rtl_tcp server.
+>
+> **Not yet tested on a physical iPad with the real receiver and dongle.**
 
----
+## 1. What runs where
 
-## 1. Entitlements: Local Xcode Development vs. App Store
+| Part | Where | What it does |
+| :--- | :--- | :--- |
+| `trisat_ios/TRISATUbloxDriver/` (DriverKit extension, embedded in `TRISAT.app/SystemExtensions`) | iPad kernel-side user space | Claims the CDC-ACM **data** interface of u-blox receivers (VID `0x1546`). It reads the bulk IN endpoint into a 256 KiB ring buffer and writes UBX commands to bulk OUT. |
+| `IpadUsbGnssManager.swift` | TRISAT app | Opens the driver with IOKit and maps the ring read-only (polled at 20 Hz). It frames NMEA/UBX with `SerialStreamFramer` and enables UBX-RXM-SFRBX + UBX-RXM-RAWX on connection. |
+| `OsnmaLiveVerifier.swift` | TRISAT app | Live OSNMA verification from SFRBX pages, against the local EUSPA keys: DSM-KROOT (ECDSA P-256), TESLA chain, ADKD 0/4 tags. |
+| `GalileoAuthenticatedPvt.swift` | TRISAT app | Galileo-only position from **OSNMA-authenticated ephemerides** plus the RAWX pseudoranges. It uses E1+E5b iono-free, or E1 alone. |
+| RTLBridge (third-party app, Apache-2.0, TestFlight) | iPad | USBDriverKit port of librtlsdr. It serves **rtl_tcp on 127.0.0.1:1234** and keeps running in the background. |
+| `RtlSdrInterferenceMonitor.swift` | TRISAT app | rtl_tcp client tuned to 1575.42 MHz with a fixed gain (AGC off). It reports wideband power rise, narrowband peaks and ADC clipping against a learned baseline. |
 
-Apple gates USB DriverKit extensions with `com.apple.developer.driverkit.transport.usb`:
+The RTL-SDR does **not** contribute to the position: it is an independent RF watchdog. The dB values it
+reports are relative and uncalibrated, and its thresholds are heuristics.
 
-### A. Local Development Testing on Your Own iPad M4 (No Apple Approval Needed)
-Xcode supports automatic signing for local debugging using a **wildcard string** (`"*"`) for `idVendor`:
+## 2. Hardware
 
-**Driver Extension (`.dext`) Entitlements (`TRISATUsbDriver.entitlements`):**
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>com.apple.developer.driverkit</key>
-    <true/>
-    <key>com.apple.developer.driverkit.transport.usb</key>
-    <array>
-        <dict>
-            <key>idVendor</key>
-            <string>*</string>
-        </dict>
-    </array>
-</dict>
-</plist>
-```
+- iPad with an M-series chip, on iPadOS 26 or later. RTLBridge needs iPadOS 26; the TRISAT driver itself needs iPadOS 17 or later.
+- **Powered USB-C hub.** The ZED-F9P and the RTL-SDR (with bias tee on) together can exceed what the iPad port supplies.
+- **Active GNSS antenna** for the ZED-F9P (L1/E1 + L2/E5b).
+- To give the RTL-SDR the same antenna, use a **GNSS splitter with DC pass on one port only**, and power the antenna from that port, normally the ZED-F9P's. Keep the TRISAT *Bias tee* switch **off** in that case. A separate L1 antenna for the RTL-SDR also works; turn the bias tee on if that antenna is active.
+- An RTL-SDR with an R820T/R820T2/R828D tuner. RTLBridge verifies R820T2. The RTL-SDR Blog V4 is listed but unverified there.
 
-**Host App Entitlements (`TRISAT.entitlements`):**
-```xml
-<key>com.apple.developer.driverkit.communicates-with-drivers</key>
-<true/>
-```
-*(Do **not** put `communicates-with-drivers` inside the `.dext` entitlements; it belongs strictly on the host app.)*
+## 3. Build and install (Xcode, development signing)
 
-### B. Production / TestFlight / App Store Distribution (Requires Apple Approval)
-1. Sign in to `https://developer.apple.com/system-extensions` with the Apple Developer account (`LT5ANEE9LF`).
-2. Request **DriverKit USB Transport** (`com.apple.developer.driverkit.transport.usb`) specifying u-blox Vendor ID **`0x1546`** (decimal `5446`).
-3. Once approved, replace `"*"` with the integer `5446` in the `.dext` entitlements and regenerate distribution provisioning profiles.
+The driver uses Apple's **development** DriverKit entitlements, which every paid developer account can use
+without a request to Apple:
+- **Driver extension:** `com.apple.developer.driverkit` and `com.apple.developer.driverkit.transport.usb` with `idVendor = "*"`, plus `com.apple.developer.driverkit.allow-any-userclient-access`.
+- **App (iPadOS only):** `com.apple.developer.driverkit.communicates-with-drivers` (`TRISAT/TRISAT-iOS.entitlements`).
 
----
+These builds run only on your own devices installed from Xcode. App Store / TestFlight distribution would
+need Apple to grant the USB transport entitlement for VID `0x1546` (request it at
+developer.apple.com/system-extensions).
 
-## 2. Xcode Project Structure (`trisat_ios/TRISAT.xcodeproj`)
+1. Open `trisat_ios/TRISAT.xcodeproj`, select the **TRISAT** scheme and your iPad, and run.
+   - With automatic signing, Xcode registers the `com.jreyes13.TRISAT.UbloxDriver` App ID with the DriverKit capabilities on the first build.
+   - If signing fails, open *Signing & Capabilities* for both targets (**TRISAT** and **TRISATUbloxDriver**) and let Xcode fix the profiles.
+2. Plug the ZED-F9P into the iPad (through the hub).
+3. On the iPad, open **Settings › General › Drivers** (on some versions *Settings › Privacy & Security › Drivers*) and turn **TRISAT** on. This is needed once.
+4. In TRISAT open **Settings › Bluetooth / External**. The *u-blox Receiver on USB-C (DriverKit)* card turns **CONNECTED**, and TRISAT switches to Mode 1 on that first connection. It also sends `CFG-MSG` for UBX-RXM-SFRBX and UBX-RXM-RAWX and polls `MON-VER`.
 
-Add a new **DriverKit Extension** target to `trisat_ios/TRISAT.xcodeproj`:
-- **Product Name:** `TRISATUsbDriver`
-- **Bundle Identifier:** `com.jreyes13.TRISAT.UsbDriver`
-- **Supported Destinations:** `iPad` (iPadOS only; exclude iPhone from embedding if needed or guard availability with `@available(iOS 16.0, *)` + `UIDevice.current.userInterfaceIdiom == .pad`)
-- **Frameworks linked to `.dext`:** `DriverKit.framework`, `USBDriverKit.framework`
+The driver has two matching personalities:
+- `idVendor 5446 / idProduct 425 (0x01A9) / configuration 1 / interface 1`: the ZED-F9P CDC data interface.
+- Any CDC data interface (`bInterfaceClass 10 / subclass 0`); the driver declines non-u-blox devices in `Start`.
 
-### `IOKitPersonalities` in `TRISATUsbDriver/Info.plist`
-Match the u-blox USB CDC-ACM Data interface (`bInterfaceClass = 10` / `0x0A`, `idVendor = 5446`):
-```xml
-<key>IOKitPersonalities</key>
-<dict>
-    <key>TRISATUbloxGnss</key>
-    <dict>
-        <key>CFBundleIdentifier</key>
-        <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-        <key>IOClass</key>
-        <string>IOUserService</string>
-        <key>IOMatchCategory</key>
-        <string>TRISATUsbSerialDriver</string>
-        <key>IOProviderClass</key>
-        <string>IOUSBHostInterface</string>
-        <key>IOUserClass</key>
-        <string>TRISATUsbSerialDriver</string>
-        <key>IOUserServerName</key>
-        <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-        <key>idVendor</key>
-        <integer>5446</integer>
-        <key>bInterfaceClass</key>
-        <integer>10</integer>
-    </dict>
-</dict>
-```
-*(Verify exact `idProduct` and `bInterfaceNumber` by plugging the receiver into macOS and running `ioreg -p IOUSB -l -w 0 | grep -A 25 -i u-blox`.)*
+## 4. Reaching the authenticated position
 
----
+1. **EUSPA keys:** in *Settings › OSNMA Trust Anchors*, use *Download from trisat.jreyes13.net*, or select the Public Key and Merkle Tree XML from the GSC. Nothing is authenticated without them.
+2. **Antenna with open sky.** OSNMA needs continuous E1-B pages:
+   - The DSM-KROOT is spread over several subframes, so the first verified KROOT can take from a few minutes up to about 10 minutes.
+   - After that, TESLA keys and ADKD 0 tags authenticate each satellite's ephemeris.
+3. **Optional:** use *Galileo Only* in the USB card (`UBX-CFG-GNSS`) to give all receiver channels to Galileo. The TRISAT position uses only Galileo either way.
+4. **Watch the progress in *Threat Analysis*:**
+   - *Live OSNMA Verification*: KROOT, TESLA keys, tags, authenticated SVs.
+   - *Galileo-Only Authenticated Position*.
+   - At least **4 authenticated Galileo satellites with RAWX pseudoranges** are needed. 5 or more add a residual consistency check.
+5. **The session log** (Files app › On My iPad › TRISAT › Logs) records:
+   - `INAV`, `OSNMA`, `RAWX` and `AUTH-PVT` lines, including the `FIRST authenticated Galileo fix of the session`;
+   - `[RF]` lines from the interference monitor.
 
-## 3. DriverKit C++ Architecture (`.iig` + `.cpp`)
+   The web Log Analyzer reads these logs.
 
-1. **`TRISATUsbSerialDriver.iig` / `.cpp`:**
-   - Subclasses `IOService`.
-   - In `Start(IOService *provider)`: casts `provider` to `IOUSBHostInterface`, calls `Open(this, 0, nullptr)`.
-   - Iterates descriptors via `CopyConfigurationDescriptor()` / `GetEndpointDescriptor()` to locate **Bulk IN** (NMEA + `UBX-RXM-SFRBX`) and **Bulk OUT** (UBX commands) `IOUSBHostPipe` instances.
-   - Allocates `IOBufferMemoryDescriptor` and schedules asynchronous `AsyncIO()` reads via `OSAction`.
-   - Calls `RegisterService()` so the Swift host app can discover it.
-2. **`TRISATUsbUserClient.iig` / `.cpp`:**
-   - Subclasses `IOUserClient` created by `NewUserClient()`.
-   - Streams incoming serial chunks to Swift via `IOUserClient` async action / shared `IOMemoryDescriptor` ring buffer, and forwards outgoing UBX configuration bytes from Swift to the Bulk OUT pipe.
+## 5. RTL-SDR interference monitor
 
----
+1. Install RTLBridge (TestFlight), plug in the RTL-SDR, allow its driver in Settings › General › Drivers, and turn on its **rtl_tcp server** (port 1234).
+2. In TRISAT, open *Settings › Bluetooth / External › RTL-SDR Interference Monitor*:
+   - host `127.0.0.1`, port `1234`, gain 40 dB;
+   - Bias tee as explained in §2;
+   - press **Connect**.
+3. Keep the band clean for the first **20 s**: TRISAT learns the baseline then. Use *Re-learn baseline* after moving the antenna or changing the gain.
+4. Levels (heuristics):
 
-## 4. Swift Host Bridge (`IpadUsbDriverManager.swift`)
+   | Level | Wideband rise | Narrowband excess | Clipping |
+   | :--- | :--- | :--- | :--- |
+   | ELEVATED | ≥ 3 dB | ≥ 6 dB | ≥ 0.5 % |
+   | INTERFERENCE | ≥ 6 dB | ≥ 12 dB | ≥ 2 % |
 
-Inside `trisat_ios/TRISAT/`:
-1. Uses `IOKit` (`IOServiceGetMatchingService` matching `TRISATUsbSerialDriver`, `IOServiceOpen`) to connect to `TRISATUsbUserClient`.
-2. Feeds incoming bytes into the same line/UBX framer used by `MacSerialPortManager.swift` (`F9pStream`-style NMEA + `UBX-RXM-SFRBX` parser).
-3. Publishes `onLineReceived` and `onInavFrameReceived` into `GnssViewModel` whenever `selectedMode == 1`.
+   INTERFERENCE also raises the *Jamming & RF Interference* threat card.
 
----
+The same monitor works on a Mac or PC: run `rtl_tcp -a 0.0.0.0` there and enter that host.
 
-## 5. First-Time Activation on iPad M4
+## 6. Known limitations
 
-1. Build & run the `TRISAT` scheme on your iPad Pro M4 from Xcode.
-2. Connect the u-blox ZED-F9P via USB-C.
-3. On the iPad, open **Settings $\to$ Privacy & Security** (or **Settings $\to$ General $\to$ Drivers** / **Settings $\to$ TRISAT $\to$ Drivers**) and toggle **TRISATUsbDriver** ON.
-4. Open TRISAT and switch to **Mode 1 (`📡 Bluetooth / External`)** to see live NMEA, Skyplot, C/N0 bars, and Galileo I/NAV frames.
+- iPadOS suspends TRISAT in the background, so keep it in the foreground during a session. RTLBridge stays alive in the background by itself.
+- iPhone has no USBDriverKit: use the ESP32 BLE/Wi-Fi bridge or the Mac/PC `f9p_bridge.py` over Wi-Fi.
+- The ZED-F9P PID `0x01A9` comes from u-blox's USB ID; if your unit reports another PID, the generic CDC personality still matches it.
+- Not verified on hardware yet:
+  - USB matching on iPadOS;
+  - whether `SET_CONTROL_LINE_STATE` is accepted (u-blox streams without it);
+  - sustained throughput;
+  - the first-run driver approval flow.

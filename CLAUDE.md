@@ -11,7 +11,7 @@ This file provides high-level context for **TRISAT (Tri-band Real-time Integrity
 - `trisat_ios/` — Native **SwiftUI** app targeting **iOS, iPadOS, and macOS** (`com.jreyes13.TRISAT`, Team `LT5ANEE9LF`).
   - `GnssViewModel.swift`: Authoritative state machine for the 3 mutually exclusive operating modes:
     - **Mode `0` (`Internal + TLE`)**: CoreLocation coordinates + CelesTrak 24h SGP4 orbit propagator (`Sgp4OrbitPropagator.swift`). `SignalProcessingView` and `ThreatAnalysisView` stay in clean Standby (`isTelemetryActive == false`).
-    - **Mode `1` (`Bluetooth` / Direct USB)**: External physical receiver via BLE Nordic UART Service (`BluetoothManager.swift`), macOS POSIX serial (`MacSerialPortManager.swift`), or future iPadOS M-series `USBDriverKit` extension. Auto-activates Mode `1` only on initial `bluetoothManager.$isConnected` transition (never hijacks mode per-sentence).
+    - **Mode `1` (`Bluetooth` / Direct USB)**: External physical receiver via BLE Nordic UART Service (`BluetoothManager.swift`), macOS POSIX serial (`MacSerialPortManager.swift`), or the iPadOS M-series DriverKit extension (`trisat_ios/TRISATUbloxDriver/` + `IpadUsbGnssManager.swift`). Auto-activates Mode `1` only on initial `bluetoothManager.$isConnected` transition (never hijacks mode per-sentence).
     - **Mode `2` (`UDP` / Simulator)**: Localhost/LAN UDP listener on port `9090` (`GnssTelemetryBridge.swift`) and in-process Galileo E1/E6 + GPS L1/L5 simulator.
   - `OsnmaEngine.swift` & `GalileoINavMessage.swift`: Galileo I/NAV subframe & CRC-24Q parser.
 - `trisat_mac/` — Dedicated macOS Xcode project sharing the SwiftUI GNSS architecture.
@@ -37,7 +37,7 @@ This file provides high-level context for **TRISAT (Tri-band Real-time Integrity
 | **Windows** | Yes (via bridge) | `trisat_hw/zed_f9p/f9p_bridge.py` (`COM*` via `pyserial`) -> UDP `:9090` + `trisat_sdr` Web UI `:8085` |
 | **Linux** | Yes (via bridge) | `trisat_hw/zed_f9p/f9p_bridge.py` (`/dev/ttyACM*`, `/dev/ttyUSB*`) -> UDP `:9090` + `trisat_sdr` Web UI `:8085` |
 | **Android** | Yes (native USB-C OTG) | Android USB Host API (`UsbManager` + CDC-ACM bulk endpoints) in `trisat_android/` |
-| **iPadOS (M1/M2/M4+)** | Planned (`USBDriverKit`) | `.dext` C++ extension (`com.apple.developer.driverkit.transport.usb`) + `IOUserClient` Swift bridge (iPad M-series only; **not supported on iPhone**) |
+| **iPadOS (M1/M2/M4+)** | Yes (DriverKit, development signing; not yet tested on hardware) | `TRISATUbloxDriver.dext` (USBDriverKit, CDC data interface, VID `0x1546`) + `IpadUsbGnssManager.swift` (IOKit user client, shared ring buffer). RTL-SDR via the third-party RTLBridge rtl_tcp server for the RF interference monitor (`RtlSdrInterferenceMonitor.swift`). M-series iPad only; **not supported on iPhone** |
 | **iPhone (iOS)** | No (Apple restriction) | Wireless via ESP32 BLE (`TRISAT-GNSS-BLE`) or Wi-Fi UDP (`:9090`) |
 
 ---
