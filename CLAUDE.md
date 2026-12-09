@@ -25,7 +25,8 @@ This file provides high-level context for **TRISAT (Tri-band Real-time Integrity
   - `docs/USER_MANUAL.md`
   - `docs/WEB_SERVER_GUIDE.md`
   - `docs/MULTIPLATFORM_USB_ARCHITECTURE.md`
-  - `docs/USB_DRIVERKIT_IPADOS.md`
+  - `docs/USB_DRIVERKIT_IPADOS.md` (iPad USB-C driver, field-test status, troubleshooting)
+  - `docs/WEBSITE_GUIDE.md` (public site trisat.jreyes13.net: build, EUSPA mirror, deploy, open items)
 
 ---
 

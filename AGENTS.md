@@ -30,7 +30,7 @@ Edit the rules **here**, never in the agent-specific files.
 | Windows / Core | `dotnet test trisat_win/TrisatWin.sln` |
 | Linux | `dotnet test trisat_linux/TrisatLinux.sln` |
 | SDR (Python) | `python -m unittest discover -s trisat_sdr/tests -v` |
-| Web | `cd trisat_web && npm run build` |
+| Web | `cd trisat_web && npm run build` (deploy: [`docs/WEBSITE_GUIDE.md`](docs/WEBSITE_GUIDE.md), each agent with its own `deploy-*` SSH alias) |
 | iOS / macOS | see `README.md` (`xcodebuild ...`) |
 
 Run the tests of every module you touched before handing off, and say in the handoff log which ones you could **not** run.

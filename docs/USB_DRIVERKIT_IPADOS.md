@@ -4,12 +4,15 @@ This guide covers how TRISAT on an **M-series iPad** (M1, M2, M3, M4 and later) 
 **Galileo-only, OSNMA-authenticated position** with a u-blox ZED-F9P on USB-C. It also covers how an
 RTL-SDR on the same iPad watches the E1/L1 band for interference.
 
-> **Status (2026-12-09):** implemented and built (iOS device, iOS Simulator and macOS builds, no warnings).
-> Two parts are verified on the Mac:
-> - **Signal chain:** the real ZED-F9P capture with the EUSPA keys gives authenticated ephemerides, and a synthetic UBX-RXM-RAWX frame then gives the expected fix.
-> - **Interference monitor:** tested against a simulated rtl_tcp server.
->
-> **Not yet tested on a physical iPad with the real receiver and dongle.**
+> **Status (2026-12-09, first field test on an iPad Air 11-inch M4, iPadOS 26):**
+> - **Verified on hardware:**
+>   - driver approval and loading;
+>   - stable USB-C link to a ZED-F9P;
+>   - receiver configuration accepted;
+>   - NMEA, UBX-RXM-SFRBX and UBX-RXM-RAWX received;
+>   - **DSM-KROOT verified 5.5 min after start**, then TESLA keys, 386 tags and 17 ephemerides (9 Galileo SVs) authenticated live.
+> - **Not reached yet:** the Galileo-only authenticated *position*. The antenna site was partly obstructed (most Galileo E1 signals were 25–33 dB-Hz against the 35 dB-Hz floor), so fewer than 4 authenticated satellites were strong enough. The optional 30 dB-Hz weak-signal mode (§4) was added for this case; it is still untested live.
+> - **Not tested:** the RTL-SDR with RTLBridge on the iPad (only against a simulated rtl_tcp server).
 
 ## 1. What runs where
 
@@ -35,8 +38,9 @@ reports are relative and uncalibrated, and its thresholds are heuristics.
 
 ## 3. Build and install (Xcode, development signing)
 
-The driver uses Apple's **development** DriverKit entitlements, which every paid developer account can use
-without a request to Apple:
+The driver uses Apple's **development** DriverKit entitlements. They need a **paid Apple Developer Program
+membership**: a free *Personal Team* cannot sign them (Xcode reports "Personal development teams … do not
+support the DriverKit … capabilities"). With a paid membership no request to Apple is needed:
 - **Driver extension:** `com.apple.developer.driverkit` and `com.apple.developer.driverkit.transport.usb` with `idVendor = "*"`, plus `com.apple.developer.driverkit.allow-any-userclient-access`.
 - **App (iPadOS only):** `com.apple.developer.driverkit.communicates-with-drivers` (`TRISAT/TRISAT-iOS.entitlements`).
 
@@ -61,12 +65,13 @@ The driver has two matching personalities:
 2. **Antenna with open sky.** OSNMA needs continuous E1-B pages:
    - The DSM-KROOT is spread over several subframes, so the first verified KROOT can take from a few minutes up to about 10 minutes.
    - After that, TESLA keys and ADKD 0 tags authenticate each satellite's ephemeris.
-3. **Optional:** use *Galileo Only* in the USB card (`UBX-CFG-GNSS`) to give all receiver channels to Galileo. The TRISAT position uses only Galileo either way.
-4. **Watch the progress in *Threat Analysis*:**
+3. **Partly obstructed sky:** turn on *Settings › OSNMA Trust Anchors › Accept weaker signals (30 dB-Hz)*. The authenticated position then uses E1 signals down to 30 dB-Hz instead of 35. It is less accurate, because weak signals are often reflected, but the navigation data stays OSNMA-authenticated. The threshold in use is shown on the position card and written to the log.
+4. **Optional:** use *Galileo Only* in the USB card (`UBX-CFG-GNSS`) to give all receiver channels to Galileo. The TRISAT position uses only Galileo either way.
+5. **Watch the progress:** the *OSNMA-Authenticated Position (Galileo)* card on the **Dashboard** turns green (*AUTHENTICATED NAV DATA*) with the fix. In *Threat Analysis*:
    - *Live OSNMA Verification*: KROOT, TESLA keys, tags, authenticated SVs.
    - *Galileo-Only Authenticated Position*.
    - At least **4 authenticated Galileo satellites with RAWX pseudoranges** are needed. 5 or more add a residual consistency check.
-5. **The session log** (Files app › On My iPad › TRISAT › Logs) records:
+6. **The session log** (Files app › On My iPad › TRISAT › Logs) records:
    - `INAV`, `OSNMA`, `RAWX` and `AUTH-PVT` lines, including the `FIRST authenticated Galileo fix of the session`;
    - `[RF]` lines from the interference monitor.
 
@@ -91,13 +96,28 @@ The driver has two matching personalities:
 
 The same monitor works on a Mac or PC: run `rtl_tcp -a 0.0.0.0` there and enter that host.
 
-## 6. Known limitations
+## 6. Troubleshooting and diagnostics
+
+| Symptom | Cause / what to check |
+| :--- | :--- |
+| Xcode: "Personal development teams … do not support the DriverKit … capabilities" | A free Apple ID team. Join the paid Apple Developer Program; the Team ID stays the same, and `xcodebuild -allowProvisioningUpdates` then creates the DriverKit profiles. |
+| No *Drivers* entry in Settings | TRISAT must ship `TRISAT/Settings.bundle` (it does since 2026-12-09); the toggle is in *Settings › Apps › TRISAT › Drivers*. |
+| USB card flips CONNECTED / NOT CONNECTED every few seconds | The driver process is crashing. Fetch crash logs with `xcrun devicectl device copy from --device <UDID> --domain-type systemCrashLogs --source / --destination <dir>` and look for `TRISATUbloxDriver-*.ips`. This was the 2026-12-09 `WriteBytes` SIGBUS: OUT buffers must be created `kIOMemoryDirectionInOut`. |
+| Connected, but no data | Read the `[USB] driver: …` log line. It shows bytes, read count/errors, last read/write IOReturn, line-state result, interface and endpoint addresses, and the last user-client selector. They come from the diagnostic fields of `TrisatUbloxRingHeader`. |
+| `OSNMA-STATUS … Load the EUSPA XML files` | No trust anchors on the device: use *Download from trisat.jreyes13.net*, or select the two XML files (Files › On My iPad › TRISAT › EUSPA). |
+| KROOT and tags verified, but `[AUTH-PVT] NO FIX … weak, below 35 dB-Hz` | Signal quality, not OSNMA. Improve the antenna view of the sky, or use the 30 dB-Hz mode. |
+| `TagFailed … from E18` | Seen on every E18 tag on 2026-12-09, while all other satellites verified. E18's OSNMA field does not verify (it is likely not in OSNMA service). TRISAT correctly rejects it. Open item: show this less alarmingly than "possible tampering". |
+
+Reading the session log from the Mac while TRISAT runs:
+```bash
+xcrun devicectl device copy from --device <UDID> --domain-type appDataContainer --domain-identifier com.jreyes13.TRISAT --source Documents/Logs/<file>.log --destination session.log
+```
+Run one copy at a time: concurrent `devicectl` copies of the same file return empty files and can leave the device's file service unresponsive for minutes. For long sessions, prefer *Files › On My iPad › TRISAT › Logs* on the iPad.
+
+## 7. Known limitations
 
 - iPadOS suspends TRISAT in the background, so keep it in the foreground during a session. RTLBridge stays alive in the background by itself.
 - iPhone has no USBDriverKit: use the ESP32 BLE/Wi-Fi bridge or the Mac/PC `f9p_bridge.py` over Wi-Fi.
 - The ZED-F9P PID `0x01A9` comes from u-blox's USB ID; if your unit reports another PID, the generic CDC personality still matches it.
-- Not verified on hardware yet:
-  - USB matching on iPadOS;
-  - whether `SET_CONTROL_LINE_STATE` is accepted (u-blox streams without it);
-  - sustained throughput;
-  - the first-run driver approval flow.
+- Development signing only: builds run on devices registered to the team, installed from Xcode. App Store or TestFlight distribution needs Apple to grant the USB transport entitlement for VID `0x1546`.
+- Sustained throughput is verified only up to the ~30 min field test (6.5 MB, no read errors).
