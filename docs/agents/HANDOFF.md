@@ -8,6 +8,40 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-09 · Claude Code · iPad M-series: ZED-F9P over USB-C (DriverKit) and RTL-SDR interference monitor
+- **Changed:**
+  - New DriverKit extension `trisat_ios/TRISATUbloxDriver/` (target `TRISATUbloxDriver`, embedded in `TRISAT.app/SystemExtensions`, iOS only via platform filter):
+    - claims the CDC-ACM data interface of u-blox receivers (VID `0x1546`; ZED-F9P PID `0x01A9` personality plus a generic CDC-data personality that declines other vendors);
+    - reads bulk IN into a 256 KiB ring shared read-only with the app; writes UBX commands to bulk OUT through `IOUserClient`;
+    - uses development entitlements (`transport.usb` with `idVendor "*"`, `allow-any-userclient-access`); the app has `communicates-with-drivers` (`TRISAT/TRISAT-iOS.entitlements`, iphoneos only).
+  - New `IpadUsbGnssManager.swift` (IOKit via `TRISAT-Bridging-Header.h`, `-framework IOKit` on iphoneos): polls the ring, frames NMEA/UBX, enables SFRBX + RAWX on connection, and feeds Mode 1 like the macOS serial port (`MainTabView`, Settings card with Galileo-only / multi-GNSS buttons).
+  - `SerialStreamFramer` moved out of `MacSerialPortManager.swift` into the shared `SerialStreamFramer.swift`, with `UbxMessages` (frame builder, MON-VER summary, SFRBX/RAWX enable commands).
+  - New `RtlSdrInterferenceMonitor.swift` + `RfInterferenceViews.swift`:
+    - rtl_tcp client (RTLBridge on the iPad, or any `rtl_tcp` server);
+    - tunes to 1575.42 MHz with fixed gain and AGC off;
+    - learns a 20 s baseline, then reports wideband power rise, narrowband peak-to-median excess and ADC clipping (heuristic ELEVATED / INTERFERENCE thresholds);
+    - shows a card in Threat Analysis, raises the jamming card, writes `[RF]` SYS lines to the session log.
+  - `docs/USB_DRIVERKIT_IPADOS.md` rewritten as the iPad setup guide (hardware, signing, first-run driver approval, convergence steps, RF monitor); `CLAUDE.md` / `README.md` updated.
+- **Verified:**
+  - `xcodebuild` of the `TRISAT` scheme for iOS device (dext embedded), iOS Simulator and macOS: no compiler warnings.
+  - Replay harness (Swift files compiled outside Xcode):
+    - the real `zedf9p_e1b_sfrbx_live.csv` with the EUSPA keys gives authenticated ephemerides for E03/E05/E13/E23/E27;
+    - synthetic pseudoranges for the capture site, encoded as a real UBX-RXM-RAWX frame and decoded with `UbxFrameDecoder` / `UbxRawxParser`, give a Galileo-only authenticated fix with 0.000 m error (4 SVs, E1+E5b iono-free).
+  - RF monitor against a simulated rtl_tcp server:
+    - sends the expected rtl_tcp commands;
+    - CW tone detected as +20 dB narrowband;
+    - an +8 dB wideband noise step measured as +8.2 dB;
+    - checked in the iPad Pro 11-inch simulator, where the card, the jamming card and the `[RF]` log lines all appeared.
+- **Not verified:**
+  - nothing on a physical iPad: driver matching, first-run approval, `SET_CONTROL_LINE_STATE`, throughput, signing of the dext App ID;
+  - no live sky test of OSNMA convergence through USB;
+  - RTLBridge interoperability (only a simulated rtl_tcp server).
+- **Follow-ups:**
+  - First hardware run on the iPad Air M4: check `Settings › General › Drivers`, the USB card counters and the `FIRST authenticated Galileo fix` log line.
+  - ESP32 bridge still cannot forward UBX-RXM-RAWX.
+  - iOS OSNMA badge colours (Windows `OsnmaBadgePalette`) are still pending.
+  - Upload of `trisat_web/dist` is still pending.
+
 ### 2026-12-08 · Claude Code · iPad port of the Windows OSNMA / authenticated-position session work
 - **Changed:**
   - `trisat_ios/TRISAT/GnssTelemetryBridge.swift` + `GalileoAuthenticatedPvt.swift` (`UbxFrameDecoder`, `UbxGalileoSfrbx`): UDP datagrams `RAW:<UBX frame>` from `f9p_bridge.py` were silently dropped on iOS/iPadOS. They are now checksum-checked and decoded in UDP mode: UBX-RXM-SFRBX (Galileo E1-B / E5b-I) goes to live OSNMA, UBX-RXM-RAWX to the OSNMA-authenticated position.
