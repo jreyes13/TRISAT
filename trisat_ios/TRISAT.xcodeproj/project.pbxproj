@@ -35,7 +35,40 @@
 		100000000000000000000026 /* OsnmaLiveViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000026 /* OsnmaLiveViews.swift */; };
 		100000000000000000000027 /* EuspaKeyDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000027 /* EuspaKeyDownloader.swift */; };
 		100000000000000000000028 /* SessionLogWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000028 /* SessionLogWriter.swift */; };
+		100000000000000000000029 /* SerialStreamFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000029 /* SerialStreamFramer.swift */; };
+		100000000000000000000030 /* IpadUsbGnssManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000030 /* IpadUsbGnssManager.swift */; };
+		310000000000000000000001 /* TRISATUbloxDriver.iig in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000001 /* TRISATUbloxDriver.iig */; };
+		310000000000000000000002 /* TRISATUbloxDriver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000002 /* TRISATUbloxDriver.cpp */; };
+		310000000000000000000003 /* TRISATUbloxUserClient.iig in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000003 /* TRISATUbloxUserClient.iig */; };
+		310000000000000000000004 /* TRISATUbloxUserClient.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000004 /* TRISATUbloxUserClient.cpp */; };
+		310000000000000000000011 /* DriverKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 300000000000000000000011 /* DriverKit.framework */; };
+		310000000000000000000012 /* USBDriverKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 300000000000000000000012 /* USBDriverKit.framework */; };
+		310000000000000000000010 /* TRISATUbloxDriver.dext in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = 300000000000000000000010 /* TRISATUbloxDriver.dext */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		100000000000000000000033 /* RtlSdrInterferenceMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000033 /* RtlSdrInterferenceMonitor.swift */; };
+		100000000000000000000034 /* RfInterferenceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000034 /* RfInterferenceViews.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		320000000000000000000003 /* Embed System Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "$(SYSTEM_EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = (
+				310000000000000000000010 /* TRISATUbloxDriver.dext in Embed System Extensions */,
+			);
+			name = "Embed System Extensions";
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXContainerItemProxy section */
+		320000000000000000000004 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 330000000000000000000000;
+			remoteInfo = TRISATUbloxDriver;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		000000000000000000000120 /* TRISAT.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TRISAT.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -67,12 +100,35 @@
 		200000000000000000000026 /* OsnmaLiveViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OsnmaLiveViews.swift; sourceTree = "<group>"; };
 		200000000000000000000027 /* EuspaKeyDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuspaKeyDownloader.swift; sourceTree = "<group>"; };
 		200000000000000000000028 /* SessionLogWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLogWriter.swift; sourceTree = "<group>"; };
+		200000000000000000000029 /* SerialStreamFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SerialStreamFramer.swift; sourceTree = "<group>"; };
+		200000000000000000000030 /* IpadUsbGnssManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IpadUsbGnssManager.swift; sourceTree = "<group>"; };
+		300000000000000000000001 /* TRISATUbloxDriver.iig */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.iig; path = TRISATUbloxDriver.iig; sourceTree = "<group>"; };
+		300000000000000000000002 /* TRISATUbloxDriver.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = TRISATUbloxDriver.cpp; sourceTree = "<group>"; };
+		300000000000000000000003 /* TRISATUbloxUserClient.iig */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.iig; path = TRISATUbloxUserClient.iig; sourceTree = "<group>"; };
+		300000000000000000000004 /* TRISATUbloxUserClient.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = TRISATUbloxUserClient.cpp; sourceTree = "<group>"; };
+		300000000000000000000005 /* TrisatUbloxShared.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TrisatUbloxShared.h; sourceTree = "<group>"; };
+		300000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		300000000000000000000007 /* TRISATUbloxDriver.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TRISATUbloxDriver.entitlements; sourceTree = "<group>"; };
+		200000000000000000000031 /* TRISAT-iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "TRISAT-iOS.entitlements"; sourceTree = "<group>"; };
+		200000000000000000000032 /* TRISAT-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "TRISAT-Bridging-Header.h"; sourceTree = "<group>"; };
+		300000000000000000000010 /* TRISATUbloxDriver.dext */ = {isa = PBXFileReference; explicitFileType = "wrapper.driver-extension"; includeInIndex = 0; path = TRISATUbloxDriver.dext; sourceTree = BUILT_PRODUCTS_DIR; };
+		300000000000000000000011 /* DriverKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = DriverKit.framework; path = System/DriverKit/System/Library/Frameworks/DriverKit.framework; sourceTree = SDKROOT; };
+		300000000000000000000012 /* USBDriverKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = USBDriverKit.framework; path = System/DriverKit/System/Library/Frameworks/USBDriverKit.framework; sourceTree = SDKROOT; };
+		200000000000000000000033 /* RtlSdrInterferenceMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RtlSdrInterferenceMonitor.swift; sourceTree = "<group>"; };
+		200000000000000000000034 /* RfInterferenceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RfInterferenceViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		000000000000000130000000 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+			);
+		};
+		320000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+				310000000000000000000011 /* DriverKit.framework in Frameworks */,
+				310000000000000000000012 /* USBDriverKit.framework in Frameworks */,
 			);
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -82,6 +138,8 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000010 /* TRISAT */,
+				300000000000000000000020 /* TRISATUbloxDriver */,
+				300000000000000000000021 /* Frameworks */,
 				000000000000000000000020 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -117,6 +175,12 @@
 				200000000000000000000026 /* OsnmaLiveViews.swift */,
 				200000000000000000000027 /* EuspaKeyDownloader.swift */,
 				200000000000000000000028 /* SessionLogWriter.swift */,
+				200000000000000000000029 /* SerialStreamFramer.swift */,
+				200000000000000000000030 /* IpadUsbGnssManager.swift */,
+				200000000000000000000034 /* RfInterferenceViews.swift */,
+				200000000000000000000033 /* RtlSdrInterferenceMonitor.swift */,
+				200000000000000000000031 /* TRISAT-iOS.entitlements */,
+				200000000000000000000032 /* TRISAT-Bridging-Header.h */,
 			);
 			path = TRISAT;
 			sourceTree = "<group>";
@@ -125,8 +189,32 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000120 /* TRISAT.app */,
+				300000000000000000000010 /* TRISATUbloxDriver.dext */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		300000000000000000000020 /* TRISATUbloxDriver */ = {
+			isa = PBXGroup;
+			children = (
+				300000000000000000000001 /* TRISATUbloxDriver.iig */,
+				300000000000000000000002 /* TRISATUbloxDriver.cpp */,
+				300000000000000000000003 /* TRISATUbloxUserClient.iig */,
+				300000000000000000000004 /* TRISATUbloxUserClient.cpp */,
+				300000000000000000000005 /* TrisatUbloxShared.h */,
+				300000000000000000000006 /* Info.plist */,
+				300000000000000000000007 /* TRISATUbloxDriver.entitlements */,
+			);
+			path = TRISATUbloxDriver;
+			sourceTree = "<group>";
+		};
+		300000000000000000000021 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				300000000000000000000011 /* DriverKit.framework */,
+				300000000000000000000012 /* USBDriverKit.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -139,13 +227,33 @@
 				000000000000000120000000 /* Sources */,
 				000000000000000130000000 /* Frameworks */,
 				000000000000000140000000 /* Resources */,
+				320000000000000000000003 /* Embed System Extensions */,
 			);
 			buildRules = (
+			);
+			dependencies = (
+				320000000000000000000005 /* PBXTargetDependency */,
 			);
 			name = TRISAT;
 			productName = TRISAT;
 			productReference = 000000000000000000000120 /* TRISAT.app */;
 			productType = "com.apple.product-type.application";
+		};
+		330000000000000000000000 /* TRISATUbloxDriver */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 330000000000000000000003 /* Build configuration list for PBXNativeTarget "TRISATUbloxDriver" */;
+			buildPhases = (
+				320000000000000000000001 /* Sources */,
+				320000000000000000000002 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TRISATUbloxDriver;
+			productName = TRISATUbloxDriver;
+			productReference = 300000000000000000000010 /* TRISATUbloxDriver.dext */;
+			productType = "com.apple.product-type.driver-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -159,6 +267,9 @@
 				TargetAttributes = {
 					000000000000000100000000 = {
 						CreatedOnToolsVersion = 26.3;
+					};
+					330000000000000000000000 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -177,6 +288,7 @@
 			projectRoot = "";
 			targets = (
 				000000000000000100000000 /* TRISAT */,
+				330000000000000000000000 /* TRISATUbloxDriver */,
 			);
 		};
 /* End PBXProject section */
@@ -221,9 +333,31 @@
 				100000000000000000000026 /* OsnmaLiveViews.swift in Sources */,
 				100000000000000000000027 /* EuspaKeyDownloader.swift in Sources */,
 				100000000000000000000028 /* SessionLogWriter.swift in Sources */,
+				100000000000000000000029 /* SerialStreamFramer.swift in Sources */,
+				100000000000000000000030 /* IpadUsbGnssManager.swift in Sources */,
+				100000000000000000000034 /* RfInterferenceViews.swift in Sources */,
+				100000000000000000000033 /* RtlSdrInterferenceMonitor.swift in Sources */,
+			);
+		};
+		320000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				310000000000000000000001 /* TRISATUbloxDriver.iig in Sources */,
+				310000000000000000000002 /* TRISATUbloxDriver.cpp in Sources */,
+				310000000000000000000003 /* TRISATUbloxUserClient.iig in Sources */,
+				310000000000000000000004 /* TRISATUbloxUserClient.cpp in Sources */,
 			);
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		320000000000000000000005 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = 330000000000000000000000 /* TRISATUbloxDriver */;
+			targetProxy = 320000000000000000000004 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		000000000000000011000000 /* Debug configuration for PBXProject "TRISAT" */ = {
@@ -331,6 +465,12 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-framework",
+					IOKit,
+				);
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "TRISAT/TRISAT-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
@@ -380,6 +520,7 @@
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SWIFT_OBJC_BRIDGING_HEADER = "TRISAT/TRISAT-Bridging-Header.h";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -395,6 +536,12 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-framework",
+					IOKit,
+				);
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "TRISAT/TRISAT-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
@@ -444,12 +591,49 @@
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SWIFT_OBJC_BRIDGING_HEADER = "TRISAT/TRISAT-Bridging-Header.h";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2,7";
+			};
+			name = Release;
+		};
+		330000000000000000000001 /* Debug configuration for PBXNativeTarget "TRISATUbloxDriver" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = TRISATUbloxDriver/TRISATUbloxDriver.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DRIVERKIT_DEPLOYMENT_TARGET = 23.0;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TRISATUbloxDriver/Info.plist;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jreyes13.TRISAT.UbloxDriver;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				RUN_CLANG_STATIC_ANALYZER = YES;
+				SDKROOT = driverkit;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		330000000000000000000002 /* Release configuration for PBXNativeTarget "TRISATUbloxDriver" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = TRISATUbloxDriver/TRISATUbloxDriver.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DRIVERKIT_DEPLOYMENT_TARGET = 23.0;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TRISATUbloxDriver/Info.plist;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jreyes13.TRISAT.UbloxDriver;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				RUN_CLANG_STATIC_ANALYZER = YES;
+				SDKROOT = driverkit;
+				SKIP_INSTALL = YES;
 			};
 			name = Release;
 		};
@@ -469,6 +653,14 @@
 			buildConfigurations = (
 				000000000000000111000000 /* Debug configuration for PBXNativeTarget "TRISAT" */,
 				000000000000000112000000 /* Release configuration for PBXNativeTarget "TRISAT" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		330000000000000000000003 /* Build configuration list for PBXNativeTarget "TRISATUbloxDriver" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				330000000000000000000001 /* Debug configuration for PBXNativeTarget "TRISATUbloxDriver" */,
+				330000000000000000000002 /* Release configuration for PBXNativeTarget "TRISATUbloxDriver" */,
 			);
 			defaultConfigurationName = Release;
 		};

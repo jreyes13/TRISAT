@@ -9,21 +9,27 @@ struct SettingsView: View {
     @State private var showBlePickerSheet: Bool = false
     @State private var selectedBleDeviceName: String = ""
     @State private var selectedBridgeOption: Int = 1
+    @ObservedObject var rfMonitor: RtlSdrInterferenceMonitor
 
     #if os(macOS)
     @ObservedObject var macSerialManager: MacSerialPortManager
 
-    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), macSerialManager: MacSerialPortManager = MacSerialPortManager()) {
+    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), macSerialManager: MacSerialPortManager = MacSerialPortManager(), rfMonitor: RtlSdrInterferenceMonitor = RtlSdrInterferenceMonitor()) {
+        self.rfMonitor = rfMonitor
         self.bluetoothManager = bluetoothManager
         self.viewModel = viewModel
         self.telemetryBridge = telemetryBridge
         self.macSerialManager = macSerialManager
     }
     #else
-    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge()) {
+    @ObservedObject var usbManager: IpadUsbGnssManager
+
+    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), usbManager: IpadUsbGnssManager = IpadUsbGnssManager(), rfMonitor: RtlSdrInterferenceMonitor = RtlSdrInterferenceMonitor()) {
+        self.rfMonitor = rfMonitor
         self.bluetoothManager = bluetoothManager
         self.viewModel = viewModel
         self.telemetryBridge = telemetryBridge
+        self.usbManager = usbManager
     }
     #endif
 
@@ -274,7 +280,15 @@ struct SettingsView: View {
             macSerialSection
 
             Divider()
+            #else
+            ipadUsbSection
+
+            Divider()
             #endif
+
+            RfInterferenceSettingsSection(monitor: rfMonitor)
+
+            Divider()
 
             HStack {
                 Image(systemName: "antenna.radiowaves.left.and.right")
@@ -543,6 +557,67 @@ struct SettingsView: View {
     }
 
     // MARK: - Section: macOS Hardware Serial Ports
+
+    #if os(iOS)
+    // MARK: - u-blox receiver on USB-C (DriverKit, M-series iPad)
+
+    private var ipadUsbSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "cable.connector.horizontal")
+                    .foregroundColor(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("u-blox Receiver on USB-C (DriverKit)")
+                        .font(.tSubheadline)
+                        .fontWeight(.bold)
+                    Text("ZED-F9P / NEO-M8 plugged into an M-series iPad")
+                        .font(.tCaption2)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Text(usbManager.isConnected ? "CONNECTED" : "NOT CONNECTED")
+                    .font(.scaled(size: 9, weight: .bold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(usbManager.isConnected ? Color.green.opacity(0.2) : Color.secondary.opacity(0.15))
+                    .foregroundColor(usbManager.isConnected ? .green : .secondary)
+                    .cornerRadius(6)
+            }
+
+            Text(usbManager.statusText)
+                .font(.tCaption2)
+                .foregroundColor(usbManager.isConnected ? .green : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if case .unsupported(let reason) = usbManager.state {
+                Text(reason)
+                    .font(.tCaption2)
+                    .foregroundColor(.orange)
+            } else if usbManager.isConnected {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Receiver firmware: \(usbManager.receiverFirmware.isEmpty ? "— (no UBX-MON-VER reply yet)" : usbManager.receiverFirmware)")
+                    Text("Galileo E1 SFRBX pages: \(usbManager.galileoPages) · CRC OK: \(usbManager.galileoCrcOkPages) · OSNMA ≠ 0: \(usbManager.galileoOsnmaPages)")
+                    Text("RAWX epochs: \(usbManager.rawxEpochs) · received \(usbManager.bytesReceived / 1024) KiB\(usbManager.droppedBytes > 0 ? " · dropped \(usbManager.droppedBytes) bytes" : "")")
+                }
+                .font(.tCaption2)
+                .foregroundColor(.secondary)
+
+                HStack(spacing: 8) {
+                    Button("Enable SFRBX + RAWX") { usbManager.configureForOsnma() }
+                    Button("🇪🇺 Galileo Only") { usbManager.configureGalileoOnly() }
+                    Button("🛰️ Multi-GNSS") { usbManager.configureAllConstellations() }
+                }
+                .font(.tCaption2)
+                .buttonStyle(.bordered)
+            } else {
+                Text("First use: plug the receiver in, then allow TRISAT in Settings › General › Drivers. Use a powered USB-C hub to connect the receiver and the RTL-SDR at the same time.")
+                    .font(.tCaption2)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+    #endif
 
     #if os(macOS)
     private var macSerialSection: some View {

@@ -1,0 +1,41 @@
+//
+//  TRISATUbloxDriver.iig
+//  DriverKit driver for the USB CDC-ACM data interface of u-blox GNSS receivers (ZED-F9P, NEO-M8, ...)
+//  on M-series iPads. It reads the bulk IN endpoint into a ring buffer shared with the TRISAT app
+//  and writes UBX configuration commands to the bulk OUT endpoint.
+//
+
+#ifndef TRISATUbloxDriver_h
+#define TRISATUbloxDriver_h
+
+#include <Availability.h>
+#include <DriverKit/IOService.iig>
+#include <DriverKit/IOBufferMemoryDescriptor.iig>
+#include <USBDriverKit/IOUSBHostInterface.iig>
+#include <USBDriverKit/IOUSBHostPipe.iig>
+
+class TRISATUbloxDriver: public IOService
+{
+public:
+    virtual bool init() override;
+    virtual void free() override;
+
+    virtual kern_return_t Start(IOService * provider) override;
+    virtual kern_return_t Stop(IOService * provider) override;
+    virtual kern_return_t NewUserClient(uint32_t type, IOUserClient ** userClient) override;
+
+    /// The ring buffer shared with the app (+1 retain).
+    virtual kern_return_t CopyRingBuffer(IOBufferMemoryDescriptor ** ring) LOCALONLY;
+    /// Synchronous write to the bulk OUT endpoint.
+    virtual kern_return_t WriteBytes(const uint8_t * bytes, uint32_t length) LOCALONLY;
+    /// [0] bytes received, [1] completed reads, [2] read errors, [3] idProduct.
+    virtual void GetStatus(uint64_t * status4) LOCALONLY;
+
+protected:
+    virtual void ReadComplete(OSAction * action TARGET,
+                              IOReturn status,
+                              uint32_t actualByteCount,
+                              uint64_t completionTimestamp) TYPE(IOUSBHostPipe::CompleteAsyncIO);
+};
+
+#endif /* TRISATUbloxDriver_h */

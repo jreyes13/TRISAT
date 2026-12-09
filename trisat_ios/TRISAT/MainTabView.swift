@@ -6,7 +6,10 @@ struct MainTabView: View {
     @StateObject private var telemetryBridge: GnssTelemetryBridge
     #if os(macOS)
     @StateObject private var macSerialManager = MacSerialPortManager()
+    #else
+    @StateObject private var usbManager = IpadUsbGnssManager()
     #endif
+    @StateObject private var rfMonitor = RtlSdrInterferenceMonitor()
     @State private var selectedTab: Int = 0
     
     init() {
@@ -38,7 +41,7 @@ struct MainTabView: View {
                 .tag(1)
 
             // Tab 3: Threat Analysis
-            ThreatAnalysisView(viewModel: viewModel, telemetryBridge: telemetryBridge)
+            ThreatAnalysisView(viewModel: viewModel, telemetryBridge: telemetryBridge, rfMonitor: rfMonitor)
                 .tabItem {
                     Image(systemName: "exclamationmark.shield.fill")
                     Text("Threat Analysis")
@@ -47,14 +50,14 @@ struct MainTabView: View {
 
             // Tab 4: Settings & Logs
             #if os(macOS)
-            SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge, macSerialManager: macSerialManager)
+            SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge, macSerialManager: macSerialManager, rfMonitor: rfMonitor)
                 .tabItem {
                     Image(systemName: "gearshape.fill")
                     Text("Settings")
                 }
                 .tag(3)
             #else
-            SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge)
+            SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge, usbManager: usbManager, rfMonitor: rfMonitor)
                 .tabItem {
                     Image(systemName: "gearshape.fill")
                     Text("Settings")
@@ -65,6 +68,7 @@ struct MainTabView: View {
         .accentColor(.cyan)
         .onAppear {
             telemetryBridge.configure(viewModel: viewModel, bluetoothManager: bluetoothManager)
+            rfMonitor.onLog = { line in viewModel.logSystem(line) }
             #if os(macOS)
             macSerialManager.onLineReceived = { line in
                 DispatchQueue.main.async {
@@ -116,6 +120,43 @@ struct MainTabView: View {
             }
 
             macSerialManager.refreshPortsAndAutoConnect()
+            #else
+            // u-blox receiver on USB-C through the TRISATUbloxDriver DriverKit extension (M-series iPad).
+            // Like the macOS serial port it feeds Mode 1; Mode 1 is selected only on the connection transition.
+            usbManager.onConnected = {
+                guard !telemetryBridge.isSdrEngineRunning else { return }
+                if viewModel.selectedMode == 0 {
+                    viewModel.selectedMode = 1
+                }
+                bluetoothManager.isConnected = true
+                bluetoothManager.connectedPeripheralName = "u-blox receiver (USB-C)"
+                viewModel.logSystem("[USB] u-blox receiver connected over USB-C (DriverKit)")
+            }
+            usbManager.onDisconnected = {
+                if bluetoothManager.connectedPeripheralName == "u-blox receiver (USB-C)" {
+                    bluetoothManager.isConnected = false
+                    bluetoothManager.connectedPeripheralName = "None"
+                }
+                viewModel.logSystem("[USB] u-blox receiver disconnected")
+                viewModel.resetHardwareTelemetry()
+            }
+            usbManager.onLineReceived = { line in
+                guard viewModel.selectedMode == 1 else { return }
+                if bluetoothManager.nmeaSentences.count >= 100 {
+                    bluetoothManager.nmeaSentences.removeFirst()
+                }
+                bluetoothManager.nmeaSentences.append(line)
+                bluetoothManager.onNmeaLineReceived?(line)
+            }
+            usbManager.onInavFrameReceived = { msg in
+                guard viewModel.selectedMode == 1 else { return }
+                viewModel.handleInavMessage(msg)
+            }
+            usbManager.onRawxReceived = { epoch, frameHex in
+                guard viewModel.selectedMode == 1 else { return }
+                viewModel.handleRawxEpoch(epoch, rawHex: frameHex)
+            }
+            usbManager.start()
             #endif
         }
     }

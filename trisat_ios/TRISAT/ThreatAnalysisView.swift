@@ -3,9 +3,11 @@ import SwiftUI
 struct ThreatAnalysisView: View {
     @ObservedObject var viewModel: GnssViewModel
     @ObservedObject var telemetryBridge: GnssTelemetryBridge
+    @ObservedObject var rfMonitor: RtlSdrInterferenceMonitor
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
 
-    init(viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge()) {
+    init(viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), rfMonitor: RtlSdrInterferenceMonitor = RtlSdrInterferenceMonitor()) {
+        self.rfMonitor = rfMonitor
         self.viewModel = viewModel
         self.telemetryBridge = telemetryBridge
     }
@@ -86,6 +88,10 @@ struct ThreatAnalysisView: View {
 
                     // MARK: - Live OSNMA verification on the device (local EUSPA keys)
                     OsnmaLiveEventsCard(viewModel: viewModel)
+                        .padding(.horizontal, 16)
+
+                    // MARK: - RF interference monitor (RTL-SDR through rtl_tcp)
+                    RfInterferenceCard(monitor: rfMonitor)
                         .padding(.horizontal, 16)
 
                     // MARK: - 6 Real-Time Threat Diagnostic Cards (2 Columns on Mac/iPad)
@@ -604,11 +610,15 @@ struct ThreatAnalysisView: View {
         let avgCno = viewModel.displayedSatellites.isEmpty
             ? 0
             : viewModel.displayedSatellites.map { $0.cno }.reduce(0, +) / viewModel.displayedSatellites.count
-        let isJamming = viewModel.simulatedThreatMode == .jamming || (!viewModel.displayedSatellites.isEmpty && avgCno < 25)
+        let rfAlert = rfMonitor.level == .interference
+        let isJamming = viewModel.simulatedThreatMode == .jamming || (!viewModel.displayedSatellites.isEmpty && avgCno < 25) || rfAlert
 
-        let details = isJamming
+        var details = isJamming && !rfAlert
             ? "CRITICAL: Average C/N0 dropped to \(avgCno) dB-Hz (+18 dB RF noise floor surge). Automatic Gain Control (AGC) saturated; \(viewModel.displayedSatellites.filter { !$0.usedInFix }.count) SVs lost tracking lock."
-            : "Average C/N0 SNR: \(avgCno) dB-Hz across \(viewModel.displayedSatellites.count) visible satellites. Front-end AGC gain and noise floor within nominal margins."
+            : "Average C/N0 SNR: \(avgCno) dB-Hz across \(viewModel.displayedSatellites.count) visible satellites."
+        if rfMonitor.isConnected {
+            details += " RTL-SDR monitor: \(rfMonitor.level.rawValue)" + (rfMonitor.levelDetail.isEmpty ? "." : " (\(rfMonitor.levelDetail)).")
+        }
 
         return ThreatMetricCard(
             title: "Jamming & RF Interference",
