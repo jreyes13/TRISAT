@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from ..config import GNSS_BANDS
 from ..receiver import TrisatSdrReceiver
+from .web_pages import HARDWARE_HTML, OSNMA_KEYS_HTML
 
 
 DASHBOARD_HTML = """<!DOCTYPE html>
@@ -153,7 +154,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <h1>🛰️ TRISAT-SDR — Multi-Band GNSS Software Receiver</h1>
     <p>Portable SDR Baseband Engine (macOS · GNU/Linux · Windows) | Dual-HackRF Synchronized (E1 OSNMA + E5 AltBOC + E6 HAS)</p>
   </div>
-  <div style="display:flex; gap:10px; align-items:center;">
+  <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+    <a href="/" style="text-decoration:none; color:#22d3ee; background:rgba(6,182,212,0.2); border:1px solid #06b6d4; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:700;">Live Cockpit</a>
+    <a href="/hardware" style="text-decoration:none; color:#f1f5f9; background:#1e293b; border:1px solid #334155; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:600;">Hardware &amp; Platforms</a>
+    <a href="/osnma-keys" style="text-decoration:none; color:#f1f5f9; background:#1e293b; border:1px solid #334155; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:600;">OSNMA Keys (EUSPA)</a>
     <span class="badge badge-amber">SIMULATED DATA</span>
     <span id="fixBadge" class="badge badge-cyan">INITIALIZING...</span>
     <span id="epochBadge" class="badge badge-cyan">EPOCH 0</span>
@@ -551,6 +555,10 @@ class TrisatWebDashboardServer:
                 path = urlsplit(self.path).path
                 if path == "/":
                     self.respond(200, DASHBOARD_HTML.encode("utf-8"), "text/html; charset=utf-8")
+                elif path == "/hardware":
+                    self.respond(200, HARDWARE_HTML.encode("utf-8"), "text/html; charset=utf-8")
+                elif path == "/osnma-keys":
+                    self.respond(200, OSNMA_KEYS_HTML.encode("utf-8"), "text/html; charset=utf-8")
                 elif path == "/api/status":
                     self.respond_json(200, receiver_ref.get_status_snapshot(), cors=True)
                 else:

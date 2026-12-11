@@ -8,6 +8,37 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-11 · Google Antigravity (Gemini) · Web Home landing tab, enhanced Log Analyzer, Hardware & Keys + deploy (`trisat_web`)
+- **Changed:**
+  - `trisat_web/src/components/LandingHome.tsx`, `Navbar.tsx`, `App.tsx`: integrated the landing page as the default `home` tab inside the React SPA (instead of the separate `portada/` static page), with prominent CTAs for **Upload & Analyze Session Log**, **Launch Mission Planner**, **Downloads (APK · WIN · EUSPA)**, and **Hardware & Keys**, plus Triad Architecture & OSNMA Trust Model cards.
+  - `trisat_web/src/core/orbitMath.ts`: extracted `calculateSatellitesAtTime` to compute SGP4 satellite visibility at an exact UTC `Date` (reused by `calculateSatellitesForEpoch`).
+  - `trisat_web/src/components/logAnalysis.ts`: added `firstGga`, NMEA `GSV` parsing per constellation (ordered **Galileo first**, then GPS, BeiDou, GLONASS), `osnmaBySv` per-SV counts (`inavPages`, `tagsOk`, `tagsFail`, `ephOk`, `maxCn0`), and `skyComparison` comparing observed PRNs against the SGP4 Mission Planner sky (10° elevation mask) at the session's position and midpoint time.
+  - `trisat_web/src/components/LogAnalyzer.tsx`: added the **Session Story** summary cards (app start/duration, first GGA fix, first OSNMA-authenticated Galileo fix, observed constellations with Galileo first), **Constellations & Mission Planner Sky Comparison** (showing expected vs observed and missing/obstructed satellites with Az/El), and the **Galileo Per-Satellite OSNMA Status** table.
+  - `trisat_web/src/components/Downloads.tsx`, `HardwareAndKeys.tsx`: removed direct public download buttons for the EUSPA XML files from the web UI and directed human visitors to the official GSC portal (`https://www.gsc-europa.eu/galileo/services/galileo-open-service-navigation-message-authentication-osnma/galileo-osnma-idd`), while keeping `/downloads/euspa/manifest.json` + XMLs on the server for in-app fetching (`EuspaKeyDownloader.swift`).
+  - `trisat_web/src/components/Navbar.tsx`, `LandingHome.tsx`, `DocumentationHub.tsx`, `App.tsx`, `index.css`: simplified the top header (logo, **Docs & HW**, **Downloads**, **Dark/Light** toggle, `jreyes13.net`), fixed `trisat_logo.png` aspect ratio (`w-auto object-contain`), removed duplicate hero buttons, clearly labelled **Live Cockpit** and **Anti-Spoofing Lab** as simulated demos, and added `DocumentationHub` covering OSNMA cryptography, Galileo PVT solver, hardware compatibility, and links to all `docs/*.md` manuals on GitHub.
+- **Verified:**
+  - `cd trisat_web && npm run build` (`tsc && vite build`) passes cleanly (0 errors; `dist/downloads/euspa/` verified present).
+  - Deployed `trisat_web/dist/` to `trisat.jreyes13.net` via `deploy-gemini` (without `--delete`, with `index.html.bak-20261211` backup).
+  - Verified HTTP `200` on `/`, `/downloads/euspa/manifest.json`, `/downloads/euspa/OSNMA_PublicKey_20251210100000_newPKID_2.xml`, and `/downloads/trisat-latest.apk`.
+- **Not verified:**
+  - Live browser test on a real multi-constellation session log.
+- **Follow-ups:**
+  - Maintainer to commit/push local changes when ready (per `AGENTS.md` §3.6).
+
+
+### 2026-12-09 (night) · Google Antigravity (Gemini) · Hardware & OSNMA Keys pages on trisat_web, trisat_sdr and docs
+- **Changed:**
+  - `trisat_web/src/components/HardwareAndKeys.tsx`, `Navbar.tsx`, `App.tsx`: added the **Hardware & Keys** tab (`hardware` in `ActiveTab`) covering macOS, Windows, GNU/Linux, Android (HAL + USB-C OTG + GPSTest links, `BITWISE_VERIFIED`), iPad M-series (`USBDriverKit` `.dext`), iPhone (no generic USB serial), **Septentrio mosaic-H** Dev Kit, **u-blox ZED-F9P** + ESP32/Arduino bridge, BLE bandwidth/pacing limitations (`1 frame / 1200 ms`, no `RAWX` over BLE), pending hardware (**Raspberry Pi 4 + Uputronics ZED-F9P HAT Rev 1.3**, **RTL-SDR Blog V4**, **ADALM-Pluto**, **HackRF One + PortaPack H2M**, and completing RF accessories), plus the public **Galileo OSNMA Keys & EUSPA** guide linked to the **Downloads** tab.
+  - `trisat_sdr/ui/web_pages.py`, `trisat_sdr/ui/web_dashboard.py`: added `/hardware` and `/osnma-keys` routes with matching header navigation.
+  - `docs/OSNMA_KEYS_GUIDE.md`, `docs/MULTIPLATFORM_USB_ARCHITECTURE.md`, `README.md`: documented public EUSPA OSNMA key files (`PublicKey` & `MerkleTree` XML) and updated the hardware roadmap.
+- **Verified:**
+  - Static code inspection of `HardwareAndKeys.tsx`, `Navbar.tsx`, `App.tsx`, `web_pages.py`, and `web_dashboard.py`.
+- **Not verified:**
+  - `cd trisat_web && npm run build` and `python -m unittest discover -s trisat_sdr/tests -v` were **not** run because `run_command` in this session is bound to a non-existent CWD (`/Users/jreyes13/Documents/GitHub/TRISAT`).
+  - **Not deployed** to `trisat.jreyes13.net` yet for the same reason.
+- **Follow-ups:**
+  - Run `cd /Users/jreyes13/GitHub/TRISAT/trisat_web && npm run build` and deploy `dist/` via `deploy-gemini` (without `--delete`, per `docs/WEBSITE_GUIDE.md` §4).
+
 ### 2026-12-09 (evening) · Claude Code · iPad field test, weak-signal mode, website deploy — handover to Gemini for the web
 - **Changed:**
   - `ios`: optional **30 dB-Hz weak-signal mode** for the Galileo-only authenticated position (`GalileoPvtSolver.weakSignalMinCnoDbHz`, `GnssViewModel.acceptWeakSignals` persisted in `UserDefaults` as `authPvtAcceptWeakSignals`, toggle in *Settings › OSNMA Trust Anchors*). Off by default (35 dB-Hz). The threshold appears on the position card, in NO FIX reasons and in the first-fix log line. Windows `Trisat.Core` still uses a fixed 35 dB-Hz.

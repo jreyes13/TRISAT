@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Navbar, ActiveTab } from './components/Navbar';
 import { Skyplot } from './components/Skyplot';
 import { SignalSpectrum } from './components/SignalSpectrum';
@@ -6,7 +6,9 @@ import { MissionPlanner } from './components/MissionPlanner';
 import { ThreatAnalysis } from './components/ThreatAnalysis';
 import { InavTerminal } from './components/InavTerminal';
 import { Downloads } from './components/Downloads';
+import { DocumentationHub } from './components/DocumentationHub';
 import { LogAnalyzerPanel } from './components/LogAnalyzer';
+import { LandingHome } from './components/LandingHome';
 import { LOCATION_PRESETS, generate24HourForecast, calculateSatellitesForEpoch, calculateDop } from './core/orbitMath';
 import { MissionConfig, Satellite, ThreatState, ConstellationType } from './types/gnss';
 import {
@@ -27,7 +29,25 @@ import {
 } from 'lucide-react';
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('planner');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('trisat_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('trisat_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   // Mission Planner Configuration State
   const [missionConfig, setMissionConfig] = useState<MissionConfig>({
@@ -135,13 +155,29 @@ export const App: React.FC = () => {
       <Navbar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl mx-auto w-full p-4 lg:p-8 space-y-6">
 
-        {/* Constellation Toggle Filter Chips (Always accessible) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/40 p-3 rounded-2xl border border-slate-800/80">
+        {/* Back to Home breadcrumb when inside any sub-view */}
+        {activeTab !== 'home' && (
+          <div>
+            <button
+              onClick={() => setActiveTab('home')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-xs font-mono text-slate-300 hover:text-white transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Back to Home</span>
+            </button>
+          </div>
+        )}
+
+        {/* Constellation Toggle Filter Chips (Planner, Cockpit & Threats) */}
+        {(activeTab === 'planner' || activeTab === 'cockpit' || activeTab === 'threats') && (
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/40 p-3 rounded-2xl border border-slate-800/80">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               Constellations:
@@ -198,6 +234,10 @@ export const App: React.FC = () => {
             <span>Visible: <strong className="text-white">{visibleSatsCount} Sats</strong></span>
           </div>
         </div>
+        )}
+
+        {/* TAB 0: LANDING HOME */}
+        {activeTab === 'home' && <LandingHome onSelectTab={setActiveTab} />}
 
         {/* TAB 1: MISSION PLANNER */}
         {activeTab === 'planner' && (
@@ -574,7 +614,12 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 5: Session log analyzer (client-side only) */}
+        {/* Tab 5: Documentation, Algorithms, Hardware & OSNMA Keys */}
+        {activeTab === 'hardware' && (
+          <DocumentationHub onOpenDownloads={() => setActiveTab('downloads')} />
+        )}
+
+        {/* Tab 6: Session log analyzer (client-side only) */}
         {activeTab === 'logs' && <LogAnalyzerPanel />}
 
         {/* Tab 6: Downloads (Android APK, Windows build, EUSPA XML mirror) */}

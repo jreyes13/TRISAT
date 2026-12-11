@@ -123,18 +123,31 @@ export function calculateSatellitesForEpoch(
   activeConstellations: Record<ConstellationType, boolean>,
   baseDate?: Date
 ): Satellite[] {
-  const tles = parseAllTles();
-  const satellites: Satellite[] = [];
-
-  // Determine calculation epoch
   const epoch = baseDate ? new Date(baseDate.getTime()) : new Date();
   epoch.setUTCHours(hourOffset, 0, 0, 0);
+  return calculateSatellitesAtTime(latDeg, lonDeg, epoch, elevationMask, activeConstellations);
+}
+
+/**
+ * Computes satellite positions (Azimuth and Elevation) at an exact UTC Date
+ * using Vallado SGP4 orbital propagation from CelesTrak TLEs.
+ */
+export function calculateSatellitesAtTime(
+  latDeg: number,
+  lonDeg: number,
+  epoch: Date,
+  elevationMask: number,
+  activeConstellations: Record<ConstellationType, boolean>,
+  altKm = 0.735
+): Satellite[] {
+  const tles = parseAllTles();
+  const satellites: Satellite[] = [];
 
   const gmst = satellite.gstime(epoch);
   const observerGd = {
     latitude: satellite.degreesToRadians(latDeg),
     longitude: satellite.degreesToRadians(lonDeg),
-    height: 0.735 // km
+    height: altKm
   };
 
   for (const item of tles) {

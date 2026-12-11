@@ -172,38 +172,42 @@ export const Downloads: React.FC = () => {
           <span>EUSPA OSNMA trust files (PKID 2, applicable from 2025-12-10)</span>
         </h3>
         <p className="text-xs text-slate-300 leading-relaxed">
-          Mirror of the public OSNMA Merkle tree and public key published by EUSPA on the GSC website. This server is not a trust
-          anchor: every TRISAT app recomputes the Merkle root from the public key and rejects files that do not match. The
-          iPhone/iPad app only accepts the download if the root equals the one compiled into the app.
+          EUSPA OSNMA cryptographic files are <strong>not</strong> published as open downloads on this web page.
+          Human users should obtain the official <code>OSNMA_PublicKey_*.xml</code> and <code>OSNMA_MerkleTree_*.xml</code>{' '}
+          files directly from the{' '}
+          <a
+            className="text-cyan-400 underline"
+            href="https://www.gsc-europa.eu/galileo/services/galileo-open-service-navigation-message-authentication-osnma/galileo-osnma-idd"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            official EUSPA / GSC Galileo OSNMA Portal
+          </a>
+          .
         </p>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[euspa.merkleTree, euspa.publicKey].map((f) => (
-            <div key={f.fileName} className="space-y-2">
-              <a href={f.url} download={f.fileName} className={secondaryButton}>
-                <Download className="w-4 h-4 text-amber-400" />
-                <span className="truncate">{f.fileName}</span>
-              </a>
-              <Checksum value={f.sha256} />
-            </div>
-          ))}
-        </div>
-        <div className="text-[11px] text-slate-400 font-mono break-all">Merkle root {euspa.merkleRoot}</div>
+        <div className="text-[11px] text-slate-400 font-mono break-all">Pinned Merkle root {euspa.merkleRoot}</div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-300">
           <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
-            <strong className="text-white flex items-center gap-2"><Apple className="w-4 h-4" /> iPhone / iPad</strong>
+            <strong className="text-white flex items-center gap-2"><Apple className="w-4 h-4" /> In-App Fetch (iPhone / iPad / Mac)</strong>
             <p>
-              Settings → OSNMA Trust Anchors → <em>Download from trisat.jreyes13.net</em>. Or download both files here in Safari
-              (they land in Files → Downloads), then <em>Select EUSPA XML files</em> and pick both at once.
+              The TRISAT app can fetch the pinned trust files automatically via{' '}
+              <em>Settings → OSNMA Trust Anchors → Download from trisat.jreyes13.net</em>. The app recomputes the
+              Merkle root from the public key and only accepts files matching the root compiled into the app.
             </p>
           </div>
           <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
-            <strong className="text-white flex items-center gap-2"><ShieldCheck className="w-4 h-4" /> When EUSPA renews the keys</strong>
+            <strong className="text-white flex items-center gap-2"><ShieldCheck className="w-4 h-4" /> Manual Load &amp; Key Renewal</strong>
             <p>
-              A new Merkle tree changes the root. Download the new files from the{' '}
-              <a className="text-cyan-400 underline" href="https://www.gsc-europa.eu/gsc-products/OSNMA/PKI" target="_blank" rel="noopener noreferrer">
-                GSC OSNMA PKI page
+              When EUSPA renews the keys or for Windows/Linux/SDR offline replay, download the official XMLs from the{' '}
+              <a
+                className="text-cyan-400 underline"
+                href="https://www.gsc-europa.eu/galileo/services/galileo-open-service-navigation-message-authentication-osnma/galileo-osnma-idd"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                GSC OSNMA portal
               </a>{' '}
-              and load them by hand; the iOS download button refuses them until the app is updated.
+              and load them manually in TRISAT.
             </p>
           </div>
         </div>

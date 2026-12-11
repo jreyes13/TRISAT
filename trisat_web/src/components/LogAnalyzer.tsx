@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { FileSearch, Upload, ShieldCheck, ShieldAlert, ShieldQuestion, Clock, Lock, Satellite, MapPin, AlertTriangle } from 'lucide-react';
-import { analyzeFile, LogAnalysis, Stats } from './logAnalysis';
+import { FileSearch, Upload, ShieldCheck, ShieldAlert, ShieldQuestion, Clock, Lock, Satellite, MapPin, AlertTriangle, Compass, EyeOff } from 'lucide-react';
+import { analyzeFile, CONSTELLATION_ORDER, LogAnalysis, Stats } from './logAnalysis';
 
 const fmtUtc = (ms: number | null) => (ms === null ? '--' : new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z'));
 
@@ -190,6 +190,242 @@ export const LogAnalyzerPanel: React.FC = () => {
               </p>
             </div>
           </div>
+
+          {/* Session Story: App Start, Position Timing & Constellation Counts (Galileo first) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">App / Log Started</p>
+              <p className="text-sm font-mono font-bold text-white">{fmtUtc(a.firstUtc)}</p>
+              <p className="text-[11px] text-slate-400">
+                {a.firstUtc !== null && a.lastUtc !== null
+                  ? `Duration: ${fmtDuration(a.lastUtc - a.firstUtc)} (ended ${fmtUtc(a.lastUtc)})`
+                  : 'Single timestamp'}
+              </p>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">First Receiver Fix (GGA)</p>
+              <p className="text-sm font-mono font-bold text-white">
+                {a.firstGga ? fmtUtc(a.firstGga.utc) : 'Not reached'}
+              </p>
+              <p className="text-[11px] text-slate-400">
+                {a.firstGga && start !== null
+                  ? `+${fmtDuration(a.firstGga.utc - start)} after start · ${a.firstGga.lat.toFixed(4)}, ${a.firstGga.lon.toFixed(4)}`
+                  : 'No valid GGA fix in log'}
+              </p>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Authenticated Galileo Fix</p>
+              {(() => {
+                const pvtMs = a.milestones.find((m) => m.label === 'First OSNMA-authenticated position')?.utc ?? null;
+                return (
+                  <>
+                    <p className={`text-sm font-mono font-bold ${pvtMs !== null ? 'text-emerald-300' : 'text-slate-400'}`}>
+                      {pvtMs !== null ? fmtUtc(pvtMs) : 'Not reached'}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {pvtMs !== null && start !== null
+                        ? `+${fmtDuration(pvtMs - start)} after start · ${a.authPvt.fixes.toLocaleString('en-US')} fix(es)`
+                        : Object.keys(a.authPvt.noFixReasons)[0]
+                          ? `Top reason: ${Object.entries(a.authPvt.noFixReasons).sort((x, y) => y[1] - x[1])[0][0]}`
+                          : 'Needs ≥ 4 OSNMA-verified SVs + RAWX'}
+                    </p>
+                  </>
+                );
+              })()}
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Observed Constellations</p>
+              <p className="text-xs font-mono text-white leading-relaxed">
+                <span className="text-cyan-300 font-bold">GAL {a.constellations.galileo.observedPrns.length}</span>
+                {' · '}GPS {a.constellations.gps.observedPrns.length}
+                {' · '}BDS {a.constellations.beidou.observedPrns.length}
+                {' · '}GLO {a.constellations.glonass.observedPrns.length}
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Unique PRNs seen in NMEA GSV / I/NAV / OSNMA
+              </p>
+            </div>
+          </div>
+
+          {/* Constellation Breakdown & Mission Planner Sky Comparison (Galileo first) */}
+          <Card
+            title="Constellations & Mission Planner Sky Comparison"
+            icon={<Compass className="w-4 h-4 text-cyan-400" />}
+          >
+            {a.skyComparison ? (
+              <p className="text-xs text-slate-400">
+                Compared against SGP4 Mission Planner sky (bundled CelesTrak TLE cache,{' '}
+                <span className="font-mono text-slate-300">{a.skyComparison.elevationMaskDeg}°</span> elevation mask) at{' '}
+                <span className="font-mono text-slate-300">
+                  {a.skyComparison.lat.toFixed(4)}, {a.skyComparison.lon.toFixed(4)}
+                </span>{' '}
+                and <span className="font-mono text-slate-300">{fmtUtc(a.skyComparison.refUtc)}</span>.
+              </p>
+            ) : (
+              <p className="text-xs text-slate-400">
+                No position fix (GGA or AUTH-PVT) found in this log, so Mission Planner sky comparison is unavailable.
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
+              {CONSTELLATION_ORDER.map((c) => {
+                const obs = a.constellations[c];
+                const cmp = a.skyComparison?.byConstellation.find((x) => x.constellation === c);
+                const labelMap = { galileo: 'Galileo (E)', gps: 'GPS (G)', beidou: 'BeiDou (C)', glonass: 'GLONASS (R)' };
+                const isGal = c === 'galileo';
+                return (
+                  <div
+                    key={c}
+                    className={`rounded-xl border p-3.5 space-y-2 ${
+                      isGal ? 'border-cyan-500/40 bg-cyan-950/20' : 'border-slate-800 bg-slate-950/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className={`text-xs font-bold ${isGal ? 'text-cyan-300' : 'text-white'}`}>
+                        {labelMap[c]}
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {obs.observedPrns.length}
+                        {cmp ? ` / ${cmp.expectedPrns.length} exp.` : ' seen'}
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] font-mono text-slate-300 break-words">
+                      <span className="text-slate-500">Seen: </span>
+                      {obs.observedPrns.length > 0 ? obs.observedPrns.join(' ') : 'none'}
+                    </div>
+
+                    {obs.maxInView !== null && (
+                      <div className="text-[10px] text-slate-400">
+                        Max simultaneous in GSV: <span className="font-mono text-slate-200">{obs.maxInView}</span>
+                      </div>
+                    )}
+
+                    {cmp && (
+                      <div className="pt-1 border-t border-slate-800/80">
+                        {cmp.missingSvs.length === 0 ? (
+                          <p className="text-[11px] text-emerald-400">All expected SVs observed.</p>
+                        ) : (
+                          <div className="space-y-1">
+                            <p className="text-[11px] text-amber-300 flex items-center gap-1">
+                              <EyeOff className="w-3 h-3 shrink-0" />
+                              <span>Not seen ({cmp.missingSvs.length} — obstructed?):</span>
+                            </p>
+                            <div className="flex flex-wrap gap-1">
+                              {cmp.missingSvs.map((m) => (
+                                <span
+                                  key={m.prn}
+                                  className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono text-slate-300"
+                                  title={`Expected at ${m.elevation.toFixed(0)}° elevation, ${m.azimuth.toFixed(0)}° azimuth`}
+                                >
+                                  {m.prn} ({m.elevation.toFixed(0)}°/{m.azimuth.toFixed(0)}°)
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Per-Satellite Galileo Authentication Status */}
+          <Card title="Galileo Per-Satellite OSNMA Status" icon={<ShieldCheck className="w-4 h-4 text-emerald-400" />}>
+            {(() => {
+              const galCmp = a.skyComparison?.byConstellation.find((x) => x.constellation === 'galileo');
+              const missingMap = new Map((galCmp?.missingSvs ?? []).map((m) => [m.prn, m]));
+              const allGalPrns = Array.from(
+                new Set([
+                  ...a.constellations.galileo.observedPrns,
+                  ...(galCmp?.expectedPrns ?? []),
+                ])
+              ).sort();
+
+              if (allGalPrns.length === 0) {
+                return <p className="text-xs text-slate-500">No Galileo satellites observed or expected.</p>;
+              }
+
+              return (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-slate-500 text-left border-b border-slate-800">
+                        <th className="pb-2 pr-3 font-medium">SV</th>
+                        <th className="pb-2 pr-3 font-medium">Authentication Status</th>
+                        <th className="pb-2 pr-3 font-medium text-right">I/NAV</th>
+                        <th className="pb-2 pr-3 font-medium text-right">Tags OK / Fail</th>
+                        <th className="pb-2 pr-3 font-medium text-right">Eph OK</th>
+                        <th className="pb-2 pr-3 font-medium text-right">Max C/N0</th>
+                        <th className="pb-2 font-medium text-right">Sky Note</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {allGalPrns.map((prn) => {
+                        const sv = a.osnmaBySv[prn];
+                        const miss = missingMap.get(prn);
+                        let badge = 'TRACKED ONLY';
+                        let badgeCls = 'bg-slate-800 text-slate-300 border-slate-700';
+                        if (!sv && miss) {
+                          badge = 'NOT SEEN (EXPECTED)';
+                          badgeCls = 'bg-slate-900 text-slate-500 border-slate-800';
+                        } else if (sv) {
+                          if (sv.tagsOk > 0 && sv.tagsFail === 0) {
+                            badge = 'AUTHENTICATED';
+                            badgeCls = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+                          } else if (sv.tagsOk > 0 && sv.tagsFail > 0) {
+                            badge = 'MIXED TAGS';
+                            badgeCls = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+                          } else if (sv.tagsFail > 0) {
+                            badge = a.authenticatedSvs.length > 0 ? 'TAG FAILED (NOT IN SERVICE?)' : 'TAG FAILED';
+                            badgeCls = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+                          } else if (sv.inavPages > 0) {
+                            badge = 'I/NAV ONLY';
+                            badgeCls = 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20';
+                          }
+                        }
+
+                        return (
+                          <tr key={prn} className="border-b border-slate-800/60 last:border-0">
+                            <td className="py-1.5 pr-3 font-mono font-bold text-white">{prn}</td>
+                            <td className="py-1.5 pr-3">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-mono border ${badgeCls}`}>
+                                {badge}
+                              </span>
+                            </td>
+                            <td className="py-1.5 pr-3 font-mono text-right text-slate-300">
+                              {sv?.inavPages ?? 0}
+                            </td>
+                            <td className="py-1.5 pr-3 font-mono text-right">
+                              <span className="text-emerald-300">{sv?.tagsOk ?? 0}</span>
+                              <span className="text-slate-600"> / </span>
+                              <span className={(sv?.tagsFail ?? 0) > 0 ? 'text-rose-300 font-bold' : 'text-slate-400'}>
+                                {sv?.tagsFail ?? 0}
+                              </span>
+                            </td>
+                            <td className="py-1.5 pr-3 font-mono text-right text-slate-300">
+                              {sv?.ephOk ?? 0}
+                            </td>
+                            <td className="py-1.5 pr-3 font-mono text-right text-slate-300">
+                              {sv?.maxCn0 !== null && sv?.maxCn0 !== undefined ? `${sv.maxCn0} dB-Hz` : '--'}
+                            </td>
+                            <td className="py-1.5 font-mono text-right text-slate-400 text-[11px]">
+                              {miss ? `Expected ${miss.elevation.toFixed(0)}° el / ${miss.azimuth.toFixed(0)}° az` : 'Observed'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
+          </Card>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card title="Timeline" icon={<Clock className="w-4 h-4 text-cyan-400" />}>

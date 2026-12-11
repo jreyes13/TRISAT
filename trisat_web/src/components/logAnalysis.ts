@@ -1,6 +1,37 @@
-// Parser for TRISAT session logs (Windows / Linux desktop apps).
+// Parser for TRISAT session logs (Windows / Linux / iPad / Mac apps).
 // Line format: `2026-12-08T08:05:08.123Z [CATEGORY] message`; lines starting with `#` are headers.
 // Everything runs in the browser: the log is never uploaded.
+
+import { calculateSatellitesAtTime } from '../core/orbitMath';
+import { ConstellationType } from '../types/gnss';
+
+export const CONSTELLATION_ORDER: ConstellationType[] = ['galileo', 'gps', 'beidou', 'glonass'];
+
+export interface SvOsnmaSummary {
+  prn: string;
+  inavPages: number;
+  tagsOk: number;
+  tagsFail: number;
+  ephOk: number;
+  maxCn0: number | null;
+}
+
+export interface ConstellationSummary {
+  constellation: ConstellationType;
+  label: string;
+  observedPrns: string[];
+  maxInView: number | null;
+  expectedPrns: string[];
+  missingSvs: { prn: string; elevation: number; azimuth: number }[];
+}
+
+export interface SkyComparison {
+  refUtc: number;
+  lat: number;
+  lon: number;
+  elevationMaskDeg: number;
+  byConstellation: ConstellationSummary[];
+}
 
 export interface Milestone {
   label: string;
@@ -26,6 +57,7 @@ export interface LogAnalysis {
   categories: Record<string, number>;
   nmeaTypes: Record<string, number>;
   ggaQuality: Record<string, number>;
+  firstGga: { utc: number; lat: number; lon: number; alt: number; sats: number; quality: number } | null;
   lastGga: { lat: number; lon: number; alt: number; sats: number; quality: number } | null;
   inav: { total: number; crcOk: number; crcFail: number; simulated: number; bySv: Record<string, number>; byBand: Record<string, number> };
   rawxEpochs: number;
@@ -33,6 +65,9 @@ export interface LogAnalysis {
   krootRejections: string[];
   tagFailures: { utc: number; message: string }[];
   authenticatedSvs: string[];
+  osnmaBySv: Record<string, SvOsnmaSummary>;
+  constellations: Record<ConstellationType, { observedPrns: string[]; maxInView: number | null }>;
+  skyComparison: SkyComparison | null;
   statusTransitions: { utc: number; status: string; details: string }[];
   authPvt: {
     fixes: number;
@@ -92,6 +127,19 @@ export class LogAnalyzer {
   private hOff: number[] = [];
   private vOff: number[] = [];
   private svSet = new Set<string>();
+  private constelSets: Record<ConstellationType, Set<string>> = {
+    galileo: new Set<string>(),
+    gps: new Set<string>(),
+    beidou: new Set<string>(),
+    glonass: new Set<string>(),
+  };
+  private constelMaxInView: Record<ConstellationType, number | null> = {
+    galileo: null,
+    gps: null,
+    beidou: null,
+    glonass: null,
+  };
+  private osnmaBySvMap: Record<string, SvOsnmaSummary> = {};
   private lastStatus = '';
   private first: Record<string, { utc: number; detail?: string }> = {};
 
@@ -106,6 +154,7 @@ export class LogAnalyzer {
       categories: {},
       nmeaTypes: {},
       ggaQuality: {},
+      firstGga: null,
       lastGga: null,
       inav: { total: 0, crcOk: 0, crcFail: 0, simulated: 0, bySv: {}, byBand: {} },
       rawxEpochs: 0,
@@ -113,6 +162,14 @@ export class LogAnalyzer {
       krootRejections: [],
       tagFailures: [],
       authenticatedSvs: [],
+      osnmaBySv: {},
+      constellations: {
+        galileo: { observedPrns: [], maxInView: null },
+        gps: { observedPrns: [], maxInView: null },
+        beidou: { observedPrns: [], maxInView: null },
+        glonass: { observedPrns: [], maxInView: null },
+      },
+      skyComparison: null,
       statusTransitions: [],
       authPvt: {
         fixes: 0,
@@ -189,6 +246,13 @@ export class LogAnalyzer {
     }
   }
 
+  private ensureSv(prn: string): SvOsnmaSummary {
+    if (!this.osnmaBySvMap[prn]) {
+      this.osnmaBySvMap[prn] = { prn, inavPages: 0, tagsOk: 0, tagsFail: 0, ephOk: 0, maxCn0: null };
+    }
+    return this.osnmaBySvMap[prn];
+  }
+
   private rx(utc: number, msg: string) {
     this.mark('rx', utc);
     const s = msg.trim();
@@ -203,8 +267,48 @@ export class LogAnalyzer {
       const lat = nmeaLatLon(f[2], f[3]);
       const lon = nmeaLatLon(f[4], f[5]);
       if (q > 0 && lat !== null && lon !== null) {
-        this.a.lastGga = { lat, lon, alt: Number(f[9]), sats: Number(f[7]), quality: q };
+        const gga = { lat, lon, alt: Number(f[9]), sats: Number(f[7]), quality: q };
+        if (!this.a.firstGga) this.a.firstGga = { utc, ...gga };
+        this.a.lastGga = gga;
         this.mark('gga', utc);
+      }
+    } else if (type.endsWith('GSV') && f.length >= 4) {
+      const talker = type.slice(0, 2);
+      const constel: ConstellationType | null =
+        talker === 'GA' ? 'galileo' :
+        talker === 'GP' ? 'gps' :
+        talker === 'GB' || talker === 'BD' ? 'beidou' :
+        talker === 'GL' ? 'glonass' : null;
+      if (!constel) return;
+      const inView = Number(f[3]);
+      if (Number.isFinite(inView) && inView >= 0) {
+        const prev = this.constelMaxInView[constel];
+        if (prev === null || inView > prev) this.constelMaxInView[constel] = inView;
+      }
+      for (let i = 4; i + 3 < f.length; i += 4) {
+        const svNum = Number(f[i]);
+        if (!Number.isFinite(svNum) || svNum <= 0) continue;
+        let prn = '';
+        if (constel === 'galileo') prn = `E${String(svNum).padStart(2, '0')}`;
+        else if (constel === 'gps') {
+          if (svNum > 32) continue; // skip SBAS PRNs in GP talker
+          prn = `G${String(svNum).padStart(2, '0')}`;
+        } else if (constel === 'beidou') {
+          prn = `C${String(svNum).padStart(2, '0')}`;
+        } else if (constel === 'glonass') {
+          const slot = svNum > 64 ? svNum - 64 : svNum;
+          if (slot <= 0 || slot > 32) continue;
+          prn = `R${String(slot).padStart(2, '0')}`;
+        }
+        if (!prn) continue;
+        this.constelSets[constel].add(prn);
+        if (constel === 'galileo') {
+          const cn0 = Number(f[i + 3]);
+          if (Number.isFinite(cn0) && cn0 > 0) {
+            const sv = this.ensureSv(prn);
+            if (sv.maxCn0 === null || cn0 > sv.maxCn0) sv.maxCn0 = cn0;
+          }
+        }
       }
     }
   }
@@ -215,11 +319,16 @@ export class LogAnalyzer {
     if (simulated) io.simulated++;
     const m = /^E(\d{2})\s+(\S+)\s+WT(\d+)\s+CRC (OK|FAIL)/.exec(msg);
     if (!m) return;
-    inc(io.bySv, `E${m[1]}`);
+    const prn = `E${m[1]}`;
+    inc(io.bySv, prn);
     inc(io.byBand, m[2]);
+    if (!simulated) {
+      this.constelSets.galileo.add(prn);
+      this.ensureSv(prn).inavPages++;
+    }
     if (m[4] === 'OK') {
       io.crcOk++;
-      if (!simulated && m[2].toUpperCase() === 'GAL_E1') this.mark('inav', utc, `E${m[1]} WT${m[3]}`);
+      if (!simulated && m[2].toUpperCase() === 'GAL_E1') this.mark('inav', utc, `${prn} WT${m[3]}`);
     } else io.crcFail++;
   }
 
@@ -243,16 +352,32 @@ export class LogAnalyzer {
       case 'TagAuthenticated': {
         this.mark('tag', utc, msg.split(' · ')[1]);
         const sv = /·\s*(E\d{2})\s+ADKD/.exec(msg);
-        if (sv) this.svSet.add(sv[1]);
+        if (sv) {
+          this.svSet.add(sv[1]);
+          this.constelSets.galileo.add(sv[1]);
+          this.ensureSv(sv[1]).tagsOk++;
+        }
         break;
       }
-      case 'TagFailed':
+      case 'TagFailed': {
         if (this.a.tagFailures.length < 200) this.a.tagFailures.push({ utc, message: msg.slice(kind.length + 1).trim() });
+        const sv = /\b(E\d{2})\b/.exec(msg);
+        if (sv) {
+          this.constelSets.galileo.add(sv[1]);
+          this.ensureSv(sv[1]).tagsFail++;
+        }
         this.alert(utc, msg);
         break;
-      case 'EphemerisAuthenticated':
+      }
+      case 'EphemerisAuthenticated': {
         this.mark('eph', utc, msg.split(' · ')[1]);
+        const sv = /\b(E\d{2})\b/.exec(msg);
+        if (sv) {
+          this.constelSets.galileo.add(sv[1]);
+          this.ensureSv(sv[1]).ephOk++;
+        }
         break;
+      }
     }
   }
 
@@ -326,6 +451,61 @@ export class LogAnalyzer {
       );
     }
     a.authenticatedSvs = [...this.svSet].sort();
+    a.osnmaBySv = this.osnmaBySvMap;
+    for (const c of CONSTELLATION_ORDER) {
+      a.constellations[c] = {
+        observedPrns: [...this.constelSets[c]].sort(),
+        maxInView: this.constelMaxInView[c],
+      };
+    }
+
+    // Compare observed satellites against Mission Planner SGP4 sky at the session's position and midpoint time
+    const refPos = a.authPvt.mean ?? a.lastGga ?? a.firstGga;
+    const refUtc =
+      a.firstUtc !== null && a.lastUtc !== null
+        ? Math.round((a.firstUtc + a.lastUtc) / 2)
+        : a.firstUtc ?? a.firstGga?.utc ?? null;
+    if (refPos && refUtc !== null) {
+      const elevationMaskDeg = 10;
+      const expectedAll = calculateSatellitesAtTime(
+        refPos.lat,
+        refPos.lon,
+        new Date(refUtc),
+        elevationMaskDeg,
+        { galileo: true, gps: true, beidou: true, glonass: true }
+      ).filter((s) => s.elevation >= elevationMaskDeg);
+
+      const labels: Record<ConstellationType, string> = {
+        galileo: 'Galileo',
+        gps: 'GPS',
+        beidou: 'BeiDou',
+        glonass: 'GLONASS',
+      };
+
+      a.skyComparison = {
+        refUtc,
+        lat: refPos.lat,
+        lon: refPos.lon,
+        elevationMaskDeg,
+        byConstellation: CONSTELLATION_ORDER.map((c) => {
+          const observedSet = this.constelSets[c];
+          const expectedForC = expectedAll.filter((s) => s.constellation === c);
+          const missingSvs = expectedForC
+            .filter((s) => !observedSet.has(s.id))
+            .map((s) => ({ prn: s.id, elevation: s.elevation, azimuth: s.azimuth }))
+            .sort((x, y) => y.elevation - x.elevation);
+          return {
+            constellation: c,
+            label: labels[c],
+            observedPrns: [...observedSet].sort(),
+            maxInView: this.constelMaxInView[c],
+            expectedPrns: expectedForC.map((s) => s.id).sort(),
+            missingSvs,
+          };
+        }),
+      };
+    }
+
     const f = this.first;
     a.milestones = [
       { label: 'Log start', utc: a.firstUtc },

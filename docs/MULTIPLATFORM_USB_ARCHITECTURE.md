@@ -68,3 +68,32 @@ All TRISAT parsers use this layout (it matches RTKLIB `decode_enav`): the payloa
 ## 4. iPadOS M-Series (`USBDriverKit`)
 
 For **M1/M2/M4 iPads** running iPadOS 16+, see [`docs/USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md) for the complete `.dext` C++ architecture, entitlements (local development wildcard vs. Apple App Store approval), and Swift `IOUserClient` integration.
+
+---
+
+## 5. Bluetooth Low Energy (BLE) Bandwidth & Pacing Constraints
+
+When using the **u-blox ZED-F9P** (or M8N/M10) wirelessly via an **ESP32 / Arduino** (`trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino`):
+- **Why BLE needs pacing:** Standard BLE GATT notifications use small payloads (20-byte ATT MTU chunks) and the ESP32 Bluedroid stack has a shallow notification queue (~5 packets). Bursting dual-frequency GSV + full binary `UBX-RXM-SFRBX` saturates the BLE buffer and causes CoreBluetooth disconnects.
+- **TRISAT strategy:** Over BLE (`TRISAT-GNSS-BLE`), the ESP32 filters essential NMEA (`$GNGGA`, `$GAGSV`, `$GPGSV`) and paces Galileo I/NAV (`$GALINAV`) to **1 frame every 1200 ms** with 4 ms inter-chunk delays. Full unthrottled multi-frequency throughput is available over **USB** and **Wi-Fi UDP (`:9090`)**.
+
+---
+
+## 6. Pending Field Node & SDR Hardware Roadmap
+
+### Raspberry Pi 4 + Uputronics ZED-F9P HAT (Rev 1.3)
+- **Hardware:** Raspberry Pi 4 Model B + Uputronics `ZED-F9P-02B-00` 40-pin GPIO expansion board (SMA antenna connector + `POWER`/`GEOFENCE`/`TIMEPULSE`/`RTK STATUS` LEDs).
+- **Role:** Headless Linux field node running `f9p_bridge.py` / `trisat_sdr`, logging `.ubx`/`.sbf`/RINEX to microSD and streaming UDP `:9090` over Wi-Fi/Ethernet.
+
+### SDR Front-Ends
+1. **RTL-SDR Blog V4:** `R828D` tuner, 1 PPM TCXO, 4.5V Bias-T. Covers `1575.42 MHz` (GPS L1 C/A & Galileo E1 center), limited to ~2.4–3.2 MHz bandwidth (narrower than full E1 CBOC &plusmn;6.138 MHz subcarriers).
+2. **ADALM-Pluto (PlutoSDR):** `AD9363` (70 MHz–6 GHz), up to 20/56 MHz bandwidth &mdash; captures full Galileo E1 CBOC and E6 HAS (requires external Bias-T and optional TCXO/GPSDO mod).
+3. **HackRF One + PortaPack H2M:** Primary wideband SDR (1 MHz–6 GHz, 20 MS/s, 3.3V Bias-T, 10 MHz `CLKOUT/CLKIN` for Dual-HackRF E1 + E6/E5 AltBOC). With the **PortaPack H2M** expansion board, it captures standalone `.C8` IQ recordings and monitors RF spectrum in the field without a laptop.
+
+### Recommended Completing Accessories
+- **Multi-band Active GNSS Antenna (L1/L2/L5/E6) + Ground Plane**
+- **DC-Block RF Power Splitter** (to share one antenna safely with Bias-T enabled)
+- **10 MHz GPSDO / OCXO Reference** (for coherent Dual-HackRF carrier-phase tracking)
+- **SAW Bandpass Filters (1575 / 1278 MHz) &amp; 20–30 dB RF Attenuators**
+- **Septentrio mosaic-H Dev Kit** (dual-antenna Heading / Angle-of-Arrival spoofing detection, native E6 HAS, AIM+ RF spectrum analyzer, native OSNMA)
+

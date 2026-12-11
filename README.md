@@ -69,6 +69,7 @@ Located in [`trisat_hw/sxblue/`](trisat_hw/sxblue/):
 
 * **Android Device Compatibility:** Galileo I/NAV (and therefore OSNMA) access depends on the phone's GNSS chipset. Check the [GPSTest](https://github.com/barbeau/gpstest) crowdsourced [device database](https://docs.google.com/spreadsheets/d/1jXtRCoEnnFNWj6_oFlVWflsf-b0jkfZpyhN-BXsv7uo/edit?gid=0#gid=0) (column *Navigation messages*) and see [docs/USER_MANUAL.md](docs/USER_MANUAL.md#android-device-compatibility).
 * **User Manual:** For complete usage instructions, technical architecture, and OSNMA/HAS testing workflows, please refer to [docs/USER_MANUAL.md](docs/USER_MANUAL.md).
+* **Galileo OSNMA Keys & EUSPA Guide:** Public guide to OSNMA Public Key XML, Merkle Tree XML, and official EUSPA/GSC downloads: [docs/OSNMA_KEYS_GUIDE.md](docs/OSNMA_KEYS_GUIDE.md).
 * **Multiplatform USB GNSS Architecture (Windows, Linux, macOS, Android, iPadOS):** See [docs/MULTIPLATFORM_USB_ARCHITECTURE.md](docs/MULTIPLATFORM_USB_ARCHITECTURE.md).
 * **iPadOS M-Series (`USBDriverKit`) Guide:** For direct USB-C u-blox reception (OSNMA-authenticated Galileo position) and the RTL-SDR interference monitor on M-series iPads, see [docs/USB_DRIVERKIT_IPADOS.md](docs/USB_DRIVERKIT_IPADOS.md).
 * **Web Server & SDR Dashboard Guide:** For instructions on running the real-time SDR web cockpit (`http://127.0.0.1:8085`) and REST API, please refer to [docs/WEB_SERVER_GUIDE.md](docs/WEB_SERVER_GUIDE.md).
