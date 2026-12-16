@@ -9,8 +9,8 @@ Esta guía resume las especificaciones de interfaz, formatos de mensajes binario
 El módulo ZED-F9P dispone de múltiples interfaces de comunicación simultáneas:
 1. **USB Nativo (CDC/ACM):** Puerto directo Full-Speed (12 Mbit/s) expuesto como `/dev/cu.usbmodem*` en macOS.
 2. **UART1:** Puerto serie primario (TTL 3.3V) configurado de fábrica a 38400 bps o 115200 bps.
-3. **UART2:** Puerto serie secundario (TTL 3.3V) utilizado habitualmente para la entrada/salida de correcciones RTCM o conexión a microcontroladores auxiliares (conectado a los pines GPIO 16/17 del ESP32).
-4. **I2C / SPI:** Interfaces síncronas para microcontroladores.
+3. **UART2:** Secondary TTL 3.3V serial port typically used for RTCM corrections (configured at 115200 bps alongside UART1 in Flash).
+4. **SPI (Active ESP32 Bridge Interface, `D_SEL` closed):** Primary link to the LOLIN32/ESP32 bridge (`SCK=GPIO18` pink, `MISO/TX=GPIO19` white/grey, `MOSI/RX=GPIO23` orange, `CS=GPIO33` green, `3V3` red, `GND` black) at 2 MHz Mode 0.
 
 ---
 

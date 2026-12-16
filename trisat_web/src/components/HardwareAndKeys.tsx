@@ -186,8 +186,9 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
             </div>
             <p className="text-slate-400">
               Used standalone over USB-C (macOS, Windows, Linux, Android OTG, iPad M4 DriverKit) or wired to an{' '}
-              <strong>ESP32 DevKit</strong> (<code>GPIO 19 RX2 / GPIO 18 TX2 @ 115200 bps</code>) running{' '}
-              <code>esp32_hybrid_bridge.ino</code> for simultaneous Wi-Fi SoftAP UDP (<code>:9090</code>) and BLE NUS.
+              <strong>ESP32 DevKit</strong> (<code>SPI @ 2 MHz: SCK 18, MISO 19, MOSI 23, CS 33</code>) running{' '}
+              <code>esp32_hybrid_bridge.ino</code> for simultaneous Wi-Fi SoftAP UDP (<code>:9090</code>, unthrottled{' '}
+              <code>$GALINAV</code> + Galileo <code>$PTRSRAWX</code> with <code>TRISAT_PING</code> unicast) and BLE NUS.
             </p>
           </div>
 

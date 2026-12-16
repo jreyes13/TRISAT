@@ -182,7 +182,7 @@ HARDWARE_HTML = f"""<!DOCTYPE html>
     <p style="margin-top:8px;"><strong>u-blox ZED-F9P</strong> (multi-band E1/E5b/L1/L2 + raw <code>UBX-RXM-SFRBX</code>), alongside compatible <strong>NEO-M8N</strong> / <strong>MAX-M10S</strong> modules:</p>
     <ul>
       <li><strong>USB Direct:</strong> Plugged directly via USB-C into macOS, Windows, GNU/Linux, Android (OTG), or iPad M4 (<code>USBDriverKit</code>).</li>
-      <li><strong>Wireless Pod (ESP32 DevKit):</strong> Wired via UART (<code>GPIO 19 RX2 / GPIO 18 TX2 @ 115200 bps</code>) running <code>esp32_hybrid_bridge.ino</code>, exposing both <strong>Wi-Fi SoftAP UDP (:9090)</strong> and <strong>Bluetooth Low Energy (Nordic UART Service)</strong>.</li>
+      <li><strong>Wireless Pod (ESP32 DevKit):</strong> Wired via hardware SPI (<code>2 MHz: SCK 18, MISO 19, MOSI 23, CS 33</code>, ZED-F9P <code>D_SEL</code> closed) running <code>esp32_hybrid_bridge.ino</code>, exposing both <strong>Wi-Fi SoftAP UDP (:9090)</strong> (unthrottled <code>$GALINAV</code> + Galileo <code>$PTRSRAWX</code>) and <strong>Bluetooth Low Energy (Nordic UART Service)</strong>.</li>
     </ul>
     <h3>⚠️ Bluetooth Low Energy (BLE) Bandwidth Limitation</h3>
     <p>BLE is designed for low-power telemetry, not high-rate raw GNSS streams:</p>

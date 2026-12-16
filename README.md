@@ -45,12 +45,14 @@ TRISAT is built as a cross-ecosystem solution with native, high-performance impl
 
 TRISAT supports both professional sub-meter receivers and multi-frequency RTK sensor pods:
 
-### 1️⃣ SparkFun u-blox ZED-F9P + ESP32 DevKit (Hybrid BLE & WiFi)
+### 1️⃣ SparkFun u-blox ZED-F9P + ESP32 DevKit (Hybrid SPI → Wi-Fi & BLE)
 Located in [`trisat_hw/esp32/esp32_hybrid_bridge/`](trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino):
-* **Wiring:** u-blox TX $\to$ ESP32 RX2 (GPIO 19), u-blox RX $\leftarrow$ ESP32 TX2 (GPIO 18) at 115200 bps.
-* **BLE Stream:** Advertises as `TRISAT-GNSS-BLE` using Nordic UART Service (`6E400001-B5A3-F393-E0A9-E50E24DCCA9E`). Paces Galileo I/NAV subframes to 1 frame per 1200 ms to guarantee zero BLE packet drops on iOS.
-* **WiFi UDP Broadcast:** Creates access point `TRISAT-GNSS` (password: `trisat4ever`) and broadcasts all NMEA sentences to UDP port `9090`.
-* **Flashing:** Open sketch in Arduino IDE, select board **ESP32 Dev Module**, port `/dev/cu.usbserial-*`, and upload.
+* **Verified SPI Wiring (`D_SEL` closed, 2 MHz Mode 0):**
+  * `GND` (Black) $\leftrightarrow$ `GND`, `3V` (Red) $\leftrightarrow$ `3V3`
+  * `GPIO 33` (Green) $\leftrightarrow$ `CS`, `GPIO 23` (Orange) $\leftrightarrow$ `RX/MOSI`, `GPIO 19` (White/Grey) $\leftrightarrow$ `TX/MISO`, `GPIO 18` (Pink) $\leftrightarrow$ `SCK`
+* **Wi-Fi SoftAP UDP (`:9090`, recommended):** Creates access point `TRISAT-GNSS` (password: `trisat4ever`), registers iOS/iPadOS/macOS clients via `TRISAT_PING` for unicast delivery (up to 4 clients, with broadcast fallback), and streams all NMEA sentences, unthrottled Galileo E1 `$GALINAV` pages, and Galileo `UBX-RXM-RAWX` (`$PTRSRAWX`) for on-device OSNMA and authenticated Galileo PVT.
+* **BLE Stream:** Advertises as `TRISAT-GNSS-BLE` using Nordic UART Service (`6E400001-B5A3-F393-E0A9-E50E24DCCA9E`). Paces Galileo I/NAV subframes to 1 frame per 1200 ms to guarantee zero BLE packet drops on iOS (compatible with both Arduino-ESP32 `4.x` and `2.x`/`3.x`).
+* **Flashing:** Select board **ESP32 Dev Module**, Partition Scheme **Huge APP (3MB No OTA/1MB SPIFFS)**, Upload Speed **115200** (for CH340), port `COM*` or `/dev/cu.usbserial-*`, and upload.
 
 ### 2️⃣ u-blox ZED-F9P Native USB Bridge
 Located in [`trisat_hw/zed_f9p/`](trisat_hw/zed_f9p/):

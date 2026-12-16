@@ -14,7 +14,7 @@ Be clear about this before a field test (AGENTS.md rule 2):
 | Receive Galileo I/NAV pages, CRC-24Q check, GST | Yes | Yes |
 | OSNMA cryptography (ECDSA DSM-KROOT, TESLA chain, MAC tags) | Yes (`OsnmaLiveVerifier`) | Yes (`OsnmaLiveVerifier.swift`, CryptoKit) — **not yet tested on a device** |
 | Bitwise 40-bit cross-check against the Assisted OSNMA reference | Yes | Yes (needs internet) |
-| Position from OSNMA-authenticated ephemerides (`GalileoPvtSolver`) | Yes (needs UBX-RXM-RAWX) | Yes (`GalileoAuthenticatedPvt.swift`) — needs RAWX: Mac USB or the Windows relay |
+| Position from OSNMA-authenticated ephemerides (`GalileoPvtSolver`) | Yes (needs UBX-RXM-RAWX) | Yes (`GalileoAuthenticatedPvt.swift`) — needs RAWX: iPad USB DriverKit, Mac USB, ESP32 Wi-Fi UDP (`$PTRSRAWX`), or the Windows/Python relay |
 
 The Swift code is a line-by-line port of the Windows engine, which was verified against
 live ZED-F9P captures. The Swift port itself was written without a Swift compiler and has
@@ -77,20 +77,31 @@ In the app open **Settings** and select the **🌐 UDP** mode. The app listens o
 ### Option A — ESP32 access point (field use, no laptop)
 
 `trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino` on an ESP32 wired to the
-ZED-F9P (GPIO 19 RX2, GPIO 18 TX2, 115200 bps).
+SparkFun GPS-RTK-SMA ZED-F9P over **hardware SPI at 2 MHz** (`D_SEL` closed):
 
-1. Flash the current firmware (it was fixed on 2026-12-08: the word type is now read from
-   bits 29..24 of SFRBX word 0, and only E1 pages are forwarded).
-2. Join the Wi-Fi network **TRISAT-GNSS** from the iPhone/iPad.
-3. Select **UDP** mode in TRISAT. Every Galileo E1 I/NAV page is broadcast to UDP :9090
-   unpaced (the 1200 ms pacing applies only to BLE), together with the NMEA sentences.
+| Wire Color | ESP32 Pin | ZED-F9P Pin | Signal |
+| :--- | :--- | :--- | :--- |
+| Black | `GND` | `GND` | Ground |
+| Red | `3V` | `3V3` | 3.3 V power |
+| Green | `GPIO 33` | `CS` | SPI Chip Select |
+| Orange | `GPIO 23` | `RX / MOSI` | SPI MOSI |
+| White / Grey | `GPIO 19` | `TX / MISO` | SPI MISO |
+| Pink | `GPIO 18` | `SCK` | SPI Clock (`2 MHz`) |
 
-This network has **no internet**. iOS usually keeps mobile data for internet traffic while
-joined to a Wi-Fi network without internet, so on an iPhone with mobile data the bitwise
-cross-check can still reach the Assisted OSNMA server. On a Wi-Fi-only iPad it cannot.
+1. Flash the current firmware (Partition Scheme: **Huge APP**, Upload Speed: **115200** on CH340).
+   On boot it configures the ZED-F9P SPI port for 1 Hz NMEA + `UBX-RXM-SFRBX` + `UBX-RXM-RAWX`.
+2. Join the Wi-Fi network **TRISAT-GNSS** (password `trisat4ever`) from the iPhone/iPad (up to 4
+   concurrent devices).
+3. Select **UDP** mode in TRISAT. The app registers its unicast IP with `TRISAT_PING` and receives
+   unpaced NMEA, every Galileo E1 I/NAV page (`$GALINAV`, word type from bits 29..24, `sigId 0/1`
+   only), and Galileo-only `UBX-RXM-RAWX` epochs (`$PTRSRAWX`, capped at 22 measurements / 11
+   dual-frequency SVs to stay under 1460 B without UDP fragmentation).
 
-The ESP32 forwards I/NAV pages and NMEA, not UBX-RXM-RAWX: with this option the app can
-authenticate OSNMA on the device but cannot compute the authenticated position.
+This network has **no internet**. Live OSNMA cryptography and the authenticated Galileo position
+run completely offline using the local EUSPA XML files. iOS usually keeps mobile data for internet
+traffic while joined to a Wi-Fi network without internet, so on an iPhone with mobile data the
+optional bitwise cross-check can still reach the Assisted OSNMA server. On a Wi-Fi-only iPad it
+cannot.
 
 ### Option B — Windows laptop running TRISAT (home or office Wi-Fi)
 

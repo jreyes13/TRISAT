@@ -104,21 +104,31 @@ All hardware, telemetry, and constellation orbital controls are centralized in t
 
 ## 4. Hardware Receiver Setup & Deployment
 
-### 1️⃣ SparkFun u-blox ZED-F9P + ESP32 Hybrid Bridge (BLE & WiFi)
-The recommended portable setup for iOS field testing:
-* **Connections:**
-  * u-blox ZED-F9P TX1 $\to$ ESP32 GPIO 19 (RX2)
-  * u-blox ZED-F9P RX1 $\leftarrow$ ESP32 GPIO 18 (TX2)
-  * Baud rate: 115200 bps
-* **Firmware:** Located in `trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino`.
+### 1️⃣ SparkFun u-blox ZED-F9P + ESP32 Hybrid Bridge (SPI → Wi-Fi & BLE)
+The recommended portable setup for iPhone/iPad field testing (LOLIN32 ESP32 wired to SparkFun GPS-RTK-SMA ZED-F9P with **`D_SEL` closed → SPI mode at 2 MHz**):
+
+| Wire Color | ESP32 Pin | SparkFun ZED-F9P Pin | Signal |
+| :--- | :--- | :--- | :--- |
+| **Black** | `GND` | `GND` | Ground |
+| **Red** | `3V` | `3V3` | 3.3 V power |
+| **Green** | **`GPIO 33`** | `CS` | SPI Chip Select (active LOW) |
+| **Orange** | **`GPIO 23`** | `RX / MOSI` | SPI Master Out → u-blox In |
+| **White / Grey** | **`GPIO 19`** | `TX / MISO` | u-blox Out → SPI Master In |
+| **Pink** | **`GPIO 18`** | `SCK` | SPI Clock (`2 MHz`, Mode 0) |
+
+* **Firmware:** Located in `trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino`. On boot, it configures the ZED-F9P SPI port in RAM for 1 Hz NMEA (`GGA`, `GSA`, `GSV`, `RMC`, `GST`), `UBX-RXM-SFRBX`, and `UBX-RXM-RAWX`.
 * **Flash with Arduino IDE:**
-  1. Open `trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino`.
-  2. Select board **ESP32 Dev Module**, speed **115200**, and serial port `/dev/cu.usbserial-*`.
-  3. Upload sketch.
-* **Operation:**
-  * Power the unit via USB.
-  * In the TRISAT iOS app, open **Settings** $\to$ **Bluetooth**, tap **Scan BLE**, and select **`🛰️ TRISAT-GNSS-BLE`**.
-  * The app will automatically connect, switch to Mode 1, and stream live NMEA sentences and paced Galileo I/NAV frames.
+  1. Open `trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino` (compatible with Arduino-ESP32 `4.x` and `2.x`/`3.x`).
+  2. Select **Tools → Board → esp32 → ESP32 Dev Module**.
+  3. Select **Tools → Partition Scheme → `Huge APP (3MB No OTA/1MB SPIFFS)`** (required for Wi-Fi + BLE).
+  4. Select **Tools → Upload Speed → `115200`** (recommended for CH340 boards) and port `COM*` (Windows) or `/dev/cu.usbserial-*` (macOS).
+  5. Upload sketch and monitor at `115200 bps` to see live NMEA and 5-second `[STAT]` heartbeats.
+* **Operation (Wi-Fi UDP — recommended for live OSNMA + authenticated Galileo position):**
+  * Power the unit via USB (the ESP32 supplies 3.3 V to the ZED-F9P over the Red/Black leads).
+  * Join the Wi-Fi network **`TRISAT-GNSS`** (password `trisat4ever`) from up to 4 concurrent Apple devices (iPhone/iPad/Mac).
+  * In TRISAT, open **Settings** and select **🌐 UDP** (Mode 2, port `9090`). The app sends `TRISAT_PING` to register unicast delivery and receives unthrottled NMEA, `$GALINAV` (E1-B OSNMA), and `$PTRSRAWX` (Galileo pseudoranges).
+* **Operation (BLE — lightweight NMEA + paced I/NAV):**
+  * Open **Settings** $\to$ **Bluetooth**, tap **Scan BLE**, and select **`🛰️ TRISAT-GNSS-BLE`**. BLE filters NMEA and paces `$GALINAV` to 1 frame / 1200 ms (no `RAWX`).
 
 ### 2️⃣ Geneq SXblue USB Receiver (macOS)
 Because Geneq SXblue USB receivers use a custom FTDI Product ID (`VID: 0x0403, PID: 0xb5a0`), macOS does not generate a standard `/dev/cu.usbserial` node.

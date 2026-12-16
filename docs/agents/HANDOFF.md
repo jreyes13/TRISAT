@@ -8,6 +8,32 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-16 · Google Antigravity (Gemini) · ESP32 hybrid bridge SPI transport, Galileo RAWX (`$PTRSRAWX`), unicast UDP & live flash
+- **Changed:**
+  - `trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino`:
+    - Switched receiver link from UART2 to **hardware SPI @ 2 MHz** matching the photo-verified physical wiring (`LOLIN32 ESP32` ↔ `SparkFun GPS-RTK-SMA ZED-F9P` with `D_SEL` closed): `SCK=GPIO18` (pink), `MISO=GPIO19` (white/grey ← `TX/MISO`), `MOSI=GPIO23` (orange → `RX/MOSI`), `CS=GPIO33` (green ← `CS`), `3V3` (red), `GND` (black). Idle `0xFF` bytes are skipped only outside UBX frames so `0xFF` inside binary UBX payloads/checksums is preserved; SPI is drained in 64-byte bursts so `CS` is never held LOW during Wi-Fi/BLE/Serial I/O.
+    - Added ZED-F9P SPI RAM initialization (`UBX-CFG-VALSET` for `CFG-SPIINPROT-UBX`, `CFG-SPIOUTPROT-UBX/NMEA`, `CFG-MSGOUT-UBX_RXM_SFRBX_SPI`, `CFG-MSGOUT-UBX_RXM_RAWX_SPI` + 3-byte `UBX-CFG-MSG` for GGA/GSA/GSV/RMC/GST/SFRBX/RAWX at 1 Hz) and a 5 s `[STAT]` serial diagnostic heartbeat.
+    - Added `UBX-RXM-RAWX` (`0x02 0x15`) decoding and Galileo-only (`gnssId == 2`) forwarding as `$PTRSRAWX,<hex>*CS\n` over Wi-Fi UDP (matching Windows `UbxRawxParser.BuildGalileoRelaySentence` and iOS `UbxRawxParser.parseRelaySentence`), capped at 22 measurements (11 dual-frequency SVs, <= 1454 B per UDP datagram to avoid IP fragmentation).
+    - Expanded `ubxPayload` from 256 B to `3072` B (with `UBX_SKIP_PAYLOAD` sync-safe draining) so full multi-GNSS `RAWX` frames are never truncated.
+    - Added `TRISAT_PING` UDP client registration (up to 4 unicast clients with 15 s timeout, falling back to `192.168.4.255` broadcast when 0 clients are registered) to match `GnssTelemetryBridge.swift` and avoid iOS broadcast drops / duplicate packets.
+    - Added Arduino-ESP32 4.x BLE compatibility (`BLEStream` NUS when `ESP_ARDUINO_VERSION_MAJOR >= 4`, keeping `BLEDevice`/`BLEServer` for 2.x/3.x) and preserved Galileo I/NAV Word Type 0 in `$GALINAV`.
+  - `trisat_hw/esp32/esp32_sniffer/esp32_sniffer.ino`: updated to the photo-verified SPI pinout (`SCK=18, MISO=19, MOSI=23, CS=33`) with an active `UBX-MON-VER` SPI poll and continuous SPI stream monitor.
+  - Documentation & UI pinout alignment across the repo: `trisat_hw/README.md`, `trisat_hw/docs/zed_f9p/ZED-F9P_Interface_Guide.md`, `README.md`, `CLAUDE.md`, `docs/USER_MANUAL.md`, `docs/IPAD_IPHONE_GUIDE.md`, `docs/MULTIPLATFORM_USB_ARCHITECTURE.md`, `trisat_web/src/components/HardwareAndKeys.tsx`, and `trisat_sdr/ui/web_pages.py` now all document the verified 6-wire SPI pinout (`Black=GND, Red=3V3, Green=CS/GPIO33, Orange=MOSI/GPIO23, White/Grey=MISO/GPIO19, Pink=SCK/GPIO18`), `Huge APP` + `115200` CH340 flashing settings, Galileo `$PTRSRAWX` over ESP32 Wi-Fi UDP, and `TRISAT_PING` unicast registration.
+- **Verified:**
+  - `esp32_hybrid_bridge.ino` compiled cleanly with `arduino-cli` (`esp32:esp32:esp32:PartitionScheme=huge_app`, `esp32:esp32@4.0.0`): 1,748,233 B flash (55%), 71,464 B RAM (21%), 0 warnings.
+  - `esp32_sniffer.ino` compiled cleanly with `arduino-cli` (`esp32:esp32:esp32`, `esp32:esp32@4.0.0`): 297,069 B flash (22%), 23,304 B RAM (7%), 0 warnings.
+  - Flashed `esp32_hybrid_bridge.ino` onto physical ESP32-D0WDQ6 (CH340 on `COM4`, 115200 baud) with verified flash hashes.
+  - Live SPI hardware verification on `COM4` (ESP32 powering ZED-F9P `FWVER=HPG 1.51` indoors): clean 1 Hz NMEA (`$GNRMC`, `$GNGGA`, `$GNGSA`, `$GPGSV`, `$GLGSV`, `$GAGSV`, `$GBGSV`, `$GNGST`) and checksum-valid binary UBX frames (`[STAT] SPI rx=7970 B | NMEA=210 UBX=23`), `TRISAT-GNSS` Wi-Fi AP + `TRISAT-GNSS-BLE` active.
+  - Also configured ZED-F9P `UART1` and `UART2` permanently in Flash (`UBX-CFG-VALSET` 24/24 verified via `COM3`) at 115200 bps with NMEA + SFRBX + RAWX for any future UART use.
+  - `python -m unittest discover -s trisat_sdr/tests -v`: 17/17 passed.
+  - `cd trisat_web && npm run build` (`tsc && vite build`): passed cleanly (0 errors).
+- **Not verified:**
+  - Outdoors live sky test with Galileo satellites in view (to observe `[GALILEO I/NAV]` + `[GALILEO RAWX]` over SPI and end-to-end OSNMA + authenticated Galileo position on the iPhone via Wi-Fi `TRISAT-GNSS`).
+  - `trisat_web/dist` was not deployed to `trisat.jreyes13.net` (only local build verified).
+- **Follow-ups:**
+  - Connect iPhone/iPad to Wi-Fi `TRISAT-GNSS` (mode 🌐 UDP :9090) and verify `[UDP] Registered unicast client`, `$GALINAV`, `$PTRSRAWX`, live OSNMA verification, and Galileo authenticated position outdoors.
+  - Optional: extend ESP32 SoftAP UDP delivery to iterate DHCP client IPs (so Windows/Linux passive listeners work concurrently alongside iPhone/iPad `TRISAT_PING` clients) and add UDP `:9090` mode to `trisat_android`.
+
 ### 2026-12-11 · Google Antigravity (Gemini) · Web Home landing tab, enhanced Log Analyzer, Hardware & Keys + deploy (`trisat_web`)
 - **Changed:**
   - `trisat_web/src/components/LandingHome.tsx`, `Navbar.tsx`, `App.tsx`: integrated the landing page as the default `home` tab inside the React SPA (instead of the separate `portada/` static page), with prominent CTAs for **Upload & Analyze Session Log**, **Launch Mission Planner**, **Downloads (APK · WIN · EUSPA)**, and **Hardware & Keys**, plus Triad Architecture & OSNMA Trust Model cards.

@@ -73,9 +73,9 @@ For **M1/M2/M4 iPads** running iPadOS 16+, see [`docs/USB_DRIVERKIT_IPADOS.md`](
 
 ## 5. Bluetooth Low Energy (BLE) Bandwidth & Pacing Constraints
 
-When using the **u-blox ZED-F9P** (or M8N/M10) wirelessly via an **ESP32 / Arduino** (`trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino`):
-- **Why BLE needs pacing:** Standard BLE GATT notifications use small payloads (20-byte ATT MTU chunks) and the ESP32 Bluedroid stack has a shallow notification queue (~5 packets). Bursting dual-frequency GSV + full binary `UBX-RXM-SFRBX` saturates the BLE buffer and causes CoreBluetooth disconnects.
-- **TRISAT strategy:** Over BLE (`TRISAT-GNSS-BLE`), the ESP32 filters essential NMEA (`$GNGGA`, `$GAGSV`, `$GPGSV`) and paces Galileo I/NAV (`$GALINAV`) to **1 frame every 1200 ms** with 4 ms inter-chunk delays. Full unthrottled multi-frequency throughput is available over **USB** and **Wi-Fi UDP (`:9090`)**.
+When using the **u-blox ZED-F9P** wirelessly via an **ESP32 / LOLIN32** (`trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino`, wired over **2 MHz SPI**: `SCK=GPIO18` pink, `MISO=GPIO19` white/grey, `MOSI=GPIO23` orange, `CS=GPIO33` green, `3V3` red, `GND` black, with `D_SEL` closed):
+- **Why BLE needs pacing:** Standard BLE GATT notifications use small payloads (20-byte ATT MTU chunks) and the ESP32 BLE stack has a shallow notification queue. Bursting dual-frequency GSV + full binary `UBX-RXM-SFRBX` + `UBX-RXM-RAWX` saturates BLE and causes CoreBluetooth disconnects.
+- **TRISAT strategy:** Over BLE (`TRISAT-GNSS-BLE`), the ESP32 filters essential NMEA (`$GNGGA`, `$GNRMC`, `$GAGSV`, `$GPGSV`) and paces Galileo I/NAV (`$GALINAV`) to **1 frame every 1200 ms** with 4 ms inter-chunk delays (no `RAWX` over BLE). Full unthrottled multi-frequency throughput — including all Galileo E1 `$GALINAV` pages and Galileo-only `UBX-RXM-RAWX` (`$PTRSRAWX`) — is available over **USB** and **ESP32 Wi-Fi UDP (`:9090`, unicast via `TRISAT_PING`)**.
 
 ---
 
