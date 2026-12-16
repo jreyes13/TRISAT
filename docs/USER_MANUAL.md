@@ -37,6 +37,28 @@ TRISAT is a **multiplatform GNSS intelligence solution** designed for **Galileo 
 
 ## 3. Screen & Feature Guide
 
+### Is my position authenticated?
+
+On Android, the badge at the top right of every screen answers this: a neutral **FIX** is an ordinary position, a green **AUTH FIX** is an authenticated one, and a red **OSNMA FAILED** means that a tag did not match the navigation data: do not trust the position.
+
+On iPad, iPhone, Mac, Windows and Linux, a strip at the top of every screen answers it:
+
+| Strip | Meaning |
+| :--- | :--- |
+| Green: OSNMA-AUTHENTICATED POSITION | A position was computed in the last 10 seconds only from satellites whose navigation data OSNMA authenticated. |
+| Grey: POSITION NOT AUTHENTICATED | There has been no authenticated position in this session. The second line says what is missing, for example "2 of 4 satellites authenticated". |
+| Amber: POSITION AUTHENTICATION LOST | There was one, but not now. The second line gives the reason. Amber is also used for weak satellite geometry and inconsistent ranges. |
+| Red: OSNMA CHECK FAILED | A tag did not match the navigation data. Do not trust the position. |
+
+* **Start lights (Android).** The first authenticated position takes several minutes. In *Signal Monitor*, under *Galileo OSNMA Authentication*, a row of five lights, like the start of a Formula 1 race, shows the progress. The line below says what is missing and counts the time since the first Galileo page:
+  * **Five red:** nothing to authenticate. There is no Galileo OSNMA signal, or the EUSPA keys are not loaded; the text says which.
+  * **First light blinking orange:** there is a signal and the signed OSNMA root key is being received, with its percentage.
+  * **One to four orange:** one light per authenticated satellite, with its name (for example E05). The next one blinks.
+  * **Five green:** the position is authenticated. With four satellites it can still take a little longer, because good pseudoranges are needed too. The badge at the top right changes to **AUTH FIX**. The authenticated coordinates are on the Dashboard.
+* **The trust percentage is not this answer.** On Android, the OSNMA score goes from 75 to 100 % when the navigation data of at least one satellite is authenticated. A position also needs at least four authenticated satellites with good pseudoranges, so it can come later, or not at all.
+* **Two positions.** *Position & Telemetry* and the map show the receiver's own position. The authenticated one is in the *OSNMA-Authenticated Position* card; the distance between both is shown with it.
+* **Limit.** OSNMA protects the navigation data, not the pseudoranges.
+
 ### 📱 Dashboard Tab
 1. **Open Sky Satellite View (Skyplot):**
    * Displays satellites in polar coordinates (Azimuth $0^\circ - 360^\circ$, Elevation $0^\circ - 90^\circ$).
@@ -65,6 +87,7 @@ The **Signal Processing** tab provides a clean, desktop-fitted 2×2 view of all 
    * Compact polar radar displaying 4-constellation satellite positions ($\bigcirc$) without flickering.
 3. **Satellite Signal Strength C/N0 Bar Chart:**
    * Vertical SNR bars in dB-Hz color-coded green/yellow/red with constellation legend and PRN badges (`E02`, `G08`, `R05`, `B12`).
+   * **Android:** **All** shows every satellite, Galileo first. Tap a constellation to see only its satellites, and a satellite to see its elevation, azimuth and carrier. Dual-frequency satellites have one bar per signal.
 4. **ASCII NMEA Telemetry Stream:**
    * Full-width monospaced green terminal scrolling incoming `$GNGGA`, `$GPGGA`, `$GAGSV`, `$GPGST`, `$GALINAV`, and `$GALE6HAS` sentences.
 5. **Galileo I/NAV & E6 HAS Subframes:**
@@ -216,13 +239,45 @@ Phones whose chipset does not expose Galileo navigation messages (or strips the 
 * **Supported:** u-blox receivers with a native USB port (USB CDC-ACM, vendor ID `0x1546`), such as the ZED-F9P and NEO-M8. Receivers behind FTDI, CH340 or CP210x USB-UART adapters (for example the Geneq SXblue) are not supported yet.
 * **Cable:** USB-C to USB-C, or a USB-C OTG adapter for a USB-A cable. The phone powers the receiver and its active antenna.
 * **Steps:**
-  1. In **Settings**, select **External Receiver (USB)**.
+  1. In **Settings**, select **External Receiver (USB / Wi-Fi)**.
   2. Plug in the receiver. Android asks whether to allow TRISAT to access it; accept. If it does not ask, tap **Connect USB receiver**.
   3. The **USB GNSS Receiver** card shows the device, its firmware (`UBX-MON-VER`) and counters for bytes, NMEA sentences, UBX messages and Galileo SFRBX pages.
   4. Satellites, C/N0 and the position come from the receiver's NMEA (`GGA`, `GSV`, `GSA`). Galileo E1-B pages (`UBX-RXM-SFRBX`) go through the same I/NAV diagnostics card and Assisted OSNMA bitwise cross-check as the phone's own pages.
-* **Configuration sent on connect (RAM only, nothing saved to flash):** `UBX-CFG-VALSET` enabling NMEA GGA/RMC/GSA/GSV/GST and `UBX-RXM-SFRBX` on USB, then the legacy `UBX-CFG-MSG` form for receivers that predate `CFG-VALSET` (M8). Unplugging the receiver restores its saved configuration.
+* **Configuration sent on connect (RAM only, nothing saved to flash):** `UBX-CFG-VALSET` enabling NMEA GGA/RMC/GSA/GSV/GST, `UBX-RXM-SFRBX` and `UBX-RXM-RAWX` on USB, then the legacy `UBX-CFG-MSG` form for receivers that predate `CFG-VALSET` (M8). Unplugging the receiver restores its saved configuration.
 * **Indoors:** the USB link, NMEA and counters can be checked without sky view. Galileo I/NAV pages and OSNMA need Galileo satellites in view.
-* **Trust level:** as with the phone's own pages, Android performs no OSNMA cryptography yet; the strongest status is `BITWISE_VERIFIED` against an Assisted OSNMA server.
+* **Trust level:** with the EUSPA keys loaded, TRISAT verifies OSNMA on the phone (see below). Without them, the strongest status is `BITWISE_VERIFIED` against an Assisted OSNMA server.
+
+#### ESP32 bridge over Wi-Fi (Android)
+
+The same external mode also listens to the ESP32 hybrid bridge on UDP port `9090`.
+
+1. Power the ESP32 and the ZED-F9P. The receiver must already output NMEA and `UBX-RXM-SFRBX` on the UART wired to the ESP32: the bridge does not configure it (`trisat_hw/zed_f9p/f9p_factory_reset.py` erases the receiver configuration and sets this up).
+2. On the phone, join the Wi-Fi network `TRISAT-GNSS` and choose to stay connected when Android warns that it has no internet.
+3. In TRISAT **Settings**, select **External Receiver (USB / Wi-Fi)**. The **ESP32 Bridge over Wi-Fi** card shows the sender and the packet, NMEA and Galileo page counters. The ESP32 address is `192.168.4.1`.
+
+* **Wi-Fi, not Bluetooth:** the bridge broadcasts every Galileo E1 I/NAV page over Wi-Fi, but limits its BLE link to one page per 1200 ms, so OSNMA over BLE is incomplete. TRISAT for Android has no BLE receiver client.
+* **One source at a time:** Wi-Fi data is ignored while a USB receiver is streaming. TRISAT follows a single UDP sender until it has been silent for 5 seconds.
+* **Not authenticated link:** UDP checksums detect transmission errors, not a forged sender.
+* **Simulators:** `$GALINAV` sentences with the appended OSNMA field, as sent by the TRISAT simulators, are rejected in this mode. Simulated NMEA is not distinguishable, so check the sender address.
+
+#### On-device OSNMA verification and authenticated position (Android)
+
+1. In **Settings → OSNMA Trust Anchors (EUSPA XML)**, tap **Download from trisat.jreyes13.net** (the files are accepted only if they match the Merkle root built into the app), or **Select EUSPA XML files** and pick the Merkle Tree and Public Key files together. The keys stay on the phone until you tap **Forget keys**.
+2. Use the phone's own receiver or an external one under open sky. The DSM-KROOT takes a few minutes to assemble. While keys are loaded, TRISAT keeps the screen on, except in simulation mode.
+3. **Threat Analysis → Live OSNMA Verification** lists the KROOT, TESLA key and tag events. **Dashboard → OSNMA-Authenticated Position** shows the Galileo position.
+
+| Source | OSNMA verification | Authenticated position |
+| :--- | :--- | :--- |
+| Phone's GNSS chip | Yes, if it exposes Galileo navigation messages | Yes, if it also reports raw Galileo measurements (noisier) |
+| ZED-F9P over USB-C | Yes | Yes (`UBX-RXM-RAWX`) |
+| ESP32 bridge over Wi-Fi | Yes | No: the bridge does not send pseudoranges |
+
+* **What is protected:** OSNMA authenticates the navigation data (orbits, clocks, health). The pseudoranges are receiver measurements and are not cryptographically protected.
+* **The phone's clock matters:** the TESLA check compares the signal with the phone's time. Keep automatic date and time on. A recording replayed late does not authenticate.
+* **Accept weaker signals** lowers the minimum E1 C/N0 by 5 dB-Hz (from 35 with an external receiver, or 30 with the phone's antenna), at the cost of accuracy.
+* **Session logs:** every run is saved in the app's private storage and contains your position. **Settings → Session Logs** saves a copy for the website's Log Analyzer.
+* **Dummy tags:** a satellite that is out of service can send tags that cover zeros instead of its data (COP = 0). TRISAT lists them as *Dummy tag*; they are neither an authentication nor an alarm.
+* **Status:** confirmed live on a Galaxy S22 with a ZED-F9P over USB-C (2026-12-15): 5 satellites, dual frequency, about 5 m from the receiver's own position horizontally. The S22's own chip delivers OSNMA data and raw measurements, but has not completed a DSM-KROOT yet.
 
 ### iOS / macOS Target (`trisat_ios` / `trisat_mac`):
 1. Open `trisat_mac/TRISAT.xcodeproj` or `trisat_ios/TRISAT.xcodeproj` in Xcode.

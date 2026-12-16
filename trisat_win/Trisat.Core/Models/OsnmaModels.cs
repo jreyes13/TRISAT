@@ -228,6 +228,8 @@ public enum OsnmaLiveEventKind
     TagAuthenticated,
     TagFailed,
     TagInconclusive,
+    /// <summary>Tag with COP = 0 that verifies over zeros: the navigation data is deliberately not authenticated.</summary>
+    TagDummy,
     TagConsistentUnauthenticated,
     TagInconsistentUnauthenticated,
     EphemerisAuthenticated

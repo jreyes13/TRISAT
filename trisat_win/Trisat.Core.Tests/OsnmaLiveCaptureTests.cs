@@ -277,6 +277,62 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
     private const string EuspaMerkleXml = "OSNMA_MerkleTree_20251210100000_newPKID_2.xml";
     private const string EuspaPublicKeyXml = "OSNMA_PublicKey_20251210100000_newPKID_2.xml";
 
+    /// <summary>
+    /// Replays a live phone session (Galaxy S22 + ZED-F9P, 29-byte pages: 228 bits, MSB first) with the real EUSPA keys.
+    /// </summary>
+    private static (OsnmaLiveVerifier Verifier, DateTimeOffset Last) ReplayPhoneSession(Func<ParsedGalileoINavPage, bool>? isLost = null)
+    {
+        var clock = new GstClockService();
+        clock.ApplyExternalNetworkUtc(DateTimeOffset.UtcNow, "test");
+        var verifier = new OsnmaLiveVerifier(clock);
+        verifier.LoadEuspaXmlKeys(FixturePath(EuspaMerkleXml), FixturePath(EuspaPublicKeyXml));
+        var last = default(DateTimeOffset);
+        foreach (var line in File.ReadLines(FixturePath("s22_zedf9p_inav_e18_dummy_tags.csv")))
+        {
+            if (line.Length == 0 || line[0] == '#')
+                continue;
+            var f = line.Split(',');
+            last = DateTimeOffset.Parse(f[0], CultureInfo.InvariantCulture);
+            // The phone page has two 114-bit halves without the 6 tail bits: put each one at the start of 120 bits
+            var phonePage = Convert.FromHexString(f[2]);
+            var fullPage = new byte[30];
+            for (int i = 0; i < 228; i++)
+            {
+                int to = i < 114 ? i : i + 6;
+                if ((phonePage[i >> 3] >> (7 - (i & 7)) & 1) != 0)
+                    fullPage[to >> 3] |= (byte)(0x80 >> (to & 7));
+            }
+            var page = GalileoINavParser.TryParseFull240BitPage(int.Parse(f[1], CultureInfo.InvariantCulture), fullPage);
+            Assert.NotNull(page);
+            if (isLost?.Invoke(page) != true)
+                verifier.IngestPage(page, nowUtcOverride: last);
+        }
+        return (verifier, last);
+    }
+
+    [Fact]
+    public void DummyTagsOfAnOutOfServiceSatellite_AreNotTampering()
+    {
+        var (verifier, last) = ReplayPhoneSession();
+        var summary = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: last);
+        Assert.Equal(OsnmaReceptionStatus.Authenticated, summary.Status);
+        Assert.Equal(0, summary.FailedTags);
+        Assert.True(summary.VerifiedTags > 20, $"tags {summary.VerifiedTags}");
+        Assert.DoesNotContain(18, summary.AuthenticatedSvids);
+        Assert.Contains(verifier.DrainEvents(), e => e.Kind == OsnmaLiveEventKind.TagDummy && e.Message.Contains("E18"));
+    }
+
+    [Fact]
+    public void Kroot_IsVerifiedWithoutAnyCompleteSubframe()
+    {
+        // One page of every subframe is lost, a different one per satellite (not word type 4, which identifies the block)
+        int[] lost = [1, 2, 3, 5, 6];
+        var (verifier, last) = ReplayPhoneSession(p => p.WordType == lost[p.Svid % 5]);
+        var summary = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: last);
+        Assert.Equal(0, summary.AssembledSubframes);
+        Assert.True(summary.HasVerifiedKroot);
+    }
+
     private static string FixturePath(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
 
     private static IEnumerable<(DateTimeOffset Arrival, ParsedGalileoINavPage Page)> LoadCapture()

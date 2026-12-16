@@ -72,7 +72,7 @@ public sealed class OsnmaLiveVerifier
     private readonly Dictionary<(int Svid, long SubframeGstStart), SubframeBuffer> _subframes = new();
 
     // DSM-KROOT multi-block reassembly keyed by DSM_ID (0..11)
-    private readonly Dictionary<int, Dictionary<int, byte[]>> _dsmKrootBlocks = new();
+    private readonly Dictionary<int, DsmBytes> _dsmKroots = new();
 
     // Latest CRC-valid navigation words per (Svid, WordType), newest last
     private readonly Dictionary<(int Svid, int WordType), List<(long Start, byte[] Data)>> _navWords = new();
@@ -356,6 +356,7 @@ public sealed class OsnmaLiveVerifier
             }
 
             buf.SetPage(pageIdx, page);
+            CollectDsmKrootBytesLocked(buf, pageIdx, receivedUtc);
 
             if (buf.IsComplete && !buf.Processed)
             {
@@ -567,7 +568,7 @@ public sealed class OsnmaLiveVerifier
         lock (_sync)
         {
             _subframes.Clear();
-            _dsmKrootBlocks.Clear();
+            _dsmKroots.Clear();
             _satellites.Clear();
             _navWords.Clear();
             _disclosedKeys.Clear();
@@ -710,6 +711,41 @@ public sealed class OsnmaLiveVerifier
     // Subframe processing: DSM-KROOT, TESLA keys, MACK tags
     // =========================================================================
 
+    /// <summary>
+    /// HKROOT is one byte per page: NMA header, DSM_ID | BID, then 13 bytes of the DSM block. Any CRC-valid page whose
+    /// subframe also has the DSM_ID | BID page gives its byte, so the DSM-KROOT does not need complete subframes.
+    /// The ECDSA signature still decides.
+    /// </summary>
+    private void CollectDsmKrootBytesLocked(SubframeBuffer sf, int pageIndex, DateTimeOffset receivedUtc)
+    {
+        if (pageIndex == 0 && sf.Pages[0] is { } headerPage)
+            _latestNmaHeader = OsnmaNmaHeader.Parse(headerPage.HkrootByte);
+        if (sf.Pages[1] is not { } idPage)
+            return;
+        int dsmId = idPage.HkrootByte >> 4;
+        if (dsmId > 11)
+            return; // DSM_ID 0..11 carry DSM-KROOT, 12..15 carry DSM-PKR (OSNMA SIS ICD v1.1 Section 3.2.2)
+
+        int blockStart = (idPage.HkrootByte & 0x0F) * 13;
+        if (!_dsmKroots.TryGetValue(dsmId, out var dsm))
+            _dsmKroots[dsmId] = dsm = new DsmBytes();
+
+        bool changed = pageIndex == 0;
+        int first = pageIndex == 1 ? 2 : pageIndex;
+        int last = pageIndex == 1 ? 14 : pageIndex;
+        for (int i = Math.Max(first, 2); i <= last; i++)
+        {
+            if (sf.Pages[i] is { } page && dsm.Put(blockStart + i - 2, page.HkrootByte))
+                changed = true;
+        }
+        if (!changed)
+            return;
+
+        if (dsm.Has(3))
+            ReadBroadcastKrootParameters(dsm.Data);
+        TryActivateDsmKrootLocked(dsmId, receivedUtc);
+    }
+
     private void ProcessCompletedSubframeLocked(SubframeBuffer sf, DateTimeOffset receivedUtc)
     {
         // 1. Assemble 120-bit (15-byte) HKROOT and 480-bit (60-byte) MACK
@@ -726,34 +762,13 @@ public sealed class OsnmaLiveVerifier
         var nmaHeader = OsnmaNmaHeader.Parse(hkroot[0]);
         _latestNmaHeader = nmaHeader;
 
-        int dsmId = (hkroot[1] >> 4) & 0x0F;
-        int dsmBid = hkroot[1] & 0x0F;
-
-        // DSM_ID 0..11 carry DSM-KROOT, 12..15 carry DSM-PKR (OSNMA SIS ICD v1.1 Section 3.2.2)
-        if (dsmId <= 11)
-        {
-            if (!_dsmKrootBlocks.TryGetValue(dsmId, out var blocks))
-            {
-                blocks = new Dictionary<int, byte[]>();
-                _dsmKrootBlocks[dsmId] = blocks;
-            }
-            var dsmBlock = new byte[13];
-            Buffer.BlockCopy(hkroot, 2, dsmBlock, 0, 13);
-            blocks[dsmBid] = dsmBlock;
-
-            if (dsmBid == 0)
-                ReadBroadcastKrootParameters(dsmBlock);
-
-            TryActivateDsmKrootLocked(dsmId, receivedUtc);
-        }
-
         // NMAS "don't use" / reserved: the MACK must not be used for authentication.
         if (nmaHeader.Nmas is OsnmaNmasStatus.DontUse or OsnmaNmasStatus.Reserved)
             return;
 
         int lt = _hasVerifiedKroot ? _tagSizeBits : _bcastTagSizeBits;
         int lk = _hasVerifiedKroot ? _keySizeBits : _bcastKeySizeBits;
-        if (!TryParseMack(mack, lt, lk, out var tag0, out var tags, out var keyHex))
+        if (!TryParseMack(mack, lt, lk, out var tag0, out var cop0, out var tags, out var keyHex))
             return;
 
         long s = sf.SubframeStart;
@@ -780,7 +795,7 @@ public sealed class OsnmaLiveVerifier
             pendingList = new List<PendingSubframeTags>();
             _pendingTags[s] = pendingList;
         }
-        pendingList.Add(new PendingSubframeTags(sf.Svid, s, (int)nmaHeader.Nmas, tag0, tags, timeOk));
+        pendingList.Add(new PendingSubframeTags(sf.Svid, s, (int)nmaHeader.Nmas, tag0, cop0, tags, timeOk));
 
         ProcessPendingTagsLocked(s - SubframeSeconds, receivedUtc);
         ProcessPendingTagsLocked(s, receivedUtc);
@@ -797,7 +812,7 @@ public sealed class OsnmaLiveVerifier
 
     private void TryActivateBufferedDsmKrootLocked(DateTimeOffset now)
     {
-        foreach (var dsmId in _dsmKrootBlocks.Keys.ToList())
+        foreach (var dsmId in _dsmKroots.Keys.ToList())
             TryActivateDsmKrootLocked(dsmId, now);
     }
 
@@ -805,21 +820,14 @@ public sealed class OsnmaLiveVerifier
     {
         if (string.IsNullOrWhiteSpace(_publicKeyCompressedHex))
             return;
-        if (!_dsmKrootBlocks.TryGetValue(dsmId, out var blocks) || !blocks.TryGetValue(0, out var b0))
+        if (!_dsmKroots.TryGetValue(dsmId, out var received) || !received.Has(1))
             return;
 
-        int expectedBlocks = DecodeNbDk((b0[0] >> 4) & 0x0F);
-        if (expectedBlocks <= 0)
+        int expectedBlocks = DecodeNbDk((received.Data[0] >> 4) & 0x0F);
+        if (expectedBlocks <= 0 || !received.Has(expectedBlocks * 13))
             return;
-        for (int b = 0; b < expectedBlocks; b++)
-        {
-            if (!blocks.ContainsKey(b))
-                return;
-        }
 
-        var assembled = new byte[expectedBlocks * 13];
-        for (int b = 0; b < expectedBlocks; b++)
-            Buffer.BlockCopy(blocks[b], 0, assembled, b * 13, 13);
+        var assembled = received.Data[..(expectedBlocks * 13)];
 
         if (_hasVerifiedKroot && string.Equals(Convert.ToHexString(assembled), _dsmKrootHex, StringComparison.OrdinalIgnoreCase))
             return;
@@ -827,10 +835,11 @@ public sealed class OsnmaLiveVerifier
         TryVerifyAndActivateDsmKrootLocked(assembled, isAssistedSource: false, now);
     }
 
-    private static bool TryParseMack(byte[] mack, int lt, int lk, out ulong tag0, out List<MackTag> tags, out string keyHex)
+    private static bool TryParseMack(byte[] mack, int lt, int lk, out ulong tag0, out int cop0, out List<MackTag> tags, out string keyHex)
     {
         tags = new List<MackTag>();
         tag0 = 0;
+        cop0 = 0;
         keyHex = string.Empty;
         if (lt <= 0 || lt > 64 || lk <= 0 || lk % 8 != 0)
             return false;
@@ -841,12 +850,13 @@ public sealed class OsnmaLiveVerifier
             return false;
 
         tag0 = GalileoINavParser.ReadBits(mack, 0, lt);
+        cop0 = (int)GalileoINavParser.ReadBits(mack, lt + 12, 4);
         int off = lt + 16;
         for (int i = 1; i < nt; i++)
         {
             ulong tag = GalileoINavParser.ReadBits(mack, off, lt);
             int info = (int)GalileoINavParser.ReadBits(mack, off + lt, 16);
-            tags.Add(new MackTag(i, tag, (info >> 8) & 0xFF, (info >> 4) & 0x0F));
+            tags.Add(new MackTag(i, tag, (info >> 8) & 0xFF, (info >> 4) & 0x0F, info & 0x0F));
             off += lt + 16;
         }
 
@@ -959,19 +969,19 @@ public sealed class OsnmaLiveVerifier
         var key = Convert.FromHexString(keyHex);
 
         // Tag0 authenticates the transmitting satellite's own ADKD=0 data (CTR = 1)
-        VerifyOneTagLocked(entry, key, lt, entry.Tag0, prnD: entry.PrnA, adkd: 0, ctr: 1, isTag0: true, authenticated, now);
+        VerifyOneTagLocked(entry, key, lt, entry.Tag0, prnD: entry.PrnA, adkd: 0, cop: entry.Cop0, ctr: 1, isTag0: true, authenticated, now);
 
         foreach (var t in entry.Tags)
         {
             if (t.Adkd is not (0 or 4))
                 continue; // ADKD=12 (slow MAC) and reserved values are not verified here
-            VerifyOneTagLocked(entry, key, lt, t.Tag, t.PrnD, t.Adkd, ctr: t.Index + 1, isTag0: false, authenticated, now);
+            VerifyOneTagLocked(entry, key, lt, t.Tag, t.PrnD, t.Adkd, t.Cop, ctr: t.Index + 1, isTag0: false, authenticated, now);
         }
     }
 
     private void VerifyOneTagLocked(
         PendingSubframeTags entry, byte[] key, int lt, ulong expectedTag,
-        int prnD, int adkd, int ctr, bool isTag0, bool authenticated, DateTimeOffset now)
+        int prnD, int adkd, int cop, int ctr, bool isTag0, bool authenticated, DateTimeOffset now)
     {
         if (prnD is < 1 or > 36)
             return;
@@ -985,8 +995,19 @@ public sealed class OsnmaLiveVerifier
         w.Write(((ulong)(gst.WeekNumber & 0xFFF) << 20) | (uint)(gst.TowSeconds & 0xFFFFF), 32);
         w.Write((ulong)ctr, 8);
         w.Write((ulong)entry.Nmas, 2);
-        if (!AppendNavDataLocked(w, prnD, adkd, entry.SubframeStart, out bool fresh))
+        // COP = 0 marks a dummy tag: the satellite's navigation data is not authenticated and the tag is computed over
+        // zeros (OSNMA SIS ICD v1.1 Sections 4.2.1.2 and 6.7), as with the out-of-service E18.
+        bool isDummy = cop == 0;
+        bool fresh = true;
+        if (isDummy)
+        {
+            for (int i = 0; i < (adkd == 0 ? 549 : 141); i++)
+                w.Write(0UL, 1);
+        }
+        else if (!AppendNavDataLocked(w, prnD, adkd, entry.SubframeStart, out fresh))
+        {
             return;
+        }
 
         var mac = HMACSHA256.HashData(key, w.ToArray());
         bool match = GalileoINavParser.ReadBits(mac, 0, lt) == expectedTag;
@@ -1000,6 +1021,13 @@ public sealed class OsnmaLiveVerifier
                 match ? OsnmaLiveEventKind.TagConsistentUnauthenticated : OsnmaLiveEventKind.TagInconsistentUnauthenticated,
                 $"Tag {(match ? "HMAC-consistent" : "HMAC-INCONSISTENT")} with the broadcast key (NOT authenticated: no verified KROOT) · {tagLabel}",
                 now);
+            return;
+        }
+
+        if (isDummy && match)
+        {
+            RecordEventLocked(OsnmaLiveEventKind.TagDummy,
+                $"Dummy tag, as intended (navigation data NOT authenticated) · {tagLabel}", now);
             return;
         }
 
@@ -1243,14 +1271,37 @@ public sealed class OsnmaLiveVerifier
         _ => 0
     };
 
-    private sealed record MackTag(int Index, ulong Tag, int PrnD, int Adkd);
+    private sealed record MackTag(int Index, ulong Tag, int PrnD, int Adkd, int Cop);
 
-    private sealed class PendingSubframeTags(int prnA, long subframeStart, int nmas, ulong tag0, List<MackTag> tags, bool timeOk)
+    /// <summary>The bytes of one DSM-KROOT received so far (up to 16 blocks of 13 bytes), from any satellite and subframe.</summary>
+    private sealed class DsmBytes
+    {
+        private readonly bool[] _have = new bool[16 * 13];
+        public byte[] Data { get; } = new byte[16 * 13];
+
+        /// <summary>Stores one byte. A different value means that a new DSM-KROOT is broadcast: the old bytes are dropped.</summary>
+        public bool Put(int index, byte value)
+        {
+            if (_have[index] && Data[index] == value)
+                return false;
+            if (_have[index])
+                Array.Clear(_have);
+            Data[index] = value;
+            _have[index] = true;
+            return true;
+        }
+
+        /// <summary>True when the first <paramref name="count"/> bytes have been received.</summary>
+        public bool Has(int count) => _have.AsSpan(0, count).IndexOf(false) < 0;
+    }
+
+    private sealed class PendingSubframeTags(int prnA, long subframeStart, int nmas, ulong tag0, int cop0, List<MackTag> tags, bool timeOk)
     {
         public int PrnA { get; } = prnA;
         public long SubframeStart { get; } = subframeStart;
         public int Nmas { get; } = nmas;
         public ulong Tag0 { get; } = tag0;
+        public int Cop0 { get; } = cop0;
         public List<MackTag> Tags { get; } = tags;
         public bool TimeOk { get; } = timeOk;
         public bool AuthenticationDone { get; set; }

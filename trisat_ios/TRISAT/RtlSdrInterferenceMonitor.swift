@@ -112,6 +112,22 @@ final class RtlSdrInterferenceMonitor: ObservableObject {
         if !quiet { statusText = "RTL-SDR not connected." }
     }
 
+    private var reconnectOnResume = false
+
+    /// Closes the 4 MB/s sample stream while the app is in the background.
+    func suspendForBackground() {
+        guard client != nil else { return }
+        reconnectOnResume = true
+        disconnect(quiet: true)
+        statusText = "RTL-SDR paused while TRISAT is in the background."
+    }
+
+    func resumeFromBackground() {
+        guard reconnectOnResume else { return }
+        reconnectOnResume = false
+        connect()
+    }
+
     /// Forgets the baseline and learns it again (only while the band is known to be clean).
     func resetBaseline() {
         learningPower.removeAll()

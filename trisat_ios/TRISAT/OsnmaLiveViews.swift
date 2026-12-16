@@ -19,6 +19,14 @@ struct OsnmaTrustAnchorsCard: View {
                 Text("OSNMA Trust Anchors (EUSPA XML)")
                     .font(.tSubheadline)
                     .fontWeight(.bold)
+                Spacer()
+                Text(viewModel.euspaAnchors.map { "KEYS LOADED · PKID \($0.publicKeyId)" } ?? "KEYS MISSING")
+                    .font(.scaled(size: 9.5, weight: .bold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background((viewModel.euspaAnchors == nil ? Color.orange : Color.green).opacity(0.18))
+                    .foregroundColor(viewModel.euspaAnchors == nil ? .orange : .green)
+                    .cornerRadius(6)
             }
 
             Text("Live authentication uses only the EUSPA Public Key and Merkle Tree files stored on this device. Download them from the TRISAT mirror (accepted only if they match the Merkle root built into this app), or get them from the Galileo Service Centre (GSC) and select both files at once.")
@@ -26,10 +34,31 @@ struct OsnmaTrustAnchorsCard: View {
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(viewModel.euspaKeyStatusText)
-                .font(.scaled(size: 11, design: .monospaced))
-                .foregroundColor(viewModel.euspaAnchors == nil ? .orange : .green)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: viewModel.euspaAnchors == nil ? "exclamationmark.triangle.fill" : "lock.shield.fill")
+                    .foregroundColor(viewModel.euspaAnchors == nil ? .orange : .green)
+                    .font(.caption)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(viewModel.euspaAnchors == nil
+                         ? "No EUSPA keys loaded — live OSNMA is inactive"
+                         : "EUSPA keys active & saved on this device (auto-restored on launch)")
+                        .font(.tCaption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(viewModel.euspaAnchors == nil ? .orange : .green)
+                    Text(viewModel.euspaKeyStatusText)
+                        .font(.scaled(size: 10.5, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background((viewModel.euspaAnchors == nil ? Color.orange : Color.green).opacity(0.10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke((viewModel.euspaAnchors == nil ? Color.orange : Color.green).opacity(0.35), lineWidth: 1)
+            )
+            .cornerRadius(8)
 
             if let msg = importMessage {
                 Text(msg)
@@ -37,21 +66,39 @@ struct OsnmaTrustAnchorsCard: View {
                     .foregroundColor(.secondary)
             }
 
-            Button {
-                Task { await downloadFromMirror() }
-            } label: {
-                HStack(spacing: 6) {
-                    if isDownloading {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "icloud.and.arrow.down")
+            if viewModel.euspaAnchors == nil {
+                Button {
+                    Task { await downloadFromMirror() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isDownloading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "icloud.and.arrow.down")
+                        }
+                        Text("Download from trisat.jreyes13.net")
                     }
-                    Text("Download from trisat.jreyes13.net")
                 }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+                .disabled(isDownloading)
+            } else {
+                Button {
+                    Task { await downloadFromMirror() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isDownloading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        Text("Re-download / update from trisat.jreyes13.net")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .tint(.green)
+                .disabled(isDownloading)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.green)
-            .disabled(isDownloading)
 
             HStack(spacing: 10) {
                 Button("Select EUSPA XML files") { showImporter = true }
@@ -172,6 +219,16 @@ struct AuthenticatedPositionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if let anchors = viewModel.euspaAnchors {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundColor(.green)
+                    Text("EUSPA keys loaded (PKID \(anchors.publicKeyId)\(anchors.merkleVerified ? ", Merkle verified" : ""))")
+                        .foregroundColor(.green)
+                }
+                .font(.tCaption2)
+            }
+
             Text(viewModel.authPvtStatusText)
                 .font(.tCaption2)
                 .foregroundColor(.secondary)
@@ -217,6 +274,7 @@ struct OsnmaLiveEventsCard: View {
         case .krootVerified, .teslaKeyVerified, .tagAuthenticated, .ephemerisAuthenticated: return .green
         case .krootRejected, .teslaKeyRejected, .tagFailed: return .red
         case .tagInconclusive, .tagConsistentUnauthenticated: return .orange
+        case .tagDummy: return .secondary
         case .tagInconsistentUnauthenticated: return .red
         }
     }

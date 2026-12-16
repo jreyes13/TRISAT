@@ -52,7 +52,9 @@ data class ParsedGalileoINavPage(
     val osnma40Hex: String,
     val crcValid: Boolean,
     val decodedGst: GstTime?,
-    val decodedTowOnly: Int?
+    val decodedTowOnly: Int?,
+    /** The 128-bit I/NAV word (even part data + odd part data), MSB first. */
+    val data128: ByteArray
 ) {
     val hasNonZeroOsnma: Boolean
         get() = osnma40Hex != "0000000000"
@@ -241,7 +243,8 @@ object GalileoINavBitParser {
             osnma40Hex = hkHex + mackHex,
             crcValid = crcValid,
             decodedGst = gst,
-            decodedTowOnly = towOnly
+            decodedTowOnly = towOnly,
+            data128 = data128
         )
     }
 

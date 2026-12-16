@@ -123,7 +123,7 @@ struct OsnmaNmaHeader: Equatable {
 
 enum OsnmaLiveEventKind: String {
     case krootVerified, krootRejected, teslaKeyVerified, teslaKeyRejected
-    case tagAuthenticated, tagFailed, tagInconclusive
+    case tagAuthenticated, tagFailed, tagInconclusive, tagDummy
     case tagConsistentUnauthenticated, tagInconsistentUnauthenticated
     case ephemerisAuthenticated
 }
@@ -209,20 +209,38 @@ final class OsnmaLiveVerifier {
         }
     }
 
-    private struct MackTag { let index: Int; let tag: UInt64; let prnD: Int; let adkd: Int }
+    private struct MackTag { let index: Int; let tag: UInt64; let prnD: Int; let adkd: Int; let cop: Int }
+
+    /// The bytes of one DSM-KROOT received so far (up to 16 blocks of 13 bytes), from any satellite and subframe.
+    private struct DsmBytes {
+        private(set) var data = [UInt8](repeating: 0, count: 16 * 13)
+        private var have = [Bool](repeating: false, count: 16 * 13)
+
+        /// Stores one byte. A different value means that a new DSM-KROOT is broadcast: the old bytes are dropped.
+        mutating func put(_ index: Int, _ value: UInt8) -> Bool {
+            if have[index] && data[index] == value { return false }
+            if have[index] { have = [Bool](repeating: false, count: have.count) }
+            data[index] = value
+            have[index] = true
+            return true
+        }
+
+        func has(_ range: Range<Int>) -> Bool { have[range].allSatisfy { $0 } }
+    }
 
     private final class PendingTags {
         let prnA: Int
         let subframeStart: Int64
         let nmas: Int
         let tag0: UInt64
+        let cop0: Int
         let tags: [MackTag]
         let timeOk: Bool
         var authenticationDone = false
         var consistencyDone = false
-        init(prnA: Int, subframeStart: Int64, nmas: Int, tag0: UInt64, tags: [MackTag], timeOk: Bool) {
+        init(prnA: Int, subframeStart: Int64, nmas: Int, tag0: UInt64, cop0: Int, tags: [MackTag], timeOk: Bool) {
             self.prnA = prnA; self.subframeStart = subframeStart; self.nmas = nmas
-            self.tag0 = tag0; self.tags = tags; self.timeOk = timeOk
+            self.tag0 = tag0; self.cop0 = cop0; self.tags = tags; self.timeOk = timeOk
         }
     }
 
@@ -236,7 +254,7 @@ final class OsnmaLiveVerifier {
     }
 
     private var subframes: [SubframeKey: SubframeBuffer] = [:]
-    private var dsmKrootBlocks: [Int: [Int: [UInt8]]] = [:]
+    private var dsmKroots: [Int: DsmBytes] = [:]
     private var navWords: [NavKey: [(start: Int64, data: [UInt8])]] = [:]
     private var disclosedKeys: [Int64: [[UInt8]]] = [:]
     private var verifiedKeys: [Int64: [UInt8]] = [:]
@@ -263,7 +281,7 @@ final class OsnmaLiveVerifier {
         publicKeyId = anchors.publicKeyId
         publicKeyCompressedHex = anchors.publicKeyCompressedHex.uppercased()
         // Over-the-air DSM-KROOT blocks may already be complete
-        for dsmId in dsmKrootBlocks.keys.sorted() {
+        for dsmId in dsmKroots.keys.sorted() {
             tryActivateDsmKroot(dsmId, now)
         }
     }
@@ -285,7 +303,7 @@ final class OsnmaLiveVerifier {
 
     func reset() {
         subframes.removeAll()
-        dsmKrootBlocks.removeAll()
+        dsmKroots.removeAll()
         navWords.removeAll()
         disclosedKeys.removeAll()
         verifiedKeys.removeAll()
@@ -385,6 +403,7 @@ final class OsnmaLiveVerifier {
             subframes[key] = buf
         }
         buf.set(pageIdx, page)
+        collectDsmKrootBytes(buf, pageIdx, receivedAt)
 
         if buf.isComplete && !buf.processed {
             buf.processed = true
@@ -446,6 +465,9 @@ final class OsnmaLiveVerifier {
         return list.last(where: { $0.start < cutoff })
     }
 
+    /// Navigation data bits covered by an ADKD=0 or ADKD=4 tag.
+    private static func navDataBits(adkd: Int) -> Int { adkd == 0 ? 549 : 141 }
+
     /// ADKD=0: WT1[6..125] WT2[6..125] WT3[6..127] WT4[6..125] WT5[6..72]; ADKD=4: WT6[6..104] WT10[86..127].
     /// `fresh` is false when a word is older than the preceding subframe(s).
     private func appendNavData(_ w: inout OsnmaBitWriter, prnD: Int, adkd: Int, sfStart: Int64) -> (ok: Bool, fresh: Bool) {
@@ -466,6 +488,30 @@ final class OsnmaLiveVerifier {
 
     // MARK: Subframe processing
 
+    /// HKROOT is one byte per page: NMA header, DSM_ID | BID, then 13 bytes of the DSM block. Any CRC-valid page whose
+    /// subframe also has the DSM_ID | BID page gives its byte, so the DSM-KROOT does not need complete subframes.
+    /// The ECDSA signature still decides.
+    private func collectDsmKrootBytes(_ sf: SubframeBuffer, _ pageIndex: Int, _ now: Date) {
+        func hkrootByte(_ i: Int) -> UInt8? {
+            guard let p = sf.pages[i], let osnma = OsnmaHex.decode(p.osnma40Hex), osnma.count == 5 else { return nil }
+            return osnma[0]
+        }
+        if pageIndex == 0, let header = hkrootByte(0) { latestNmaHeader = OsnmaNmaHeader(rawByte: header) }
+        guard let ids = hkrootByte(1) else { return }
+        let dsmId = Int(ids >> 4)
+        guard dsmId <= 11 else { return } // DSM_ID 0..11 carry DSM-KROOT, 12..15 DSM-PKR
+        let blockStart = Int(ids & 0x0F) * 13
+        var dsm = dsmKroots[dsmId] ?? DsmBytes()
+        var changed = pageIndex == 0
+        for i in pageIndex == 1 ? 2...14 : pageIndex...pageIndex where i >= 2 {
+            if let byte = hkrootByte(i), dsm.put(blockStart + i - 2, byte) { changed = true }
+        }
+        guard changed else { return }
+        dsmKroots[dsmId] = dsm
+        if dsm.has(0..<3) { readBroadcastKrootParameters(dsm.data) }
+        tryActivateDsmKroot(dsmId, now)
+    }
+
     private func processCompletedSubframe(_ sf: SubframeBuffer, _ now: Date) {
         var hkroot = [UInt8](repeating: 0, count: 15)
         var mack = [UInt8](repeating: 0, count: 60)
@@ -477,18 +523,6 @@ final class OsnmaLiveVerifier {
 
         let nmaHeader = OsnmaNmaHeader(rawByte: hkroot[0])
         latestNmaHeader = nmaHeader
-        let dsmId = Int((hkroot[1] >> 4) & 0x0F)
-        let dsmBid = Int(hkroot[1] & 0x0F)
-
-        // DSM_ID 0..11 carry DSM-KROOT, 12..15 DSM-PKR
-        if dsmId <= 11 {
-            let block = Array(hkroot[2..<15])
-            var blocks = dsmKrootBlocks[dsmId] ?? [:]
-            blocks[dsmBid] = block
-            dsmKrootBlocks[dsmId] = blocks
-            if dsmBid == 0 { readBroadcastKrootParameters(block) }
-            tryActivateDsmKroot(dsmId, now)
-        }
 
         // NMAS "don't use" or reserved: the MACK must not be used
         if nmaHeader.nmas == .dontUse || nmaHeader.nmas == .reserved { return }
@@ -510,7 +544,7 @@ final class OsnmaLiveVerifier {
 
         var list = pendingTags[s] ?? []
         list.append(PendingTags(prnA: sf.svid, subframeStart: s, nmas: nmaHeader.nmas.rawValue,
-                                tag0: parsed.tag0, tags: parsed.tags, timeOk: timeOk))
+                                tag0: parsed.tag0, cop0: parsed.cop0, tags: parsed.tags, timeOk: timeOk))
         pendingTags[s] = list
 
         processPendingTags(s - Self.subframeSeconds, now)
@@ -531,37 +565,35 @@ final class OsnmaLiveVerifier {
     }
 
     private func tryActivateDsmKroot(_ dsmId: Int, _ now: Date) {
-        guard publicKeyCompressedHex != nil, let blocks = dsmKrootBlocks[dsmId], let b0 = blocks[0] else { return }
-        let expected = Self.decodeNbDk(Int((b0[0] >> 4) & 0x0F))
-        guard expected > 0 else { return }
-        var assembled: [UInt8] = []
-        for b in 0..<expected {
-            guard let block = blocks[b] else { return }
-            assembled.append(contentsOf: block)
-        }
+        guard publicKeyCompressedHex != nil, let received = dsmKroots[dsmId], received.has(0..<1) else { return }
+        let expected = Self.decodeNbDk(Int((received.data[0] >> 4) & 0x0F))
+        guard expected > 0, received.has(0..<(expected * 13)) else { return }
+        let assembled = Array(received.data.prefix(expected * 13))
         if hasVerifiedKroot && OsnmaHex.encode(assembled) == dsmKrootHex { return }
         _ = tryVerifyAndActivateDsmKroot(assembled, now)
     }
 
-    private static func parseMack(_ mack: [UInt8], _ lt: Int, _ lk: Int) -> (tag0: UInt64, tags: [MackTag], key: [UInt8])? {
+    private static func parseMack(_ mack: [UInt8], _ lt: Int, _ lk: Int) -> (tag0: UInt64, cop0: Int, tags: [MackTag], key: [UInt8])? {
         guard lt > 0, lt <= 64, lk > 0, lk % 8 == 0 else { return nil }
         // MACK = Tag0 (lt) | MACSEQ (12) | COP (4) | (nt-1) x [Tag (lt) | PRN_D (8) | ADKD (4) | COP (4)] | Key (lk) | pad
         let nt = (mackBits - lk) / (lt + 16)
         guard nt >= 1 else { return nil }
         let tag0 = OsnmaBits.read(mack, 0, lt)
+        let cop0 = Int(OsnmaBits.read(mack, lt + 12, 4))
         var off = lt + 16
         var tags: [MackTag] = []
         for i in 1..<max(nt, 1) {
             let tag = OsnmaBits.read(mack, off, lt)
             let info = Int(OsnmaBits.read(mack, off + lt, 16))
-            tags.append(MackTag(index: i, tag: tag, prnD: (info >> 8) & 0xFF, adkd: (info >> 4) & 0x0F))
+            tags.append(MackTag(index: i, tag: tag, prnD: (info >> 8) & 0xFF, adkd: (info >> 4) & 0x0F,
+                                cop: info & 0x0F))
             off += lt + 16
         }
         guard off + lk <= mackBits else { return nil }
         var key = [UInt8](repeating: 0, count: lk / 8)
         OsnmaBits.copy(mack, off, &key, 0, lk)
         if key.allSatisfy({ $0 == 0 }) { return nil }
-        return (tag0, tags, key)
+        return (tag0, cop0, tags, key)
     }
 
     // MARK: TESLA chain
@@ -658,15 +690,15 @@ final class OsnmaLiveVerifier {
 
     private func verifyTags(_ entry: PendingTags, _ key: [UInt8], _ lt: Int, authenticated: Bool, _ now: Date) {
         // Tag0 authenticates the transmitting satellite's own ADKD=0 data (CTR = 1)
-        verifyOneTag(entry, key, lt, entry.tag0, prnD: entry.prnA, adkd: 0, ctr: 1, isTag0: true, authenticated: authenticated, now)
+        verifyOneTag(entry, key, lt, entry.tag0, prnD: entry.prnA, adkd: 0, cop: entry.cop0, ctr: 1, isTag0: true, authenticated: authenticated, now)
         for t in entry.tags where t.adkd == 0 || t.adkd == 4 {
             // ADKD=12 (slow MAC) and reserved values are not verified here
-            verifyOneTag(entry, key, lt, t.tag, prnD: t.prnD, adkd: t.adkd, ctr: t.index + 1, isTag0: false, authenticated: authenticated, now)
+            verifyOneTag(entry, key, lt, t.tag, prnD: t.prnD, adkd: t.adkd, cop: t.cop, ctr: t.index + 1, isTag0: false, authenticated: authenticated, now)
         }
     }
 
     private func verifyOneTag(_ entry: PendingTags, _ key: [UInt8], _ lt: Int, _ expectedTag: UInt64,
-                              prnD: Int, adkd: Int, ctr: Int, isTag0: Bool, authenticated: Bool, _ now: Date) {
+                              prnD: Int, adkd: Int, cop: Int, ctr: Int, isTag0: Bool, authenticated: Bool, _ now: Date) {
         guard (1...36).contains(prnD) else { return }
 
         // m = [PRN_D (8)] || PRN_A (8) || GST_SF (32) || CTR (8) || NMAS (2) || NavData || zero padding
@@ -677,8 +709,17 @@ final class OsnmaLiveVerifier {
         w.write((UInt64(gst.weekNumber & 0xFFF) << 20) | UInt64(gst.towSeconds & 0xFFFFF), 32)
         w.write(UInt64(ctr), 8)
         w.write(UInt64(entry.nmas), 2)
-        let nav = appendNavData(&w, prnD: prnD, adkd: adkd, sfStart: entry.subframeStart)
-        guard nav.ok else { return }
+        // COP = 0 marks a dummy tag: the satellite's navigation data is not authenticated and the tag is computed over
+        // zeros (OSNMA SIS ICD v1.1 Sections 4.2.1.2 and 6.7), as with the out-of-service E18.
+        let isDummy = cop == 0
+        var fresh = true
+        if isDummy {
+            for _ in 0..<Self.navDataBits(adkd: adkd) { w.write(0, 1) }
+        } else {
+            let nav = appendNavData(&w, prnD: prnD, adkd: adkd, sfStart: entry.subframeStart)
+            guard nav.ok else { return }
+            fresh = nav.fresh
+        }
 
         let mac = Array(HMAC<SHA256>.authenticationCode(for: w.bytes, using: SymmetricKey(data: key)))
         let match = OsnmaBits.read(mac, 0, lt) == expectedTag
@@ -691,6 +732,10 @@ final class OsnmaLiveVerifier {
                    "Tag \(match ? "HMAC-consistent" : "HMAC-INCONSISTENT") with the broadcast key (NOT authenticated: no verified KROOT) · \(label)", now)
             return
         }
+        if isDummy && match {
+            record(.tagDummy, "Dummy tag, as intended (navigation data NOT authenticated) · \(label)", now)
+            return
+        }
 
         let tracker = trackerFor(prnD)
         if match {
@@ -701,7 +746,7 @@ final class OsnmaLiveVerifier {
             }
             record(.tagAuthenticated, "Tag AUTHENTICATED · \(label)", now)
             if adkd == 0 { storeAuthenticatedEphemeris(prnD, entry.subframeStart, now) }
-        } else if nav.fresh {
+        } else if fresh {
             failedTags += 1
             tracker.failedTags += 1
             record(.tagFailed, "Tag FAILED (possible tampering) · \(label)", now)

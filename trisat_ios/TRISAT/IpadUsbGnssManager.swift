@@ -84,12 +84,28 @@ final class IpadUsbGnssManager: ObservableObject {
         started = true
         #if os(iOS) && !targetEnvironment(simulator)
         tryConnect()
-        discoveryTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if self.state == .connected { self.checkAlive() } else { self.tryConnect() }
-            }
+        startDiscoveryTimer()
+        #endif
+    }
+
+    /// Stops the USB timers while the app is in the background. The driver keeps filling the ring buffer.
+    func suspendForBackground() {
+        discoveryTimer?.invalidate()
+        discoveryTimer = nil
+        readTimer?.invalidate()
+        readTimer = nil
+    }
+
+    /// Restarts the USB timers. A receiver unplugged in the meantime is detected at once.
+    func resumeFromBackground() {
+        #if os(iOS) && !targetEnvironment(simulator)
+        guard started, discoveryTimer == nil else { return }
+        if state == .connected {
+            lastDataAt = Date()
+            checkAlive()
         }
+        if state == .connected { startReadTimer() } else { tryConnect() }
+        startDiscoveryTimer()
         #endif
     }
 
@@ -189,6 +205,23 @@ final class IpadUsbGnssManager: ObservableObject {
     // MARK: - DriverKit link (M-series iPad only)
 
     #if os(iOS) && !targetEnvironment(simulator)
+    private func startDiscoveryTimer() {
+        discoveryTimer?.invalidate()
+        discoveryTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.state == .connected { self.checkAlive() } else { self.tryConnect() }
+            }
+        }
+    }
+
+    private func startReadTimer() {
+        readTimer?.invalidate()
+        readTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.drainRing() }
+        }
+    }
+
     private func tryConnect() {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceNameMatching(Shared.serviceName))
         guard service != IO_OBJECT_NULL else {
@@ -235,10 +268,7 @@ final class IpadUsbGnssManager: ObservableObject {
         statusText = String(format: "u-blox receiver connected over USB-C (PID 0x%04X).", productId ?? 0)
         lastDataAt = Date()
 
-        readTimer?.invalidate()
-        readTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.drainRing() }
-        }
+        startReadTimer()
         onConnected?()
         configureForOsnma()
     }
@@ -344,6 +374,8 @@ final class IpadUsbGnssManager: ObservableObject {
         return true
     }
     #else
+    var driverDiagnostics: String { "no USB driver on this platform" }
+
     @discardableResult
     private func write(_ bytes: [UInt8]) -> Bool {
         lastWriteError = "no USB link on this platform"

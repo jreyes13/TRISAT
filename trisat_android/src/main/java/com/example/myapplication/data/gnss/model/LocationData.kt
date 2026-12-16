@@ -15,4 +15,9 @@ data class LocationData(
     val provider: String = "unknown",
     val isMock: Boolean = false,
     val hasFix: Boolean = false
-)
+) {
+    /** Cell/Wi-Fi location from Android's network provider: a position, but not from satellites. */
+    val isNetworkLocation: Boolean get() = hasFix && provider == "network"
+
+    val hasSatelliteFix: Boolean get() = hasFix && !isNetworkLocation
+}

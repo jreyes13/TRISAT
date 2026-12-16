@@ -33,23 +33,40 @@ import com.example.myapplication.data.gnss.model.OsnmaStatus
 import com.example.myapplication.data.gnss.model.SatelliteDetail
 import com.example.myapplication.data.gnss.model.ThreatScenario
 import com.example.myapplication.data.gnss.model.TrustReport
+import com.example.myapplication.data.gnss.osnma.LiveOsnmaSession
+import com.example.myapplication.data.gnss.osnma.LiveOsnmaUiState
+import com.example.myapplication.data.gnss.osnma.OsnmaHex
+import com.example.myapplication.data.gnss.osnma.PhoneClock
+import com.example.myapplication.data.gnss.osnma.PhoneGalileoMeasurement
+import com.example.myapplication.data.gnss.osnma.PhoneRawxBuilder
+import com.example.myapplication.data.gnss.osnma.PvtProfile
+import com.example.myapplication.data.gnss.osnma.RawxEpoch
+import com.example.myapplication.data.gnss.osnma.ReferencePosition
+import com.example.myapplication.data.gnss.osnma.UbxRawxParser
 import com.example.myapplication.data.gnss.tle.Sgp4OrbitPropagator
 import com.example.myapplication.data.gnss.tle.TleDownloader
+import com.example.myapplication.data.gnss.net.GalinavSentence
+import com.example.myapplication.data.gnss.net.UdpGnssReceiver
+import com.example.myapplication.data.gnss.net.UdpReceiverState
 import com.example.myapplication.data.gnss.usb.NmeaGnssParser
 import com.example.myapplication.data.gnss.usb.ReceiverFrame
 import com.example.myapplication.data.gnss.usb.SfrbxDecoder
+import com.example.myapplication.data.gnss.usb.SfrbxGalileoPage
 import com.example.myapplication.data.gnss.usb.UbxProtocol
 import com.example.myapplication.data.gnss.usb.UsbGnssReceiver
 import com.example.myapplication.data.gnss.usb.UsbReceiverState
+import com.example.myapplication.data.gnss.usb.UsbReceiverStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.concurrent.Executor
 
 class LocationGnssManager(private val context: Context) {
@@ -64,6 +81,30 @@ class LocationGnssManager(private val context: Context) {
     private var networkClockOffsetMillis: Long = 0L
     val tleDownloader = TleDownloader()
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
+    private val preferences = context.getSharedPreferences("trisat_settings", Context.MODE_PRIVATE)
+
+    /** On-device OSNMA verification (trust anchor: local EUSPA XML files) and the authenticated position. */
+    val liveOsnma = LiveOsnmaSession.create(
+        baseDirectory = context.noBackupFilesDir,
+        acceptWeakSignals = preferences.getBoolean(PREF_ACCEPT_WEAK_SIGNALS, false)
+    )
+    val liveOsnmaState: StateFlow<LiveOsnmaUiState> = liveOsnma.state
+
+    /** Last satellite position of the external receiver, with ellipsoidal height. */
+    private var externalReference: ReferencePosition? = null
+
+    fun setAcceptWeakSignals(accept: Boolean) {
+        preferences.edit().putBoolean(PREF_ACCEPT_WEAK_SIGNALS, accept).apply()
+        liveOsnma.setAcceptWeakSignals(accept)
+    }
+
+    /** Ends the session: no more callbacks, and the session log is closed. */
+    fun shutdown() {
+        stopMonitoring()
+        scope.cancel()
+        liveOsnma.log.close()
+    }
 
     private val _assistedOsnmaState = MutableStateFlow(AssistedOsnmaUiState())
     val assistedOsnmaState: StateFlow<AssistedOsnmaUiState> = _assistedOsnmaState.asStateFlow()
@@ -124,6 +165,7 @@ class LocationGnssManager(private val context: Context) {
 
     fun toggleBleServer(enable: Boolean): Boolean {
         return if (enable) {
+            bleServer.onAdvertisingFailed = { _isBleServerActive.value = false }
             val ok = bleServer.startServer()
             _isBleServerActive.value = ok
             ok
@@ -138,6 +180,24 @@ class LocationGnssManager(private val context: Context) {
     private val nmeaParser = NmeaGnssParser()
     private val usbReceiver = UsbGnssReceiver(context) { frame -> onUsbFrame(frame) }
     val usbReceiverState: StateFlow<UsbReceiverState> = usbReceiver.state
+
+    // TRISAT ESP32 bridge over its Wi-Fi access point, also used in EXTERNAL_HARDWARE mode.
+    private val udpReceiver = UdpGnssReceiver(context) { sentence -> onUdpSentence(sentence) }
+    val udpReceiverState: StateFlow<UdpReceiverState> = udpReceiver.state
+
+    private fun startExternalReceivers() {
+        synchronized(externalLock) { nmeaParser.reset() }
+        usbReceiver.start()
+        udpReceiver.start()
+    }
+
+    private fun stopExternalReceivers() {
+        usbReceiver.stop()
+        udpReceiver.stop()
+    }
+
+    /** USB and UDP frames arrive on different reader threads and share [nmeaParser]. */
+    private val externalLock = Any()
 
     fun reconnectUsbReceiver() {
         if (_receiverMode.value == GnssReceiverMode.EXTERNAL_HARDWARE) usbReceiver.connect()
@@ -272,10 +332,52 @@ class LocationGnssManager(private val context: Context) {
                     timestampMillis = System.currentTimeMillis()
                 )
                 _gnssMeasurementsData.value = newMeas
+                feedPhonePseudoranges(event)
                 reevaluateTrust(newMeasurements = newMeas)
             }
         }
     }
+
+    /** Galileo pseudoranges of the phone's own chip for the OSNMA-authenticated position. */
+    private fun feedPhonePseudoranges(event: GnssMeasurementsEvent) {
+        val clock = event.clock
+        if (!clock.hasFullBiasNanos()) return // the chip does not know GPS time yet
+        val galileo = event.measurements
+            .filter { it.constellationType == GnssStatus.CONSTELLATION_GALILEO }
+            .map { m ->
+                PhoneGalileoMeasurement(
+                    svid = m.svid,
+                    state = m.state,
+                    receivedSvTimeNanos = m.receivedSvTimeNanos,
+                    receivedSvTimeUncertaintyNanos = m.receivedSvTimeUncertaintyNanos,
+                    timeOffsetNanos = m.timeOffsetNanos,
+                    cn0DbHz = m.cn0DbHz,
+                    carrierFrequencyHz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && m.hasCarrierFrequencyHz()) {
+                        m.carrierFrequencyHz.toDouble()
+                    } else null
+                )
+            }
+        val epoch = PhoneRawxBuilder.build(
+            PhoneClock(clock.timeNanos, clock.fullBiasNanos, if (clock.hasBiasNanos()) clock.biasNanos else 0.0),
+            galileo,
+            System.currentTimeMillis()
+        )
+        if (epoch.measurements.isEmpty()) return
+        val location = _locationData.value
+        val reference = if (location.hasSatelliteFix && !location.isMock) {
+            ReferencePosition(location.latitude, location.longitude, location.altitude) // Android altitude is ellipsoidal
+        } else null
+        liveOsnma.onRawxEpoch(epoch, reference, phoneEpochText(epoch))
+    }
+
+    private fun phoneEpochText(epoch: RawxEpoch): String =
+        String.format(Locale.US, "PHONE WN %d TOW %.9f", epoch.week, epoch.rcvTowSeconds) +
+            epoch.measurements.joinToString("") {
+                String.format(
+                    Locale.US, " · E%02d sig %d %.3f m %.1f dB-Hz sigma %.1f m",
+                    it.svId, it.sigId, it.pseudorangeM, it.cnoDbHz, it.pseudorangeStdevM
+                )
+            }
 
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -304,8 +406,15 @@ class LocationGnssManager(private val context: Context) {
             )
 
             if (_receiverMode.value == GnssReceiverMode.INTERNAL_TLE) {
+                val current = _locationData.value
+                // A network location never replaces a recent satellite fix nor enters the error statistics.
+                if (locData.isNetworkLocation && current.hasSatelliteFix &&
+                    locData.timestampMillis - current.timestampMillis < 30_000L
+                ) return
                 _locationData.value = locData
-                _positionHistory.value = (_positionHistory.value + locData).takeLast(200)
+                if (locData.hasSatelliteFix) {
+                    _positionHistory.value = (_positionHistory.value + locData).takeLast(200)
+                }
                 reevaluateTrust(newLocation = locData)
 
                 if (bleServer.isServerActive && !locData.isMock) {
@@ -336,28 +445,31 @@ class LocationGnssManager(private val context: Context) {
             _gnssStatusData.value = GnssStatusData()
             _gnssMeasurementsData.value = GnssMeasurementsData()
             _locationData.value = LocationData()
+            externalReference = null
         }
+        val modeChanged = _receiverMode.value != mode
         _receiverMode.value = mode
+        if (modeChanged) {
+            liveOsnma.onReceiverChanged(
+                if (mode == GnssReceiverMode.EXTERNAL_HARDWARE) PvtProfile.EXTERNAL_RECEIVER else PvtProfile.PHONE,
+                mode.title
+            )
+        }
         when (mode) {
             GnssReceiverMode.INTERNAL_TLE -> {
-                usbReceiver.stop()
+                stopExternalReceivers()
                 stopMockStream()
                 _isMockMode.value = false
-                if (hasLocationPermission()) {
-                    try {
-                        registerHardwareCallbacks()
-                    } catch (_: Exception) {}
-                }
+                ensureHardwareCallbacks()
             }
             GnssReceiverMode.EXTERNAL_HARDWARE -> {
                 unregisterHardwareCallbacks()
                 stopMockStream()
                 _isMockMode.value = false
-                nmeaParser.reset()
-                usbReceiver.start()
+                startExternalReceivers()
             }
             GnssReceiverMode.SIMULATION_TLE -> {
-                usbReceiver.stop()
+                stopExternalReceivers()
                 unregisterHardwareCallbacks()
                 stopMockStream()
                 _isMockMode.value = true
@@ -412,7 +524,9 @@ class LocationGnssManager(private val context: Context) {
         newLocation: LocationData = _locationData.value
     ) {
         val realOsnmaStatus = if (_hasInavSupport.value || _assistedOsnmaState.value.isConnected) {
-            osnmaEngine.verifyOsnma(_inavMessages.value, _assistedOsnmaState.value)
+            osnmaEngine.verifyOsnma(
+                _inavMessages.value, _assistedOsnmaState.value, liveStatus = liveOsnma.state.value.summary.status
+            )
         } else null
 
         val osnmaOverride = if (_receiverMode.value == GnssReceiverMode.SIMULATION_TLE &&
@@ -497,7 +611,7 @@ class LocationGnssManager(private val context: Context) {
         if (_isMonitoringActive.value) return
         _isMonitoringActive.value = true
 
-        val permissionOk = hasLocationPermission()
+        hasLocationPermission()
 
         if (_receiverMode.value == GnssReceiverMode.SIMULATION_TLE) {
             updateTleSimulation()
@@ -505,16 +619,32 @@ class LocationGnssManager(private val context: Context) {
         }
 
         if (_receiverMode.value == GnssReceiverMode.EXTERNAL_HARDWARE) {
-            usbReceiver.start()
+            startExternalReceivers()
             return
         }
 
-        if (permissionOk && _receiverMode.value == GnssReceiverMode.INTERNAL_TLE) {
-            try {
-                registerHardwareCallbacks()
-            } catch (_: SecurityException) {
-                _permissionGranted.value = false
-            } catch (_: Exception) {}
+        ensureHardwareCallbacks()
+    }
+
+    private var hardwareCallbacksRegistered = false
+
+    /**
+     * Registers the phone's GNSS callbacks once, as soon as internal mode is monitoring and the
+     * location permission is granted. Called again when the app resumes, because on the first launch
+     * the user grants the permission after monitoring has already started.
+     */
+    fun ensureHardwareCallbacks() {
+        val permissionOk = hasLocationPermission()
+        if (hardwareCallbacksRegistered || !permissionOk || !_isMonitoringActive.value ||
+            _receiverMode.value != GnssReceiverMode.INTERNAL_TLE
+        ) return
+        try {
+            registerHardwareCallbacks()
+            hardwareCallbacksRegistered = true
+        } catch (e: Exception) {
+            // A partial registration must not leave duplicates behind for the next attempt.
+            unregisterHardwareCallbacks()
+            if (e is SecurityException) _permissionGranted.value = false
         }
     }
 
@@ -522,7 +652,7 @@ class LocationGnssManager(private val context: Context) {
         _isMonitoringActive.value = false
         unregisterHardwareCallbacks()
         stopMockStream()
-        usbReceiver.stop()
+        stopExternalReceivers()
     }
 
     fun setForceMockMode(enabled: Boolean) {
@@ -622,8 +752,9 @@ class LocationGnssManager(private val context: Context) {
                     lastPayloadBytes = data.size,
                     satellitesWithOsnma = if (osnmaOk) diag.satellitesWithOsnma + svid else diag.satellitesWithOsnma,
                     lastOsnmaSvid = if (osnmaOk) svid else diag.lastOsnmaSvid,
-                    lastOsnma40Hex = if (osnmaOk) parsed!!.osnma40Hex else diag.lastOsnma40Hex
+                    lastOsnma40Hex = if (osnmaOk) parsed.osnma40Hex else diag.lastOsnma40Hex
                 )
+                if (parsed != null) liveOsnma.onInavPage(parsed, hexString, inavMsg.timestampMillis)
                 if (parsed != null && parsed.crcValid) {
                     val netGst = GstTime.fromUtcMillis(System.currentTimeMillis() + networkClockOffsetMillis)
                     if (parsed.decodedGst != null) {
@@ -671,52 +802,83 @@ class LocationGnssManager(private val context: Context) {
 
     private fun onUsbFrame(frame: ReceiverFrame) {
         if (_receiverMode.value != GnssReceiverMode.EXTERNAL_HARDWARE) return
-        when (frame) {
-            is ReceiverFrame.Ubx -> {
-                if (frame.msgClass != UbxProtocol.CLASS_RXM || frame.msgId != UbxProtocol.ID_RXM_SFRBX) return
-                val page = SfrbxDecoder.decodeGalileo(frame.payload) ?: return
-                if (!page.isE1) return // E5b-I pages carry no OSNMA
-                val android228 = GalileoINavBitParser.sfrbxWordsToAndroid228(page.words) ?: return
-                ingestGalileoInavPage(svid = page.svid, data = android228, submessageId = 0, messageId = 0, status = 0)
-            }
-            is ReceiverFrame.Nmea -> {
-                val now = System.currentTimeMillis()
-                if (!nmeaParser.parse(frame.sentence, now)) return
-                // One status/location update per epoch, when the GGA sentence arrives.
-                if (!frame.sentence.regionMatches(3, "GGA", 0, 3)) return
-                val sats = nmeaParser.satellites(now).map {
-                    SatelliteDetail(
-                        svid = it.svid,
-                        constellation = it.constellation,
-                        cn0DbHz = it.cn0DbHz,
-                        elevationDegrees = it.elevationDegrees,
-                        azimuthDegrees = it.azimuthDegrees,
-                        usedInFix = it.usedInFix
-                    )
+        synchronized(externalLock) {
+            when (frame) {
+                is ReceiverFrame.Ubx -> {
+                    if (frame.msgClass != UbxProtocol.CLASS_RXM) return
+                    when (frame.msgId) {
+                        UbxProtocol.ID_RXM_SFRBX -> SfrbxDecoder.decodeGalileo(frame.payload)?.let { ingestExternalPage(it) }
+                        UbxProtocol.ID_RXM_RAWX -> UbxRawxParser.parsePayload(frame.payload, System.currentTimeMillis())?.let {
+                            liveOsnma.onRawxEpoch(
+                                it, externalReference, OsnmaHex.encode(UbxProtocol.build(frame.msgClass, frame.msgId, frame.payload))
+                            )
+                        }
+                    }
                 }
-                val status = GnssStatusData(satellites = sats, isMock = false, timestampMillis = now)
-                _gnssStatusData.value = status
-                val fix = nmeaParser.lastFix
-                val location = if (fix != null && fix.quality > 0) {
-                    LocationData(
-                        latitude = fix.latitude,
-                        longitude = fix.longitude,
-                        altitude = fix.altitudeMeters,
-                        timestampMillis = now,
-                        provider = "usb-ublox",
-                        isMock = false,
-                        hasFix = true
-                    )
-                } else {
-                    LocationData(timestampMillis = now, provider = "usb-ublox", hasFix = false)
-                }
-                _locationData.value = location
-                if (location.hasFix) {
-                    _positionHistory.value = (_positionHistory.value + location).takeLast(200)
-                }
-                reevaluateTrust(newStatus = status, newLocation = location)
+                is ReceiverFrame.Nmea -> ingestExternalNmea(frame.sentence, PROVIDER_USB)
             }
         }
+    }
+
+    /** The USB receiver has priority: Wi-Fi data is ignored while USB is streaming, never mixed in. */
+    private fun onUdpSentence(sentence: String) {
+        if (_receiverMode.value != GnssReceiverMode.EXTERNAL_HARDWARE) return
+        if (usbReceiver.state.value.status == UsbReceiverStatus.STREAMING) return
+        synchronized(externalLock) {
+            if (GalinavSentence.isGalinav(sentence)) {
+                GalinavSentence.parse(sentence)?.let { ingestExternalPage(it) }
+            } else {
+                ingestExternalNmea(sentence, PROVIDER_UDP)
+            }
+        }
+    }
+
+    private fun ingestExternalPage(page: SfrbxGalileoPage) {
+        if (!page.isE1) return // E5b-I pages carry no OSNMA
+        val android228 = GalileoINavBitParser.sfrbxWordsToAndroid228(page.words) ?: return
+        ingestGalileoInavPage(svid = page.svid, data = android228, submessageId = 0, messageId = 0, status = 0)
+    }
+
+    private fun ingestExternalNmea(sentence: String, provider: String) {
+        val now = System.currentTimeMillis()
+        liveOsnma.log.write("RX", sentence.trim(), now)
+        if (!nmeaParser.parse(sentence, now)) return
+        // One status/location update per epoch, when the GGA sentence arrives.
+        if (!sentence.regionMatches(3, "GGA", 0, 3)) return
+        val sats = nmeaParser.satellites(now).map {
+            SatelliteDetail(
+                svid = it.svid,
+                constellation = it.constellation,
+                cn0DbHz = it.cn0DbHz,
+                elevationDegrees = it.elevationDegrees,
+                azimuthDegrees = it.azimuthDegrees,
+                usedInFix = it.usedInFix
+            )
+        }
+        val status = GnssStatusData(satellites = sats, isMock = false, timestampMillis = now)
+        _gnssStatusData.value = status
+        val fix = nmeaParser.lastFix
+        externalReference = fix?.takeIf { it.quality > 0 }?.let {
+            ReferencePosition(it.latitude, it.longitude, it.altitudeMeters + (it.geoidSeparationMeters ?: 0.0))
+        }
+        val location = if (fix != null && fix.quality > 0) {
+            LocationData(
+                latitude = fix.latitude,
+                longitude = fix.longitude,
+                altitude = fix.altitudeMeters,
+                timestampMillis = now,
+                provider = provider,
+                isMock = false,
+                hasFix = true
+            )
+        } else {
+            LocationData(timestampMillis = now, provider = provider, hasFix = false)
+        }
+        _locationData.value = location
+        if (location.hasFix) {
+            _positionHistory.value = (_positionHistory.value + location).takeLast(200)
+        }
+        reevaluateTrust(newStatus = status, newLocation = location)
     }
 
     @SuppressLint("MissingPermission")
@@ -756,6 +918,7 @@ class LocationGnssManager(private val context: Context) {
     }
 
     private fun unregisterHardwareCallbacks() {
+        hardwareCallbacksRegistered = false
         try {
             locationManager.unregisterGnssStatusCallback(gnssStatusCallback)
             locationManager.unregisterGnssMeasurementsCallback(gnssMeasurementsCallback)
@@ -800,5 +963,23 @@ class LocationGnssManager(private val context: Context) {
         mockJob?.cancel()
         mockJob = null
         _isMockMode.value = false
+    }
+
+    // Last in the class: the coroutine uses properties declared above.
+    init {
+        scope.launch(Dispatchers.IO) {
+            liveOsnma.restoreKeys()
+            reevaluateTrust()
+            while (true) {
+                delay(5_000L)
+                liveOsnma.tick()
+            }
+        }
+    }
+
+    private companion object {
+        const val PREF_ACCEPT_WEAK_SIGNALS = "authPvtAcceptWeakSignals"
+        const val PROVIDER_USB = "usb-ublox"
+        const val PROVIDER_UDP = "wifi-esp32"
     }
 }

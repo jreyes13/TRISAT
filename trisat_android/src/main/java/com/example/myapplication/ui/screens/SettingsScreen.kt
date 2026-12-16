@@ -1,5 +1,10 @@
 package com.example.myapplication.ui.screens
 
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -21,7 +26,6 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -45,6 +49,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.example.myapplication.data.gnss.net.UdpReceiverState
+import com.example.myapplication.data.gnss.net.UdpReceiverStatus
 import com.example.myapplication.data.gnss.usb.UsbReceiverState
 import com.example.myapplication.data.gnss.usb.UsbReceiverStatus
 import androidx.compose.runtime.collectAsState
@@ -106,12 +112,43 @@ fun SettingsScreen(
     }
 
     var rawGnssLogging by remember { mutableStateOf(true) }
-    var osnmaValidation by remember { mutableStateOf(true) }
+    val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
+    val keyMessage by gnssViewModel.keyMessage.collectAsState()
+    val isDownloadingKeys by gnssViewModel.isDownloadingKeys.collectAsState()
+    val logMessage by gnssViewModel.logMessage.collectAsState()
     var sensitivityThreshold by remember { mutableFloatStateOf(0.80f) }
 
     val isMockMode by gnssViewModel.isMockMode.collectAsState()
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
     val usbState by gnssViewModel.usbReceiverState.collectAsState()
+    val udpState by gnssViewModel.udpReceiverState.collectAsState()
+
+    fun startBleBridge() {
+        if (!gnssViewModel.toggleBleServer(true)) {
+            Toast.makeText(context, "BLE bridge could not start. Check that Bluetooth is on.", Toast.LENGTH_LONG).show()
+        }
+    }
+    val blePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result.values.all { it }) {
+            startBleBridge()
+        } else {
+            Toast.makeText(context, "The BLE bridge needs the Nearby devices permission.", Toast.LENGTH_LONG).show()
+        }
+    }
+    fun setBleBridge(enable: Boolean) {
+        val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
+        } else {
+            emptyArray()
+        }
+        when {
+            !enable -> gnssViewModel.toggleBleServer(false)
+            needed.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED } -> startBleBridge()
+            else -> blePermissionLauncher.launch(needed)
+        }
+    }
     val isTleDownloading by gnssViewModel.tleDownloader.isDownloading.collectAsState()
     val totalTleCount by gnssViewModel.tleDownloader.totalTleCount.collectAsState()
     val galileoCount by gnssViewModel.tleDownloader.galileoCount.collectAsState()
@@ -242,10 +279,16 @@ fun SettingsScreen(
             }
         }
 
-        // Section 1b: External USB receiver (visible in EXTERNAL_HARDWARE mode)
+        // Section 1b: External receivers (visible in EXTERNAL_HARDWARE mode)
         if (receiverMode == GnssReceiverMode.EXTERNAL_HARDWARE) {
             item {
                 UsbReceiverCard(state = usbState, onConnect = { gnssViewModel.reconnectUsbReceiver() })
+            }
+            item {
+                WifiReceiverCard(
+                    state = udpState,
+                    overriddenByUsb = usbState.status == UsbReceiverStatus.STREAMING
+                )
             }
         }
 
@@ -404,7 +447,7 @@ fun SettingsScreen(
                         subtitle = "Broadcast raw Galileo TYPE_GAL_I frames & sat status over Bluetooth to iOS / external clients",
                         icon = Icons.Rounded.Bluetooth,
                         checked = isBleActive,
-                        onCheckedChange = { gnssViewModel.toggleBleServer(it) }
+                        onCheckedChange = { setBleBridge(it) }
                     )
 
                     if (isBleActive) {
@@ -447,6 +490,26 @@ fun SettingsScreen(
         }
 
         item {
+            com.example.myapplication.ui.components.OsnmaTrustAnchorsCard(
+                state = liveOsnma,
+                message = keyMessage,
+                isDownloading = isDownloadingKeys,
+                onDownload = { gnssViewModel.downloadEuspaKeys() },
+                onFilesSelected = { gnssViewModel.importEuspaKeys(it) },
+                onForget = { gnssViewModel.forgetEuspaKeys() },
+                onAcceptWeakSignals = { gnssViewModel.setAcceptWeakSignals(it) }
+            )
+        }
+
+        item {
+            com.example.myapplication.ui.components.SessionLogCard(
+                message = logMessage,
+                loadLogs = { gnssViewModel.savedSessionLogs() },
+                onExport = { log, target -> gnssViewModel.exportSessionLog(log, target) }
+            )
+        }
+
+        item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -455,16 +518,6 @@ fun SettingsScreen(
                 )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    SettingSwitchRow(
-                        title = "Galileo OSNMA Verification Mode",
-                        subtitle = "Enforce cryptographic NAV message authentication validation",
-                        icon = Icons.Rounded.Key,
-                        checked = osnmaValidation,
-                        onCheckedChange = { osnmaValidation = it }
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
                     Column {
                         Row(
                             verticalAlignment = Alignment.CenterVertically
@@ -561,9 +614,9 @@ fun SettingsScreen(
                     InfoRow(label = "Application Name", value = "TRISAT - Earth Intelligence")
                     InfoRow(label = "Build Version", value = "v$versionName (Code $versionCode)")
                     InfoRow(label = "Compilation Date", value = buildDate)
-                    InfoRow(label = "Galileo OSNMA Engine", value = "v1.2.0 (I/NAV & TESLA Active)")
+                    InfoRow(label = "Galileo OSNMA Engine", value = "ECDSA P-256 + TESLA, ADKD 0 and 4")
                     InfoRow(label = "Supported Satellites", value = "GPS, Galileo, BeiDou, GLONASS, QZSS, SBAS")
-                    InfoRow(label = "KeyStore Security", value = "Hardware Backed (TEE / StrongBox)")
+                    InfoRow(label = "OSNMA Trust Anchor", value = liveOsnma.anchors?.let { "EUSPA PKID ${it.publicKeyId}" } ?: "Not loaded")
                 }
             }
         }
@@ -723,8 +776,8 @@ fun UsbReceiverCard(state: UsbReceiverState, onConnect: () -> Unit) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Plug the receiver into the USB-C port with an OTG cable or adapter. Galileo I/NAV pages " +
-                    "appear in the Signal Monitor I/NAV diagnostics card. OSNMA bits are cross-checked bitwise " +
-                    "against an Assisted OSNMA server; no OSNMA cryptography runs on Android yet.",
+                    "appear in the Signal Monitor I/NAV diagnostics card. With the EUSPA keys loaded, TRISAT verifies OSNMA " +
+                    "on this device and computes the authenticated position from the receiver's raw pseudoranges.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -734,6 +787,69 @@ fun UsbReceiverCard(state: UsbReceiverState, onConnect: () -> Unit) {
                     Text("Connect USB receiver")
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun WifiReceiverCard(state: UdpReceiverState, overriddenByUsb: Boolean) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "ESP32 Bridge over Wi-Fi",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                val streaming = state.status == UdpReceiverStatus.STREAMING && !overriddenByUsb
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (streaming) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = if (overriddenByUsb) "USB IN USE" else state.status.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = if (streaming) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (overriddenByUsb) {
+                    "Wi-Fi data is ignored while the USB receiver is streaming."
+                } else {
+                    state.status.label + (state.lastError?.let { ": $it" } ?: "")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            InfoRow(
+                "Source",
+                state.source?.let { if (state.isEsp32AccessPoint) "$it (ESP32 address)" else "$it (not the ESP32 address)" } ?: "—"
+            )
+            InfoRow("UDP packets", state.packets.toString())
+            InfoRow("NMEA sentences", state.nmeaSentences.toString())
+            InfoRow("Galileo I/NAV pages", state.galileoPages.toString())
+            InfoRow("Ignored (other senders)", state.ignoredPackets.toString())
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Join the bridge's Wi-Fi network (TRISAT-GNSS) and stay connected when Android warns that it " +
+                    "has no internet. The bridge sends every Galileo E1 I/NAV page over Wi-Fi; its Bluetooth link " +
+                    "sends only some of them. The UDP link itself is not authenticated.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

@@ -14,9 +14,9 @@ enum class GnssReceiverMode(
     ),
     EXTERNAL_HARDWARE(
         id = 1,
-        title = "External Receiver (USB)",
-        badge = "EXTERNAL / USB",
-        subtitle = "u-blox receiver (ZED-F9P, NEO-M8) on the USB-C port (USB OTG): NMEA + raw Galileo I/NAV"
+        title = "External Receiver (USB / Wi-Fi)",
+        badge = "EXTERNAL",
+        subtitle = "u-blox receiver (ZED-F9P, NEO-M8) on the USB-C port, or through the TRISAT ESP32 bridge over Wi-Fi: NMEA + raw Galileo I/NAV"
     ),
     SIMULATION_TLE(
         id = 2,

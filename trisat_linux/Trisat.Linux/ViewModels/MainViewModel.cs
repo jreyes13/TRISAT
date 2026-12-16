@@ -43,6 +43,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly ProcessBridgeService _sdrProcess = new();
     private readonly ProcessBridgeService _sbfProcess = new();
 
+    private readonly GalileoPvtSolver _pvtSolver = new();
+    private readonly DispatcherTimer? _positionTrustTimer;
+    private string? _lastAuthPvtReason;
+    private int _authFixCount;
+
     private IReadOnlyList<TleData> _cachedTles = Array.Empty<TleData>();
     private IReadOnlyList<SatelliteInfo> _externalSatellites = Array.Empty<SatelliteInfo>();
     private GnssPosition? _livePosition;
@@ -59,6 +64,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _useUiDispatcher = useUiDispatcher;
         _liveOsnma = new OsnmaLiveVerifier(_gstClock);
         _assistServer = new TrisatAssistServer(_assistStore, _gstClock, _liveOsnma);
+        if (useUiDispatcher)
+        {
+            _positionTrustTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _positionTrustTimer.Tick += (_, _) => RefreshPositionTrust();
+            _positionTrustTimer.Start();
+        }
         RepoRootPath = ProcessBridgeService.DiscoverRepositoryRoot() ?? Directory.GetCurrentDirectory();
         PythonExecutable = DetectLinuxPython(RepoRootPath);
 
@@ -68,7 +79,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DownloadTleCommand = new AsyncRelayCommand(DownloadTlesAsync);
         ClearNmeaCommand = new RelayCommand(() => NmeaLines.Clear());
         ExportNmeaCommand = new AsyncRelayCommand(ExportNmeaLogAsync, () => NmeaLines.Count > 0);
-        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); ResetBitwiseStats(); RefreshThreats(); });
+        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _lastAuthPvtReason = null; ResetBitwiseStats(); RefreshThreats(); });
         RunAnnexASelfTestCommand = new RelayCommand(RunAnnexASelfTest);
         ResetThreatSimulationCommand = new RelayCommand(ResetThreatSimulation);
         SyncGstClockCommand = new AsyncRelayCommand(SyncGstClockAsync);
@@ -400,6 +411,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _gstClockBanner = "GST Clock: Unsynced (click Sync SNTP / GST Clock)";
     public string GstClockBanner { get => _gstClockBanner; private set => SetProperty(ref _gstClockBanner, value); }
 
+    // Strip under the header: is the position authenticated right now?
+    private PositionTrust _positionTrust = new(PositionTrustLevel.NotAuthenticated, "POSITION NOT AUTHENTICATED", "Waiting for a receiver");
+    public PositionTrust PositionTrust { get => _positionTrust; private set => SetProperty(ref _positionTrust, value); }
+
+    private PositionTrustColors _positionTrustColors = PositionTrustColors.For(PositionTrustLevel.NotAuthenticated);
+    public PositionTrustColors PositionTrustColors { get => _positionTrustColors; private set => SetProperty(ref _positionTrustColors, value); }
+
+    // Galileo-only position from OSNMA-authenticated navigation data
+    public AuthenticatedPositionFix? AuthenticatedFix { get; private set; }
+
+    private string _authPvtLocationText = "--";
+    public string AuthPvtLocationText { get => _authPvtLocationText; private set => SetProperty(ref _authPvtLocationText, value); }
+
+    private string _authPvtDetailText = "Needs UBX-RXM-RAWX pseudoranges (enabled automatically on ZED-F9P USB) and at least four Galileo satellites with OSNMA-authenticated ephemeris.";
+    public string AuthPvtDetailText { get => _authPvtDetailText; private set => SetProperty(ref _authPvtDetailText, value); }
+
     private string _liveOsnmaBanner = "Live OSNMA: Awaiting EUSPA XML keys or Assisted OSNMA bootstrap";
     public string LiveOsnmaBanner { get => _liveOsnmaBanner; private set => SetProperty(ref _liveOsnmaBanner, value); }
 
@@ -696,6 +723,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _serialService.LogMessage += msg => RunOnUi(() => AppendSystemLog(msg));
         _serialService.NmeaLineReceived += line => RunOnUi(() => IngestTelemetryLine(line, _serialService.ConnectedPortName));
         _serialService.InavFrameReceived += msg => RunOnUi(() => AddInavMessage(msg));
+        _serialService.RawxReceived += epoch => RunOnUi(() => HandleRawxEpoch(epoch));
 
         _bleService.DevicesUpdated += devices => RunOnUi(() =>
         {
@@ -905,6 +933,47 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshThreats();
     }
 
+    /// <summary>Is the position authenticated right now? Refreshed every second so an old fix never stays green.</summary>
+    private void RefreshPositionTrust()
+    {
+        string? unavailable = SelectedMode switch
+        {
+            ReceiverMode.TleSimulation => "Simulated data is never authenticated",
+            ReceiverMode.InternalPlusTle => "Device location: OSNMA needs an external receiver",
+            _ => _livePosition is { IsSimulated: true } ? "Simulated data is never authenticated" : null
+        };
+        PositionTrust = PositionTrust.Evaluate(
+            _liveOsnma.GetSummary(InavMessages.Any(m => m.Data.Length > 0)),
+            AuthenticatedFix, _authFixCount > 0, _lastAuthPvtReason, unavailable, DateTimeOffset.UtcNow);
+        PositionTrustColors = PositionTrustColors.For(PositionTrust.Level);
+    }
+
+    /// <summary>Solves the Galileo-only position from OSNMA-authenticated ephemerides for one UBX-RXM-RAWX epoch.</summary>
+    private void HandleRawxEpoch(RawxEpoch epoch)
+    {
+        (double, double, double)? reference = _livePosition is { IsSimulated: false, EllipsoidalHeightMeters: { } h } p
+            ? (p.Latitude, p.Longitude, h)
+            : null;
+        var fix = _pvtSolver.Solve(epoch, _liveOsnma.GetAuthenticatedEphemerides(), reference, out var reason);
+        AuthenticatedFix = fix;
+        if (fix is null)
+        {
+            _lastAuthPvtReason = reason;
+            AuthPvtLocationText = "--";
+            AuthPvtDetailText = $"No authenticated fix: {reason}.";
+        }
+        else
+        {
+            _lastAuthPvtReason = null;
+            if (_authFixCount++ == 0)
+                AppendSystemLog("[AUTH-PVT] First OSNMA-authenticated Galileo position of the session");
+            AuthPvtLocationText = FormattableString.Invariant($"{fix.LatitudeDeg:F6}°, {fix.LongitudeDeg:F6}°, h {fix.HeightM:F1} m");
+            AuthPvtDetailText = FormattableString.Invariant(
+                $"{string.Join(",", fix.UsedSvids.Select(s => $"E{s:D2}"))} · {fix.ModeLabel} · PDOP {fix.Pdop:F1} · RMS {fix.ResidualRmsM:F1} m · {fix.ConsistencyLabel}. OSNMA authenticates the navigation data; the ranges are receiver measurements.");
+        }
+        RefreshPositionTrust();
+    }
+
     private void RefreshThreats()
     {
         var flags = new ThreatSimulationFlags(SimJamming, SimSpoofing, SimMeaconing, SimMacTamper);
@@ -919,6 +988,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         GstClockBanner = gstStatus.Summary;
         LiveOsnmaBanner = liveSummary.DetailText;
+        RefreshPositionTrust();
         BitwiseStatsBanner = bwStats.TotalChecked == 0
             ? (IsAssistClientConnected
                 ? $"Bitwise Cross-Check armed ({AssistClientUrl}) · awaiting 40-bit OSNMA frames"
@@ -1434,6 +1504,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _positionTrustTimer?.Stop();
         _assistServer.Dispose();
         _assistClient.Dispose();
         _testGenerator.Dispose();

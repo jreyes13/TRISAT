@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Satellite
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -27,14 +25,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.R
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.myapplication.data.gnss.osnma.PositionTrustLevel
 import com.example.myapplication.navigation.Screen
+import com.example.myapplication.ui.viewmodel.GnssViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TRISATTopBar(
     currentScreen: Screen,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gnssViewModel: GnssViewModel = viewModel()
 ) {
+    val location by gnssViewModel.locationState.collectAsState()
+    val isSimulated by gnssViewModel.isMockMode.collectAsState()
+    val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
+    val (trust, _) = rememberAuthentication(liveOsnma, isSimulated)
     TopAppBar(
         modifier = modifier,
         colors = TopAppBarDefaults.topAppBarColors(
@@ -78,9 +86,22 @@ fun TRISATTopBar(
                     )
                 }
 
+                val fixText = when {
+                    isSimulated -> "SIMULATED"
+                    location.hasSatelliteFix -> "FIX"
+                    location.isNetworkLocation -> "NETWORK"
+                    else -> "NO FIX"
+                }
+                // Green only while the position is authenticated; a plain FIX stays neutral
+                val (badgeText, badgeLevel) = when (trust.level) {
+                    PositionTrustLevel.AUTHENTICATED -> "AUTH FIX" to StatusLevel.SECURE
+                    PositionTrustLevel.ALERT -> "OSNMA FAILED" to StatusLevel.ALERT
+                    PositionTrustLevel.CAUTION, PositionTrustLevel.NOT_AUTHENTICATED -> fixText to StatusLevel.INFO
+                }
                 StatusBadge(
-                    text = "LOCKED",
-                    level = StatusLevel.SECURE,
+                    text = badgeText,
+                    level = badgeLevel,
+                    icon = if (trust.level == PositionTrustLevel.AUTHENTICATED) Icons.Rounded.VerifiedUser else null,
                     modifier = Modifier.padding(end = 12.dp)
                 )
             }

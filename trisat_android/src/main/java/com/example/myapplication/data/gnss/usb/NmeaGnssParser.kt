@@ -10,7 +10,9 @@ data class NmeaFix(
     /** GGA quality: 0 none, 1 GNSS, 2 DGNSS, 4 RTK fixed, 5 RTK float, 6 dead reckoning. */
     val quality: Int,
     val satellitesUsed: Int,
-    val hdop: Double?
+    val hdop: Double?,
+    /** Geoid height above the WGS-84 ellipsoid: ellipsoidal height = altitude + this. */
+    val geoidSeparationMeters: Double? = null
 )
 
 /** One satellite from GSV, with the used-in-fix flag from GSA. */
@@ -79,7 +81,8 @@ class NmeaGnssParser(private val staleAfterMillis: Long = 3_000L) {
                 altitudeMeters = f[9].toDoubleOrNull() ?: 0.0,
                 quality = quality,
                 satellitesUsed = f[7].toIntOrNull() ?: 0,
-                hdop = f[8].toDoubleOrNull()
+                hdop = f[8].toDoubleOrNull(),
+                geoidSeparationMeters = f.getOrNull(11)?.toDoubleOrNull()
             )
         } else {
             NmeaFix(0.0, 0.0, 0.0, 0, f[7].toIntOrNull() ?: 0, null)

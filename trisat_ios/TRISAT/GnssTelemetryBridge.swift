@@ -29,7 +29,8 @@ class GnssTelemetryBridge: ObservableObject {
     init(viewModel: GnssViewModel? = nil, bluetoothManager: BluetoothManager? = nil) {
         self.viewModel = viewModel
         self.bluetoothManager = bluetoothManager
-        startUdpListener(port: 9090)
+        // No discovery pings yet: they are only useful in UDP mode (Mode 2), which starts them.
+        startUdpListener(port: 9090, discoveryPings: false)
     }
 
     func configure(viewModel: GnssViewModel, bluetoothManager: BluetoothManager) {
@@ -315,10 +316,10 @@ class GnssTelemetryBridge: ObservableObject {
         #endif
     }
 
-    func startUdpListener(port: UInt16 = 9090) {
+    func startUdpListener(port: UInt16 = 9090, discoveryPings: Bool = true) {
         stopUdpListener()
         self.listenerPort = port
-        startPingEngine()
+        if discoveryPings { startPingEngine() }
 
         do {
             let params = NWParameters.udp
@@ -367,6 +368,24 @@ class GnssTelemetryBridge: ObservableObject {
             self.isListening = false
             self.statusText = "UDP Bridge Stopped"
         }
+    }
+
+    // MARK: - Background power saving
+
+    private var suspendedListener = false
+
+    /// Closes the UDP listener and stops the discovery pings while the app is in the background.
+    func suspendForBackground() {
+        guard listener != nil, !suspendedListener else { return }
+        suspendedListener = true
+        stopUdpListener()
+    }
+
+    /// Reopens what `suspendForBackground` closed. Pings restart only in UDP mode.
+    func resumeFromBackground() {
+        guard suspendedListener else { return }
+        suspendedListener = false
+        startUdpListener(port: listenerPort, discoveryPings: viewModel?.selectedMode == 2)
     }
 
     // MARK: - UDP Local Network Probing & ESP32 Auto-Registration

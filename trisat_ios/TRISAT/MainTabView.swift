@@ -11,6 +11,9 @@ struct MainTabView: View {
     #endif
     @StateObject private var rfMonitor = RtlSdrInterferenceMonitor()
     @State private var selectedTab: Int = 0
+    #if os(iOS)
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
     
     init() {
         let sharedBle = BluetoothManager()
@@ -23,49 +26,62 @@ struct MainTabView: View {
     }
     
     var body: some View {
-        TabView(selection: $selectedTab) {
-            // Tab 1: Dashboard
-            DashboardView(viewModel: viewModel)
-                .tabItem {
-                    Image(systemName: "gauge.with.needle.fill")
-                    Text("Dashboard")
-                }
-                .tag(0)
+        VStack(spacing: 0) {
+            PositionTrustBanner(viewModel: viewModel)
 
-            // Tab 2: Signal Processing
-            SignalProcessingView(viewModel: viewModel, telemetryBridge: telemetryBridge, bluetoothManager: bluetoothManager)
-                .tabItem {
-                    Image(systemName: "waveform.path.ecg")
-                    Text("Signal Proc.")
-                }
-                .tag(1)
+            TabView(selection: $selectedTab) {
+                // Tab 1: Dashboard
+                DashboardView(viewModel: viewModel)
+                    .tabItem {
+                        Image(systemName: "gauge.with.needle.fill")
+                        Text("Dashboard")
+                    }
+                    .tag(0)
 
-            // Tab 3: Threat Analysis
-            ThreatAnalysisView(viewModel: viewModel, telemetryBridge: telemetryBridge, rfMonitor: rfMonitor)
-                .tabItem {
-                    Image(systemName: "exclamationmark.shield.fill")
-                    Text("Threat Analysis")
-                }
-                .tag(2)
+                // Tab 2: Signal Processing
+                SignalProcessingView(viewModel: viewModel, telemetryBridge: telemetryBridge, bluetoothManager: bluetoothManager)
+                    .tabItem {
+                        Image(systemName: "waveform.path.ecg")
+                        Text("Signal Proc.")
+                    }
+                    .tag(1)
 
-            // Tab 4: Settings & Logs
+                // Tab 3: Threat Analysis
+                ThreatAnalysisView(viewModel: viewModel, telemetryBridge: telemetryBridge, rfMonitor: rfMonitor)
+                    .tabItem {
+                        Image(systemName: "exclamationmark.shield.fill")
+                        Text("Threat Analysis")
+                    }
+                    .tag(2)
+
+                // Tab 4: Settings & Logs
             #if os(macOS)
-            SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge, macSerialManager: macSerialManager, rfMonitor: rfMonitor)
-                .tabItem {
-                    Image(systemName: "gearshape.fill")
-                    Text("Settings")
-                }
-                .tag(3)
+                SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge, macSerialManager: macSerialManager, rfMonitor: rfMonitor)
+                    .tabItem {
+                        Image(systemName: "gearshape.fill")
+                        Text("Settings")
+                    }
+                    .tag(3)
             #else
-            SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge, usbManager: usbManager, rfMonitor: rfMonitor)
-                .tabItem {
-                    Image(systemName: "gearshape.fill")
-                    Text("Settings")
-                }
-                .tag(3)
+                SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge, usbManager: usbManager, rfMonitor: rfMonitor)
+                    .tabItem {
+                        Image(systemName: "gearshape.fill")
+                        Text("Settings")
+                    }
+                    .tag(3)
             #endif
+            }
         }
         .accentColor(.cyan)
+        #if os(iOS)
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background: suspendForBackground()
+            case .active: resumeFromBackground()
+            default: break
+            }
+        }
+        #endif
         .onAppear {
             telemetryBridge.configure(viewModel: viewModel, bluetoothManager: bluetoothManager)
             rfMonitor.onLog = { line in viewModel.logSystem(line) }
@@ -165,4 +181,22 @@ struct MainTabView: View {
             #endif
         }
     }
+
+    #if os(iOS)
+    /// Battery: with the cover closed or another app in front, nothing runs except a connected Bluetooth receiver.
+    private func suspendForBackground() {
+        if bluetoothManager.isScanning { bluetoothManager.stopScanning() }
+        telemetryBridge.suspendForBackground()
+        usbManager.suspendForBackground()
+        rfMonitor.suspendForBackground()
+        viewModel.suspendForBackground(keepTracking: bluetoothManager.hasWirelessReceiver)
+    }
+
+    private func resumeFromBackground() {
+        viewModel.resumeFromBackground()
+        telemetryBridge.resumeFromBackground()
+        usbManager.resumeFromBackground()
+        rfMonitor.resumeFromBackground()
+    }
+    #endif
 }

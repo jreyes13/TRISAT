@@ -25,6 +25,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly TrisatAssistServer _assistServer;
     private readonly TrisatAssistClient _assistClient = new();
     private readonly ThreatAnalyzer _threatAnalyzer = new();
+    private readonly DispatcherTimer _positionTrustTimer;
     private readonly SatelliteStore _satelliteStore = new(TimeSpan.FromSeconds(30));
     private readonly UdpTelemetryService _udpService = new();
     private readonly TcpTelemetryService _tcpService = new();
@@ -54,6 +55,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(Dispatcher dispatcher)
     {
         _dispatcher = dispatcher;
+        _positionTrustTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => RefreshPositionTrust(), dispatcher);
         _liveOsnma = new OsnmaLiveVerifier(_gstClock);
         _assistServer = new TrisatAssistServer(_assistStore, _gstClock, _liveOsnma);
         RepoRootPath = ProcessBridgeService.DiscoverRepositoryRoot() ?? Directory.GetCurrentDirectory();
@@ -64,7 +66,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DownloadTleCommand = new AsyncRelayCommand(DownloadTlesAsync);
         ClearNmeaCommand = new RelayCommand(() => NmeaLines.Clear());
         ExportNmeaCommand = new RelayCommand(ExportNmeaLog, () => NmeaLines.Count > 0);
-        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); ResetBitwiseStats(); RefreshThreats(); });
+        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _lastAuthPvtReason = null; ResetBitwiseStats(); RefreshThreats(); });
         RunAnnexASelfTestCommand = new RelayCommand(RunAnnexASelfTest);
         ResetThreatSimulationCommand = new RelayCommand(ResetThreatSimulation);
         SyncGstClockCommand = new AsyncRelayCommand(SyncGstClockAsync);
@@ -354,6 +356,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     // Galileo-only position from OSNMA-authenticated navigation data
     private AuthenticatedPositionFix? _authFix;
     public AuthenticatedPositionFix? AuthenticatedFix { get => _authFix; private set => SetProperty(ref _authFix, value); }
+
+    // Strip under the header: is the position authenticated right now?
+    private PositionTrust _positionTrust = new(PositionTrustLevel.NotAuthenticated, "POSITION NOT AUTHENTICATED", "Waiting for a receiver");
+    public PositionTrust PositionTrust { get => _positionTrust; private set => SetProperty(ref _positionTrust, value); }
+
+    private OsnmaBadgePalette _positionTrustColors = OsnmaBadgePalette.NoData;
+    public OsnmaBadgePalette PositionTrustColors { get => _positionTrustColors; private set => SetProperty(ref _positionTrustColors, value); }
 
     private OsnmaBadgePalette _authPvtBadge = OsnmaBadgePalette.NoData;
     public OsnmaBadgePalette AuthPvtBadge { get => _authPvtBadge; private set => SetProperty(ref _authPvtBadge, value); }
@@ -907,6 +916,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshThreats();
     }
 
+    /// <summary>Is the position authenticated right now? Refreshed every second so an old fix never stays green.</summary>
+    private void RefreshPositionTrust()
+    {
+        string? unavailable = SelectedMode switch
+        {
+            ReceiverMode.TleSimulation => "Simulated data is never authenticated",
+            ReceiverMode.InternalPlusTle => "Device location: OSNMA needs an external receiver",
+            _ => _livePosition is { IsSimulated: true } ? "Simulated data is never authenticated" : null
+        };
+        PositionTrust = PositionTrust.Evaluate(
+            _liveOsnma.GetSummary(InavMessages.Any(m => m.Data.Length > 0)),
+            AuthenticatedFix, _authFixCount > 0, _lastAuthPvtReason, unavailable, DateTimeOffset.UtcNow);
+        PositionTrustColors = PositionTrust.Level switch
+        {
+            PositionTrustLevel.Authenticated => OsnmaBadgePalette.Authenticated,
+            PositionTrustLevel.Caution => OsnmaBadgePalette.Unverified,
+            PositionTrustLevel.Alert => OsnmaBadgePalette.Alert,
+            _ => OsnmaBadgePalette.NoData
+        };
+    }
+
     private void RefreshThreats()
     {
         var flags = new ThreatSimulationFlags(SimJamming, SimSpoofing, SimMeaconing, SimMacTamper);
@@ -921,6 +951,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         GstClockBanner = gstStatus.Summary;
         LiveOsnmaBanner = liveSummary.DetailText;
+        RefreshPositionTrust();
         BitwiseStatsBanner = bwStats.TotalChecked == 0
             ? (IsAssistClientConnected
                 ? $"Bitwise Cross-Check armed ({AssistClientUrl}) · awaiting 40-bit OSNMA frames"
@@ -1525,6 +1556,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _positionTrustTimer.Stop();
         _assistServer.Dispose();
         _assistClient.Dispose();
         _testGenerator.Dispose();

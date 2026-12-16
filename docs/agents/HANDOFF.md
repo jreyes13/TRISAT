@@ -34,6 +34,77 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
   - Connect iPhone/iPad to Wi-Fi `TRISAT-GNSS` (mode 🌐 UDP :9090) and verify `[UDP] Registered unicast client`, `$GALINAV`, `$PTRSRAWX`, live OSNMA verification, and Galileo authenticated position outdoors.
   - Optional: extend ESP32 SoftAP UDP delivery to iterate DHCP client IPs (so Windows/Linux passive listeners work concurrently alongside iPhone/iPad `TRISAT_PING` clients) and add UDP `:9090` mode to `trisat_android`.
 
+### 2026-12-15 (night) · Claude Code · Android: clean launcher icon and start lights for the authenticated position
+- **Changed:**
+  - `android`: `ic_launcher_background.xml` was the Android Studio template grid (white lines over the icon); now it is the plain brand colour.
+  - `android`: new `AuthenticationLights.kt` and a row of five start lights in the Signal Monitor (`AuthenticationLightsRow.kt`) (all red: no signal or no keys; one orange per authenticated satellite; all green: authenticated position), with the DSM-KROOT percentage (`OsnmaLiveSummary.krootPercent`) and a timer. At the maintainer's request Android no longer has the strip under the top bar (`PositionTrustBanner.kt` removed): the badge at the top right says FIX (neutral), AUTH FIX (green) or OSNMA FAILED (red). The lights show progress only; `PositionTrust` still decides, and its rule and texts did not change.
+  - `android`: Signal Monitor order is now receiver position, OSNMA, then the radio signal. The list of satellite channels is a vertical C/N0 bar chart (`SignalStrengthCard.kt`): all satellites, or one constellation, with the iPad thresholds. The band spectrum no longer shows invented C/N0 values for a band without satellites.
+  - `android`: the start-up screen uses the icon background colour (`brand_background`) instead of white.
+- **Verified:** `testDebugUnitTest` (4 new tests) and `assembleDebug`. All the light states seen on the Pixel 9 emulator with temporary fake data, since removed.
+- **Not verified:** the lights with a live signal on a phone.
+- **Set aside by the maintainer (Android first):** `dotnet test` for Windows and Linux; the new build on the iPad; iPad battery in standby; outdoor test with the ZED-F9P on the S22. The start lights are Android only for now.
+
+### 2026-12-15 (evening) · Claude Code · All platforms: dummy tags, page-level KROOT, "is my position authenticated?" strip, iPad power use
+- **Changed:**
+  - `ios`, `win` (`Trisat.Core`, so `linux` too): tags with COP = 0 are verified over zeros, as on Android (event `TagDummy`). An out-of-service satellite such as E18 no longer raises a false `TAMPER DETECTED`.
+  - `android`, `ios`, `win`: the DSM-KROOT is collected byte by byte from every CRC-valid page whose subframe also has the DSM_ID/BID page, instead of only from complete subframes. The ECDSA signature still decides.
+  - All platforms: an always-visible strip that says whether the position is authenticated right now, and if not, why. One rule and the same texts in `PositionTrust.kt`, `PositionTrust.swift` and `PositionTrust.cs`: green needs an authenticated fix at most 10 s old, consistent ranges and PDOP up to 10. Change the three files together.
+  - `android`: Threat Analysis said "Cryptographic OSNMA verified" whenever there was no threat, even without OSNMA; corrected. The OSNMA sub-score is labelled as navigation data, not position. The FIX badge is neutral: green is kept for the authenticated position.
+  - `linux`: reads `UBX-RXM-RAWX` from the serial port and computes the authenticated position, like Windows.
+  - `ios`: in the background the app stops location, timers, the Bluetooth scan, the UDP listener and the RTL-SDR stream; a connected Bluetooth receiver keeps working. Wi-Fi discovery pings (every 2.5 s) now run only in UDP mode. The iOS Simulator build works again.
+- **Verified:** Android `testDebugUnitTest` and `assembleDebug`. iOS, iOS Simulator and macOS builds. The Swift verifier, run on the Mac with the real S22 session: 47 tags authenticated, 0 failed, 3 E18 dummy tags; with one page of every subframe dropped, the KROOT still verifies. iPad simulator: the UDP socket closes in the background and reopens in the foreground. The strip was seen only in its grey state (iPad simulator, Android emulator).
+- **Not verified:** **no .NET code was compiled or tested** (no .NET SDK on this Mac): run `dotnet test` for `TrisatWin.sln` and `TrisatLinux.sln` first. The green, amber and red strip on a device; battery use on a real iPad; COP = 0 on a live signal.
+- **No measured gain:** on the three S22 logs the page-level KROOT verifies at the same second as before, and the internal-chip log still has no KROOT.
+- **Follow-ups:** `TRISATUbloxDriver.cpp` re-arms the bulk read at once after most errors and keeps reading while the app is closed; check it on the iPad, with the receiver plugged in, as a possible battery drain. `trisat_mac/` (the old copy) did not get these changes.
+
+### 2026-12-15 (later) · Claude Code · Android: EUSPA keys, on-device OSNMA and authenticated position (port of the iPad work)
+- **Changed:**
+  - `android`: new `data/gnss/osnma/`: EUSPA XML loading, storage and mirror download (pinned Merkle root), `OsnmaLiveVerifier`, `GalileoPvtSolver`, `SessionLog`, and `LiveOsnmaSession`, which `LocationGnssManager` feeds. Beyond the iPad: `PhoneRawxBuilder` makes pseudoranges from the phone's own chip.
+  - `android`: new `ui/components/OsnmaCards.kt` (trust anchors, weak-signal switch, session logs, authenticated position, events). It replaces switches that did nothing and System Information rows that were not true.
+  - `android`: `OsnmaStatus.VERIFIED` is now reachable, only from the on-device verifier. A tag failure or a reference mismatch gives `FAILED`. The screen stays on while keys are loaded, except in simulation.
+  - `android`: the ZED-F9P is now also asked for `UBX-RXM-RAWX` over USB.
+  - `AGENTS.md` rule 4, `README.md`, `USER_MANUAL.md` §5 and `WEBSITE_GUIDE.md` §5.
+  - `android`: tags with COP = 0 are verified over zeros, as OSNMA SIS ICD v1.1 §4.2.1.2 and §6.7 require (new event `TagDummy`). **`trisat_ios` and `trisat_win` ignore COP**, so an out-of-service satellite such as E18 raises a false `TAMPER DETECTED` there. This is the likely cause of the E18 failures in the iPad field test.
+  - `android`: the authenticated position is marked WEAK GEOMETRY when PDOP is above 10.
+- **Verified live (Galaxy S22 + ZED-F9P over USB-C, by the maintainer):** KROOT verified; 64 and 61 tags authenticated in two sessions; first fix 15:17:13 UTC. Best: 5 SVs, E1+E5b, PDOP 3.2, 4.6-4.9 m horizontal and about 12-13 m vertical from the receiver's own position. With PDOP 47 the fix was 72 m off horizontally. `UBX-RXM-RAWX` arrives over USB, so the configuration works. The 4 failed tags were all E18 dummy tags (COP = 0, health status 01); that session is now a test fixture.
+- **Verified live (S22 internal chip):** 691 CRC-valid I/NAV pages with OSNMA from 8 satellites and 842 measurement epochs in 13 minutes. No KROOT: few subframes were complete (all 15 pages), and in most usable subframes the HKROOT carried a DSM-PKR (DSM_ID 12), not the DSM-KROOT.
+- **Verified:** `testDebugUnitTest` (52 tests) and `assembleDebug`. The Windows test capture gives the same result as on the iPad: KROOT verified, 23 tags authenticated, 0 failed, 5 ephemerides. Solver checked with synthetic ranges. On a Galaxy S22 (SM-S901B, Android 16): installs, downloads and verifies PKID 2 from the mirror, keeps the keys after a restart, and writes the session log.
+- **Not verified:** an authenticated position with the phone's own chip; the dummy-tag fix on a live signal; a real ESP32; file import and log export on a device. It is not known whether `CFG-VALSET` (`0x209102A7`) or the legacy `CFG-MSG` enabled RAWX.
+- **Follow-ups:** (COP = 0 port and DSM-KROOT from incomplete subframes: done, see the entry above.) The website still describes the published APK: update its Android texts only with a new APK. As on the iPad, a failed tag keeps `TAMPER_DETECTED` for the rest of the session.
+
+### 2026-12-15 · Claude Code · Android: ESP32 over Wi-Fi, first-launch GNSS fix, honest UI; Apple driver request draft
+- **Changed:**
+  - `android`: new `data/gnss/net/` (`UdpGnssReceiver`, `GalinavSentence`, `UdpSourceLock`): external mode also receives the ESP32 bridge on UDP `:9090`. USB has priority. `$GALINAV` sentences with extra fields (simulators, Windows relay) are rejected.
+  - `android`: the phone's GNSS callbacks are now registered after the location permission is granted on first launch (previously only after an app restart).
+  - `android`: the BLE sensor pod asks for the Bluetooth permissions, reports failures, and advertises its name in the scan response (name + UUID exceeded 31 bytes).
+  - `android`: removed fabricated values: hard-coded San Francisco "authenticated" coordinates, per-constellation positions and accuracies, fixed Galileo PRNs shown as I/NAV active, and the permanent "LOCKED" badge.
+  - `docs`: `APPLE_DRIVERKIT_REQUEST.md` (draft, not submitted), `USER_MANUAL.md` §5, pointer in `USB_DRIVERKIT_IPADOS.md`.
+- **Verified:** `testDebugUnitTest` (35 tests, 4 new in `UdpGnssTest`), `assembleDebug`, `bundleRelease`. On the Pixel 9 emulator: GNSS registrations go from 0 to 4 after the first grant; ESP32-format UDP packets reach the UI; the BLE pod asks for permission and advertises.
+- **Not verified:** no physical phone, ZED-F9P or ESP32 was used. Real I/NAV pages over Wi-Fi and USB, and Wi-Fi broadcast reception on a Samsung, are untested.
+- **Follow-ups:** test on a Galaxy S22 (internal, USB-C, Wi-Fi); Play readiness (`applicationId` is still `com.example.myapplication`, target API 36, upload key, privacy policy); OSNMA cryptography on Android; submit the Apple request.
+
+### 2026-12-12 · Google Antigravity (Gemini) · Web LogAnalyzer charts & iPadOS EUSPA key status UI (`trisat_web`, `trisat_ios`)
+- **Changed:**
+  - `trisat_web/src/components/logAnalysis.ts`: extended `LogAnalysis` with `ggaPoints`, `authFixPoints`, `timelineSeries` (1-second resolution up to 3600s, adaptive above: `galGsvInView`, `galGsvStrong` ≥ 35 dB-Hz, `galAuthSvs`, `allSatsUsed`, `maxGalCn0`, `osnmaState`), `durations` (`totalMs`, `ggaFixMs`, `osnmaLiveMs`, `authPvtFixMs`), and `skyComparison.expectedSvs` (with `observed` and `authenticated` flags).
+  - `trisat_web/src/components/LogCharts.tsx`, `LogAnalyzer.tsx`: added:
+    - `SessionTimelineChart`: interactive SVG time-series with top OSNMA state bar, satellite/C/N0 curves, hover tooltip, preset time windows (`Full`, `10 min`, `5 min`, `2 min`, `1 min`), and a horizontal X-axis range slider (`Scroll X`) to pan through time.
+    - `TrajectoryPlot`: 2D local-meter scatter/track plot comparing `$GNGGA` receiver track against `AUTH-PVT` fixes (`E1+E5b` vs `E1`), with scale bar and `Zoom on AUTH-PVT` toggle.
+    - `LogSkyplot`: polar skyplot showing SGP4 expected satellites vs tracked vs OSNMA-authenticated (Galileo-first with all-constellations toggle).
+    - `Authenticated Galileo Fix` card now displays `OSNMA live` and `AUTH-PVT` effective durations.
+  - `trisat_ios/TRISAT/OsnmaLiveViews.swift`:
+    - `OsnmaTrustAnchorsCard`: added a prominent `KEYS LOADED · PKID <id>` / `KEYS MISSING` badge, a highlighted status box confirming keys are active and persisted across launches, and downgraded the download button to bordered `"Re-download / update from trisat.jreyes13.net"` when keys are already loaded.
+    - `AuthenticatedPositionCard`: added a green `"EUSPA keys loaded (PKID <id>, Merkle verified)"` indicator line on the Dashboard.
+- **Verified:**
+  - `cd trisat_web && npm run build` (`tsc && vite build`) succeeded with 0 errors.
+  - `xcodebuild -project trisat_ios/TRISAT.xcodeproj -scheme TRISAT -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build` succeeded (`** BUILD SUCCEEDED **`).
+  - Deployed `trisat_web/dist/` to `trisat.jreyes13.net` via `deploy-gemini` (without `--delete`, with `index.html.bak-20261212` backup).
+  - Verified HTTP `200` on `https://trisat.jreyes13.net/` (serving `index-DIKJx17B.js`) and `/downloads/euspa/manifest.json`.
+- **Not verified:**
+  - Interactive browser rendering of the new `LogAnalyzer` charts on a live browser session.
+  - Live iPadOS device run (only generic iOS build verified).
+- **Follow-ups:**
+  - Maintainer to commit/push local changes when ready (per `AGENTS.md` §3.6).
+
 ### 2026-12-11 · Google Antigravity (Gemini) · Web Home landing tab, enhanced Log Analyzer, Hardware & Keys + deploy (`trisat_web`)
 - **Changed:**
   - `trisat_web/src/components/LandingHome.tsx`, `Navbar.tsx`, `App.tsx`: integrated the landing page as the default `home` tab inside the React SPA (instead of the separate `portada/` static page), with prominent CTAs for **Upload & Analyze Session Log**, **Launch Mission Planner**, **Downloads (APK · WIN · EUSPA)**, and **Hardware & Keys**, plus Triad Architecture & OSNMA Trust Model cards.

@@ -25,12 +25,58 @@ export interface ConstellationSummary {
   missingSvs: { prn: string; elevation: number; azimuth: number }[];
 }
 
+export interface ExpectedSvSky {
+  prn: string;
+  constellation: ConstellationType;
+  elevation: number;
+  azimuth: number;
+  observed: boolean;
+  authenticated: boolean;
+}
+
 export interface SkyComparison {
   refUtc: number;
   lat: number;
   lon: number;
   elevationMaskDeg: number;
+  expectedSvs: ExpectedSvSky[];
   byConstellation: ConstellationSummary[];
+}
+
+export interface GgaTrackPoint {
+  utc: number;
+  lat: number;
+  lon: number;
+  alt: number;
+  sats: number;
+  quality: number;
+}
+
+export interface AuthFixPoint {
+  utc: number;
+  lat: number;
+  lon: number;
+  h: number;
+  svs: number;
+  mode: string;
+  hOff: number | null;
+}
+
+export interface TimelineSample {
+  utc: number;
+  galGsvInView: number;
+  galGsvStrong: number; // Galileo GSV SVs with C/N0 >= 35 dB-Hz
+  galAuthSvs: number;   // authenticated SVs used in AUTH-PVT (or 0 if no fix)
+  allSatsUsed: number;  // GGA sats used
+  maxGalCn0: number | null;
+  osnmaState: 0 | 1 | 2 | 3; // 0: no I/NAV, 1: I/NAV unverified, 2: AUTHENTICATED (LIVE), 3: AUTH-PVT FIX
+}
+
+export interface SessionDurations {
+  totalMs: number;
+  ggaFixMs: number;
+  osnmaLiveMs: number;
+  authPvtFixMs: number;
 }
 
 export interface Milestone {
@@ -69,6 +115,10 @@ export interface LogAnalysis {
   constellations: Record<ConstellationType, { observedPrns: string[]; maxInView: number | null }>;
   skyComparison: SkyComparison | null;
   statusTransitions: { utc: number; status: string; details: string }[];
+  ggaPoints: GgaTrackPoint[];
+  authFixPoints: AuthFixPoint[];
+  timelineSeries: TimelineSample[];
+  durations: SessionDurations;
   authPvt: {
     fixes: number;
     noFixReasons: Record<string, number>;
@@ -121,6 +171,22 @@ function nmeaLatLon(value: string, hemi: string): number | null {
 export class LogAnalyzer {
   private a: LogAnalysis;
   private fixes: { lat: number; lon: number; h: number }[] = [];
+  private ggaTrack: GgaTrackPoint[] = [];
+  private lastGgaSampleSec = -1;
+  private authFixList: AuthFixPoint[] = [];
+  private secMap = new Map<
+    number,
+    {
+      galGsvInView: number;
+      galGsvStrong: number;
+      galAuthSvs: number;
+      allSatsUsed: number;
+      maxGalCn0: number | null;
+      hasAuthFix: boolean;
+    }
+  >();
+  private currentOsnmaTier: 0 | 1 | 2 = 0; // 0: none, 1: I/NAV received, 2: AUTHENTICATED
+  private osnmaTierTransitions: { utc: number; tier: 0 | 1 | 2 }[] = [];
   private sats: number[] = [];
   private pdops: number[] = [];
   private rmss: number[] = [];
@@ -171,6 +237,10 @@ export class LogAnalyzer {
       },
       skyComparison: null,
       statusTransitions: [],
+      ggaPoints: [],
+      authFixPoints: [],
+      timelineSeries: [],
+      durations: { totalMs: 0, ggaFixMs: 0, osnmaLiveMs: 0, authPvtFixMs: 0 },
       authPvt: {
         fixes: 0,
         noFixReasons: {},
@@ -188,6 +258,23 @@ export class LogAnalyzer {
       milestones: [],
       alerts: [],
     };
+  }
+
+  private ensureSec(utc: number) {
+    const sec = Math.floor(utc / 1000);
+    let b = this.secMap.get(sec);
+    if (!b) {
+      b = {
+        galGsvInView: 0,
+        galGsvStrong: 0,
+        galAuthSvs: 0,
+        allSatsUsed: 0,
+        maxGalCn0: null,
+        hasAuthFix: false,
+      };
+      this.secMap.set(sec, b);
+    }
+    return b;
   }
 
   private mark(key: string, utc: number, detail?: string) {
@@ -271,6 +358,13 @@ export class LogAnalyzer {
         if (!this.a.firstGga) this.a.firstGga = { utc, ...gga };
         this.a.lastGga = gga;
         this.mark('gga', utc);
+        const sec = Math.floor(utc / 1000);
+        if (sec !== this.lastGgaSampleSec) {
+          this.lastGgaSampleSec = sec;
+          this.ggaTrack.push({ utc, ...gga });
+        }
+        const b = this.ensureSec(utc);
+        if (Number.isFinite(gga.sats) && gga.sats > b.allSatsUsed) b.allSatsUsed = gga.sats;
       }
     } else if (type.endsWith('GSV') && f.length >= 4) {
       const talker = type.slice(0, 2);
@@ -284,6 +378,10 @@ export class LogAnalyzer {
       if (Number.isFinite(inView) && inView >= 0) {
         const prev = this.constelMaxInView[constel];
         if (prev === null || inView > prev) this.constelMaxInView[constel] = inView;
+        if (constel === 'galileo') {
+          const b = this.ensureSec(utc);
+          if (inView > b.galGsvInView) b.galGsvInView = inView;
+        }
       }
       for (let i = 4; i + 3 < f.length; i += 4) {
         const svNum = Number(f[i]);
@@ -307,6 +405,9 @@ export class LogAnalyzer {
           if (Number.isFinite(cn0) && cn0 > 0) {
             const sv = this.ensureSv(prn);
             if (sv.maxCn0 === null || cn0 > sv.maxCn0) sv.maxCn0 = cn0;
+            const b = this.ensureSec(utc);
+            if (cn0 >= 35) b.galGsvStrong += 1;
+            if (b.maxGalCn0 === null || cn0 > b.maxGalCn0) b.maxGalCn0 = cn0;
           }
         }
       }
@@ -386,6 +487,15 @@ export class LogAnalyzer {
     if (status === this.lastStatus) return;
     this.lastStatus = status;
     this.a.statusTransitions.push({ utc, status, details: rest.join(' · ') });
+    const tier: 0 | 1 | 2 = /^AUTHENTICATED/i.test(status)
+      ? 2
+      : /I\/NAV RECEIVED/i.test(status)
+        ? 1
+        : 0;
+    if (tier !== this.currentOsnmaTier || this.osnmaTierTransitions.length === 0) {
+      this.currentOsnmaTier = tier;
+      this.osnmaTierTransitions.push({ utc, tier });
+    }
   }
 
   private authPvt(utc: number, msg: string) {
@@ -406,21 +516,30 @@ export class LogAnalyzer {
     p.fixes++;
     this.mark('pvt', utc);
     this.fixes.push({ lat, lon, h });
+    let svCount = 0;
+    let hOffVal: number | null = null;
     for (const part of parts) {
       let mm: RegExpExecArray | null;
-      if ((mm = /^(\d+) SVs/.exec(part))) this.sats.push(Number(mm[1]));
-      else if ((mm = /^PDOP ([\d.]+)/.exec(part))) this.pdops.push(Number(mm[1]));
+      if ((mm = /^(\d+) SVs/.exec(part))) {
+        svCount = Number(mm[1]);
+        this.sats.push(svCount);
+      } else if ((mm = /^PDOP ([\d.]+)/.exec(part))) this.pdops.push(Number(mm[1]));
       else if ((mm = /^RMS ([\d.]+) m/.exec(part))) this.rmss.push(Number(mm[1]));
       else if ((mm = /^vs receiver: ([\d.]+) m horizontal, ([+-]?[\d.]+) m vertical/.exec(part))) {
-        this.hOff.push(Number(mm[1]));
+        hOffVal = Number(mm[1]);
+        this.hOff.push(hOffVal);
         this.vOff.push(Math.abs(Number(mm[2])));
       } else if ((mm = /excluded \(weak\/inconsistent\): (.+)$/.exec(part))) {
         mm[1].split(',').forEach((sv) => inc(p.excludedSvs, sv.trim()));
       }
     }
     // Labels from GnssPvtModels.cs: ModeLabel ("E1+E5b iono-free" / "E1 single-frequency, ...") and ConsistencyLabel.
-    const mode = parts.find((x) => /^E1[ +]/.test(x));
+    const mode = parts.find((x) => /^E1[ +]/.test(x)) ?? '';
     if (mode) inc(p.modes, mode);
+    this.authFixList.push({ utc, lat, lon, h, svs: svCount, mode, hOff: hOffVal });
+    const b = this.ensureSec(utc);
+    b.hasAuthFix = true;
+    if (svCount > b.galAuthSvs) b.galAuthSvs = svCount;
     const cons = parts.find((x) => /residual check|no redundancy/.test(x));
     if (cons) {
       inc(p.consistency, cons);
@@ -482,11 +601,21 @@ export class LogAnalyzer {
         glonass: 'GLONASS',
       };
 
+      const expectedSvs: ExpectedSvSky[] = expectedAll.map((s) => ({
+        prn: s.id,
+        constellation: s.constellation,
+        elevation: s.elevation,
+        azimuth: s.azimuth,
+        observed: this.constelSets[s.constellation].has(s.id),
+        authenticated: this.svSet.has(s.id),
+      }));
+
       a.skyComparison = {
         refUtc,
         lat: refPos.lat,
         lon: refPos.lon,
         elevationMaskDeg,
+        expectedSvs,
         byConstellation: CONSTELLATION_ORDER.map((c) => {
           const observedSet = this.constelSets[c];
           const expectedForC = expectedAll.filter((s) => s.constellation === c);
@@ -504,6 +633,80 @@ export class LogAnalyzer {
           };
         }),
       };
+    }
+
+    // Downsample GGA track to at most ~2000 points for smooth browser rendering
+    if (this.ggaTrack.length <= 2000) {
+      a.ggaPoints = this.ggaTrack;
+    } else {
+      const step = Math.ceil(this.ggaTrack.length / 2000);
+      a.ggaPoints = this.ggaTrack.filter((_, i) => i % step === 0 || i === this.ggaTrack.length - 1);
+    }
+    a.authFixPoints = this.authFixList;
+
+    // Session durations
+    const totalMs = a.firstUtc !== null && a.lastUtc !== null ? Math.max(0, a.lastUtc - a.firstUtc) : 0;
+    const sumIntervals = (timestamps: number[], maxGapMs = 5000) => {
+      if (timestamps.length === 0) return 0;
+      let ms = 1000;
+      for (let i = 1; i < timestamps.length; i++) {
+        const dt = timestamps[i] - timestamps[i - 1];
+        ms += dt > 0 && dt <= maxGapMs ? dt : 1000;
+      }
+      return ms;
+    };
+    let osnmaLiveMs = 0;
+    if (a.lastUtc !== null) {
+      for (let i = 0; i < this.osnmaTierTransitions.length; i++) {
+        const cur = this.osnmaTierTransitions[i];
+        if (cur.tier === 2) {
+          const endUtc = i + 1 < this.osnmaTierTransitions.length ? this.osnmaTierTransitions[i + 1].utc : a.lastUtc;
+          osnmaLiveMs += Math.max(0, endUtc - cur.utc);
+        }
+      }
+    }
+    a.durations = {
+      totalMs,
+      ggaFixMs: sumIntervals(this.ggaTrack.map((p) => p.utc)),
+      osnmaLiveMs,
+      authPvtFixMs: sumIntervals(this.authFixList.map((p) => p.utc)),
+    };
+
+    // Build timeline series (1-second resolution up to 3600s, adaptive step above)
+    if (a.firstUtc !== null && a.lastUtc !== null) {
+      const startSec = Math.floor(a.firstUtc / 1000);
+      const endSec = Math.floor(a.lastUtc / 1000);
+      const spanSec = Math.max(1, endSec - startSec + 1);
+      const stepSec = spanSec <= 3600 ? 1 : Math.ceil(spanSec / 3600);
+      const series: TimelineSample[] = [];
+      let tIdx = 0;
+      let curTier: 0 | 1 | 2 = 0;
+      for (let sec = startSec; sec <= endSec; sec += stepSec) {
+        const utc = sec * 1000;
+        while (tIdx < this.osnmaTierTransitions.length && this.osnmaTierTransitions[tIdx].utc <= utc + stepSec * 1000 - 1) {
+          curTier = this.osnmaTierTransitions[tIdx].tier;
+          tIdx++;
+        }
+        let galGsvInView = 0;
+        let galGsvStrong = 0;
+        let galAuthSvs = 0;
+        let allSatsUsed = 0;
+        let maxGalCn0: number | null = null;
+        let hasAuthFix = false;
+        for (let s = sec; s < sec + stepSec; s++) {
+          const b = this.secMap.get(s);
+          if (!b) continue;
+          if (b.galGsvInView > galGsvInView) galGsvInView = b.galGsvInView;
+          if (b.galGsvStrong > galGsvStrong) galGsvStrong = b.galGsvStrong;
+          if (b.galAuthSvs > galAuthSvs) galAuthSvs = b.galAuthSvs;
+          if (b.allSatsUsed > allSatsUsed) allSatsUsed = b.allSatsUsed;
+          if (b.maxGalCn0 !== null && (maxGalCn0 === null || b.maxGalCn0 > maxGalCn0)) maxGalCn0 = b.maxGalCn0;
+          if (b.hasAuthFix) hasAuthFix = true;
+        }
+        const osnmaState: 0 | 1 | 2 | 3 = hasAuthFix ? 3 : curTier;
+        series.push({ utc, galGsvInView, galGsvStrong, galAuthSvs, allSatsUsed, maxGalCn0, osnmaState });
+      }
+      a.timelineSeries = series;
     }
 
     const f = this.first;

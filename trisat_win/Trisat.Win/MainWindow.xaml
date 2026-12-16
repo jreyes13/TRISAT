@@ -29,6 +29,17 @@
                 BorderBrush="{StaticResource BorderSubtleBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="16,9">
+            <DockPanel>
+            <!-- Is the position authenticated right now? Visible on every tab. -->
+            <Border DockPanel.Dock="Bottom" Background="{Binding PositionTrustColors.Background}" BorderBrush="{Binding PositionTrustColors.Border}"
+                    BorderThickness="2" CornerRadius="6" Padding="12,5" Margin="0,8,0,0">
+                <StackPanel>
+                    <TextBlock Text="{Binding PositionTrust.Title}" FontWeight="Bold" FontSize="15"
+                               Foreground="{Binding PositionTrustColors.Foreground}" />
+                    <TextBlock Text="{Binding PositionTrust.Detail}" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{Binding PositionTrustColors.Foreground}" />
+                </StackPanel>
+            </Border>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -73,6 +84,7 @@
                             Style="{StaticResource SubtleButtonStyle}" />
                 </StackPanel>
             </Grid>
+            </DockPanel>
         </Border>
 
         <!-- =================================================================== -->

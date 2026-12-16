@@ -249,7 +249,7 @@ struct DashboardView: View {
                     .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
-                Text(isCopied ? "COPIED!" : "3D FIX (\(viewModel.numSatellitesInFix) SVs)")
+                Text(isCopied ? "COPIED!" : viewModel.selectedMode == 0 ? "DEVICE LOCATION" : "3D FIX (\(viewModel.numSatellitesInFix) SVs)")
                     .font(.tCaption2)
                     .fontWeight(.bold)
                     .padding(.horizontal, 6)

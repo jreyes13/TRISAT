@@ -114,7 +114,7 @@ These are the same rules as the rest of the repository (AGENTS.md §1):
 - English only.
 - Simulated data is always labelled as simulated.
 - Nothing is called authenticated, verified or live unless it was cryptographically verified.
-- Android's strongest status is `BITWISE_VERIFIED`. iPad/iPhone/Mac and Windows verify OSNMA live against the local EUSPA keys.
+- iPad/iPhone/Mac and Windows verify OSNMA live against the local EUSPA keys. So does the Android code since 2026-12-15, but the published v2.5.1 APK predates it (strongest status `BITWISE_VERIFIED`): update the Android texts (`Downloads.tsx`, `HardwareAndKeys.tsx`, `DocumentationHub.tsx`) only together with a new APK.
 
 ## 6. Facts the site should reflect (from the 2026-12-09 iPad field test)
 

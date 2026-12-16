@@ -46,6 +46,9 @@ class TrisatBleServer(private val context: Context) {
     var isServerActive: Boolean = false
         private set
 
+    /** Called when Android reports, after [startServer] returned, that advertising did not start. */
+    var onAdvertisingFailed: (() -> Unit)? = null
+
     val deviceName: String
         get() {
             return try {
@@ -67,8 +70,10 @@ class TrisatBleServer(private val context: Context) {
             return false
         }
 
-        setupGattServer()
-        startAdvertising()
+        if (!setupGattServer() || !startAdvertising()) {
+            stopServer()
+            return false
+        }
         isServerActive = true
         Log.i(TAG, "TRISAT BLE Bridge Server initialized as: $deviceName")
         return true
@@ -86,9 +91,10 @@ class TrisatBleServer(private val context: Context) {
         }
     }
 
-    private fun setupGattServer() {
-        try {
-            gattServer = bluetoothManager?.openGattServer(context, gattServerCallback)
+    private fun setupGattServer(): Boolean {
+        return try {
+            val server = bluetoothManager?.openGattServer(context, gattServerCallback) ?: return false
+            gattServer = server
 
             val service = BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
 
@@ -120,13 +126,14 @@ class TrisatBleServer(private val context: Context) {
             service.addCharacteristic(satStatusChar)
             service.addCharacteristic(locationChar)
 
-            gattServer?.addService(service)
+            server.addService(service)
         } catch (e: SecurityException) {
             Log.e(TAG, "GATT Server security exception: ${e.message}")
+            false
         }
     }
 
-    private fun startAdvertising() {
+    private fun startAdvertising(): Boolean {
         try {
             if (bluetoothAdapter?.name.isNullOrEmpty() || !bluetoothAdapter?.name!!.contains("TRISAT")) {
                 bluetoothAdapter?.name = "TRISAT Android Sensor Pod"
@@ -141,14 +148,20 @@ class TrisatBleServer(private val context: Context) {
             .build()
 
         val data = AdvertiseData.Builder()
-            .setIncludeDeviceName(true)
             .addServiceUuid(ParcelUuid(SERVICE_UUID))
             .build()
 
-        try {
-            bluetoothLeAdvertiser?.startAdvertising(settings, data, advertiseCallback)
+        // The name goes in the scan response: with the service UUID it exceeds the 31-byte packet.
+        val scanResponse = AdvertiseData.Builder()
+            .setIncludeDeviceName(true)
+            .build()
+
+        return try {
+            bluetoothLeAdvertiser?.startAdvertising(settings, data, scanResponse, advertiseCallback)
+            true
         } catch (e: SecurityException) {
             Log.e(TAG, "BLE advertising security exception: ${e.message}")
+            false
         }
     }
 
@@ -219,6 +232,8 @@ class TrisatBleServer(private val context: Context) {
 
         override fun onStartFailure(errorCode: Int) {
             Log.e(TAG, "BLE Advertising failed with error code: $errorCode")
+            stopServer()
+            onAdvertisingFailed?.invoke()
         }
     }
 

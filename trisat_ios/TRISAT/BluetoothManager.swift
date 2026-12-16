@@ -166,6 +166,10 @@ class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         logDebug("stopScanning() invoked.")
     }
     
+    /// True while a real Bluetooth receiver is connected (not the USB receiver or the simulator,
+    /// which also set `isConnected`).
+    var hasWirelessReceiver: Bool { isConnected && (connectedPeripheral != nil || eaSession != nil) }
+
     func refreshSystemMfiAccessories() {
         let connectedAccessories = EAAccessoryManager.shared().connectedAccessories
         logDebug("EAAccessoryManager query: \(connectedAccessories.count) connected accessories found.")

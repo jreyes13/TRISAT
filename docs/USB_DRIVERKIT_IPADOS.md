@@ -46,7 +46,7 @@ support the DriverKit … capabilities"). With a paid membership no request to A
 
 These builds run only on your own devices installed from Xcode. App Store / TestFlight distribution would
 need Apple to grant the USB transport entitlement for VID `0x1546` (request it at
-developer.apple.com/system-extensions).
+developer.apple.com/system-extensions). The draft request is in [`APPLE_DRIVERKIT_REQUEST.md`](APPLE_DRIVERKIT_REQUEST.md).
 
 1. Open `trisat_ios/TRISAT.xcodeproj`, select the **TRISAT** scheme and your iPad, and run.
    - With automatic signing, Xcode registers the `com.jreyes13.TRISAT.UbloxDriver` App ID with the DriverKit capabilities on the first build.

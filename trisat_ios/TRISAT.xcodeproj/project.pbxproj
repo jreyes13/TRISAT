@@ -34,6 +34,7 @@
 		100000000000000000000024 /* GalileoAuthenticatedPvt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000024 /* GalileoAuthenticatedPvt.swift */; };
 		100000000000000000000025 /* EuspaTrustAnchors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000025 /* EuspaTrustAnchors.swift */; };
 		100000000000000000000026 /* OsnmaLiveViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000026 /* OsnmaLiveViews.swift */; };
+		1000000000000000000000F7 /* PositionTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000000F7 /* PositionTrust.swift */; };
 		100000000000000000000027 /* EuspaKeyDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000027 /* EuspaKeyDownloader.swift */; };
 		100000000000000000000028 /* SessionLogWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000028 /* SessionLogWriter.swift */; };
 		100000000000000000000029 /* SerialStreamFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000029 /* SerialStreamFramer.swift */; };
@@ -100,6 +101,7 @@
 		200000000000000000000024 /* GalileoAuthenticatedPvt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalileoAuthenticatedPvt.swift; sourceTree = "<group>"; };
 		200000000000000000000025 /* EuspaTrustAnchors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuspaTrustAnchors.swift; sourceTree = "<group>"; };
 		200000000000000000000026 /* OsnmaLiveViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OsnmaLiveViews.swift; sourceTree = "<group>"; };
+		2000000000000000000000F7 /* PositionTrust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PositionTrust.swift; sourceTree = "<group>"; };
 		200000000000000000000027 /* EuspaKeyDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuspaKeyDownloader.swift; sourceTree = "<group>"; };
 		200000000000000000000028 /* SessionLogWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLogWriter.swift; sourceTree = "<group>"; };
 		200000000000000000000029 /* SerialStreamFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SerialStreamFramer.swift; sourceTree = "<group>"; };
@@ -176,6 +178,7 @@
 				200000000000000000000024 /* GalileoAuthenticatedPvt.swift */,
 				200000000000000000000025 /* EuspaTrustAnchors.swift */,
 				200000000000000000000026 /* OsnmaLiveViews.swift */,
+				2000000000000000000000F7 /* PositionTrust.swift */,
 				200000000000000000000027 /* EuspaKeyDownloader.swift */,
 				200000000000000000000028 /* SessionLogWriter.swift */,
 				200000000000000000000029 /* SerialStreamFramer.swift */,
@@ -335,6 +338,7 @@
 				100000000000000000000024 /* GalileoAuthenticatedPvt.swift in Sources */,
 				100000000000000000000025 /* EuspaTrustAnchors.swift in Sources */,
 				100000000000000000000026 /* OsnmaLiveViews.swift in Sources */,
+				1000000000000000000000F7 /* PositionTrust.swift in Sources */,
 				100000000000000000000027 /* EuspaKeyDownloader.swift in Sources */,
 				100000000000000000000028 /* SessionLogWriter.swift in Sources */,
 				100000000000000000000029 /* SerialStreamFramer.swift in Sources */,

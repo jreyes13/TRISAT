@@ -323,6 +323,30 @@ class GnssViewModel: ObservableObject {
         trackingTimer = nil
     }
 
+    private var suspended = false
+
+    /// Stops location and the 1 Hz engine while the app is in the background. With a Bluetooth receiver connected the
+    /// engine keeps running, because iPadOS lets that link work in the background.
+    func suspendForBackground(keepTracking: Bool) {
+        guard !suspended else { return }
+        suspended = true
+        repository.stopLocationUpdates()
+        if !keepTracking {
+            trackingTimer?.invalidate()
+            trackingTimer = nil
+        }
+        logSystem("[POWER] App in the background: location off" + (keepTracking ? "; Bluetooth receiver still active" : ", timers stopped"))
+    }
+
+    func resumeFromBackground() {
+        guard suspended else { return }
+        suspended = false
+        logSystem("[POWER] App in the foreground: location and timers on")
+        repository.startLocationUpdates()
+        if trackingTimer == nil { startTrackingEngine() }
+        updateSatellites()
+    }
+
     // MARK: - GNSS Tracking Channel Engine (Smooth, realistic, anti-flicker satellite dynamics)
 
     private func startTrackingEngine() {

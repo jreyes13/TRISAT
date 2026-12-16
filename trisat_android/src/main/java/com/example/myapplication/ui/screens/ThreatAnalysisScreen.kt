@@ -86,6 +86,7 @@ fun ThreatAnalysisScreen(
     val isMockMode by gnssViewModel.isMockMode.collectAsState()
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
     val assistedOsnma by gnssViewModel.assistedOsnmaState.collectAsState()
+    val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
 
     val isStandby = gnssStatus.satellites.isEmpty() && !isMockMode && receiverMode != com.example.myapplication.data.gnss.model.GnssReceiverMode.SIMULATION_TLE
     if (isStandby) {
@@ -134,6 +135,12 @@ fun ThreatAnalysisScreen(
 
                 item {
                     OsnmaAuthenticationCard(osnmaStatus = osnmaStatus)
+                }
+
+                if (!isMockMode) {
+                    item {
+                        com.example.myapplication.ui.components.OsnmaLiveEventsCard(state = liveOsnma)
+                    }
                 }
 
                 item {
@@ -245,6 +252,12 @@ fun ThreatAnalysisScreen(
 
             item {
                 OsnmaAuthenticationCard(osnmaStatus = osnmaStatus)
+            }
+
+            if (!isMockMode) {
+                item {
+                    com.example.myapplication.ui.components.OsnmaLiveEventsCard(state = liveOsnma)
+                }
             }
 
             item {
@@ -387,7 +400,7 @@ fun AntiSpoofingOverviewCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (threatCount == 0) "Cryptographic OSNMA verified. Multi-constellation power distribution nominal."
+                        text = if (threatCount == 0) "No signal anomaly detected. This does not mean that the position is authenticated: see the strip at the top."
                         else "Signal anomaly active in current environment.",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (trustLevel == TrustLevel.LOW_TRUST) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
@@ -725,7 +738,7 @@ fun SubScoresBreakdownCard(subScores: TrustSubScores) {
             SubScoreBarRow(label = "Multi-Constellation Diversity (15%)", score = subScores.constellationDiversityScore)
             SubScoreBarRow(label = "Geometry & DOP (15%)", score = subScores.geometryDopScore)
             SubScoreBarRow(label = "Clock Drift & Stability (10%)", score = subScores.clockStabilityScore)
-            SubScoreBarRow(label = "OSNMA Cryptographic Auth (15%)", score = subScores.osnmaAuthScore)
+            SubScoreBarRow(label = "OSNMA Navigation Data, not position (15%)", score = subScores.osnmaAuthScore)
         }
     }
 }

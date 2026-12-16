@@ -36,6 +36,8 @@ public sealed class LinuxSerialService : IDisposable
 
     public event Action<string>? NmeaLineReceived;
     public event Action<GalileoINavMessage>? InavFrameReceived;
+    /// <summary>UBX-RXM-RAWX epoch (pseudoranges for the OSNMA-authenticated position).</summary>
+    public event Action<RawxEpoch>? RawxReceived;
     public event Action<string>? LogMessage;
     public event Action<bool, string>? ConnectionChanged;
 
@@ -309,7 +311,7 @@ public sealed class LinuxSerialService : IDisposable
                 await Task.Delay(30).ConfigureAwait(false);
             }
             await sp.BaseStream.FlushAsync().ConfigureAwait(false);
-            LogMessage?.Invoke("[ZED-F9P] Enabled NMEA (GGA/GSV/GSA/GST/RMC) + UBX-RXM-SFRBX Galileo I/NAV.");
+            LogMessage?.Invoke("[ZED-F9P] Enabled NMEA (GGA/GSV/GSA/GST/RMC) + UBX-RXM-SFRBX Galileo I/NAV + UBX-RXM-RAWX.");
         }
         catch (Exception ex)
         {
@@ -400,6 +402,16 @@ public sealed class LinuxSerialService : IDisposable
                     }
                     else if (frame.Kind == FramedPacketKind.Ubx)
                     {
+                        if (frame.RawBytes[2] == UbxRawxParser.MsgClass && frame.RawBytes[3] == UbxRawxParser.MsgId)
+                        {
+                            if (UbxRawxParser.TryParse(frame.RawBytes, DateTimeOffset.UtcNow) is { } epoch)
+                                RawxReceived?.Invoke(epoch);
+                            // Galileo pseudoranges for Wi-Fi clients computing the authenticated position
+                            if (RelayToUdp9090 && UbxRawxParser.BuildGalileoRelaySentence(frame.RawBytes) is { } rawxSentence)
+                                RelayLineIfEnabled(rawxSentence);
+                            continue;
+                        }
+
                         var decoded = UbxF9pStream.TryDecodeGalileoSfrbx(frame.RawBytes);
                         if (decoded.HasValue)
                         {

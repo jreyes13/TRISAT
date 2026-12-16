@@ -5,6 +5,7 @@ object UbxProtocol {
 
     const val CLASS_RXM = 0x02
     const val ID_RXM_SFRBX = 0x13
+    const val ID_RXM_RAWX = 0x15
     const val CLASS_MON = 0x0A
     const val ID_MON_VER = 0x04
     const val CLASS_ACK = 0x05
@@ -57,10 +58,11 @@ object UbxProtocol {
     const val KEY_NMEA_GSV_USB = 0x209100C7L
     const val KEY_NMEA_GST_USB = 0x209100D6L
     const val KEY_UBX_RXM_SFRBX_USB = 0x20910234L
+    const val KEY_UBX_RXM_RAWX_USB = 0x209102A7L
 
     /**
      * Commands sent once after the USB port opens: poll the firmware version, enable NMEA
-     * GGA/RMC/GSA/GSV/GST and UBX-RXM-SFRBX on USB with CFG-VALSET (RAM only), then the legacy
+     * GGA/RMC/GSA/GSV/GST, UBX-RXM-SFRBX and UBX-RXM-RAWX on USB with CFG-VALSET (RAM only), then the legacy
      * CFG-MSG form for receivers that predate CFG-VALSET (M8). A receiver NAKs what it does not know.
      */
     fun usbReceiverConfiguration(): List<ByteArray> = listOf(
@@ -75,11 +77,14 @@ object UbxProtocol {
                 KEY_UBX_RXM_SFRBX_USB to 1
             )
         ),
+        // Separate message: receivers without raw measurements reject a CFG-VALSET with an unknown key as a whole.
+        valsetRamU1(listOf(KEY_UBX_RXM_RAWX_USB to 1)),
         legacyCfgMsgCurrentPort(0xF0, 0x00), // GGA
         legacyCfgMsgCurrentPort(0xF0, 0x04), // RMC
         legacyCfgMsgCurrentPort(0xF0, 0x02), // GSA
         legacyCfgMsgCurrentPort(0xF0, 0x03), // GSV
-        legacyCfgMsgCurrentPort(CLASS_RXM, ID_RXM_SFRBX)
+        legacyCfgMsgCurrentPort(CLASS_RXM, ID_RXM_SFRBX),
+        legacyCfgMsgCurrentPort(CLASS_RXM, ID_RXM_RAWX)
     )
 
     /** Firmware/hardware strings from a UBX-MON-VER payload (30-byte swVersion, 10-byte hwVersion, 30-byte extensions). */

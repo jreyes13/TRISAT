@@ -1,7 +1,9 @@
 package com.example.myapplication.ui.viewmodel
 
+import com.example.myapplication.data.gnss.net.UdpReceiverState
 import com.example.myapplication.data.gnss.usb.UsbReceiverState
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.myapplication.data.gnss.engine.AssistedOsnmaUiState
@@ -13,10 +15,20 @@ import com.example.myapplication.data.gnss.model.GnssStatusData
 import com.example.myapplication.data.gnss.model.LocationData
 import com.example.myapplication.data.gnss.model.ThreatScenario
 import com.example.myapplication.data.gnss.model.TrustReport
+import com.example.myapplication.data.gnss.osnma.EuspaKeyDownloader
+import com.example.myapplication.data.gnss.osnma.EuspaKeyException
+import com.example.myapplication.data.gnss.osnma.EuspaOsnmaXmlLoader
+import com.example.myapplication.data.gnss.osnma.LiveOsnmaUiState
 import com.example.myapplication.data.gnss.repository.LocationGnssManager
 import com.example.myapplication.data.gnss.tle.TleDownloader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class GnssViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -42,6 +54,16 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     val isBleServerActive: StateFlow<Boolean> = gnssManager.isBleServerActive
     val assistedOsnmaState: StateFlow<AssistedOsnmaUiState> = gnssManager.assistedOsnmaState
     val usbReceiverState: StateFlow<UsbReceiverState> = gnssManager.usbReceiverState
+    val udpReceiverState: StateFlow<UdpReceiverState> = gnssManager.udpReceiverState
+    val liveOsnmaState: StateFlow<LiveOsnmaUiState> = gnssManager.liveOsnmaState
+
+    /** Result of the last key download, key import or log export; null when there is nothing to say. */
+    private val _keyMessage = MutableStateFlow<String?>(null)
+    val keyMessage: StateFlow<String?> = _keyMessage.asStateFlow()
+    private val _isDownloadingKeys = MutableStateFlow(false)
+    val isDownloadingKeys: StateFlow<Boolean> = _isDownloadingKeys.asStateFlow()
+    private val _logMessage = MutableStateFlow<String?>(null)
+    val logMessage: StateFlow<String?> = _logMessage.asStateFlow()
 
     init {
         gnssManager.startMonitoring()
@@ -113,10 +135,82 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshPermissions() {
-        gnssManager.hasLocationPermission()
+        gnssManager.ensureHardwareCallbacks()
+    }
+
+    /** Downloads the EUSPA files from the TRISAT mirror; they are refused unless they match the built-in root. */
+    fun downloadEuspaKeys() {
+        if (_isDownloadingKeys.value) return
+        _isDownloadingKeys.value = true
+        _keyMessage.value = "Downloading EUSPA files..."
+        viewModelScope.launch(Dispatchers.IO) {
+            _keyMessage.value = try {
+                val files = EuspaKeyDownloader.fetch()
+                if (gnssManager.liveOsnma.loadKeys(files.merkleTreeXml, files.publicKeyXml)) {
+                    "Downloaded and verified against the built-in Merkle root."
+                } else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: EuspaKeyException) {
+                "Files refused: ${e.message}"
+            } catch (e: Exception) {
+                "Download failed: ${e.message ?: "no connection"}"
+            }
+            _isDownloadingKeys.value = false
+        }
+    }
+
+    /** Loads the Merkle Tree and Public Key XML files the user selected (both at once). */
+    fun importEuspaKeys(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            var merkle: ByteArray? = null
+            var publicKey: ByteArray? = null
+            _keyMessage.value = try {
+                for (uri in uris) {
+                    val data = getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?.use { EuspaKeyDownloader.readLimited(it) } ?: continue
+                    if (EuspaOsnmaXmlLoader.isMerkleTreeFile(data)) merkle = data else publicKey = data
+                }
+                when {
+                    merkle == null && publicKey == null -> "No readable file was selected."
+                    gnssManager.liveOsnma.loadKeys(merkle, publicKey) ->
+                        "Files: ${if (merkle != null) "Merkle Tree" else "-"} · ${if (publicKey != null) "Public Key" else "-"}"
+                    else -> null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Could not read the files: ${e.message}"
+            }
+        }
+    }
+
+    fun forgetEuspaKeys() {
+        _keyMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) { gnssManager.liveOsnma.forgetKeys() }
+    }
+
+    fun setAcceptWeakSignals(accept: Boolean) = gnssManager.setAcceptWeakSignals(accept)
+
+    suspend fun savedSessionLogs(): List<File> = withContext(Dispatchers.IO) { gnssManager.liveOsnma.log.savedLogs() }
+
+    fun exportSessionLog(log: File, target: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _logMessage.value = try {
+                val out = getApplication<Application>().contentResolver.openOutputStream(target)
+                    ?: throw java.io.IOException("the destination cannot be written")
+                out.use { gnssManager.liveOsnma.log.copyTo(log, it) }
+                "Saved ${log.name}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Could not save the log: ${e.message}"
+            }
+        }
     }
 
     override fun onCleared() {
-        gnssManager.stopMonitoring()
+        gnssManager.shutdown()
     }
 }

@@ -337,7 +337,7 @@ fun SkyplotCanvas(
         // 4. Plot Satellites
         satellites.forEach { sat ->
             val isGalileo = sat.constellation == ConstellationType.GALILEO
-            val isReceivingInav = isGalileo && (inavSvidSet.contains(sat.svid) || sat.svid in listOf(1, 2, 3, 5, 8, 12, 24))
+            val isReceivingInav = isGalileo && inavSvidSet.contains(sat.svid)
             val isUsed = sat.usedInFix
             val color = getConstellationColor(sat.constellation)
 

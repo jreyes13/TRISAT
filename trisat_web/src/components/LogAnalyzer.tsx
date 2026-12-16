@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { FileSearch, Upload, ShieldCheck, ShieldAlert, ShieldQuestion, Clock, Lock, Satellite, MapPin, AlertTriangle, Compass, EyeOff } from 'lucide-react';
 import { analyzeFile, CONSTELLATION_ORDER, LogAnalysis, Stats } from './logAnalysis';
+import { LogSkyplot, SessionTimelineChart, TrajectoryPlot } from './LogCharts';
 
 const fmtUtc = (ms: number | null) => (ms === null ? '--' : new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z'));
 
@@ -231,6 +232,9 @@ export const LogAnalyzerPanel: React.FC = () => {
                           ? `Top reason: ${Object.entries(a.authPvt.noFixReasons).sort((x, y) => y[1] - x[1])[0][0]}`
                           : 'Needs ≥ 4 OSNMA-verified SVs + RAWX'}
                     </p>
+                    <p className="text-[11px] text-emerald-300/90 font-mono">
+                      OSNMA live: {fmtDuration(a.durations.osnmaLiveMs)} · AUTH-PVT: {fmtDuration(a.durations.authPvtFixMs)}
+                    </p>
                   </>
                 );
               })()}
@@ -249,6 +253,17 @@ export const LogAnalyzerPanel: React.FC = () => {
               </p>
             </div>
           </div>
+
+          {/* Interactive Horizontally-Scrollable Timeline */}
+          <SessionTimelineChart series={a.timelineSeries} startUtc={a.firstUtc} />
+
+          {/* Trajectory Plot & Skyplot */}
+          {(a.ggaPoints.length > 0 || a.authFixPoints.length > 0 || (a.skyComparison && a.skyComparison.expectedSvs.length > 0)) && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <TrajectoryPlot ggaPoints={a.ggaPoints} authFixPoints={a.authFixPoints} />
+              <LogSkyplot sky={a.skyComparison} />
+            </div>
+          )}
 
           {/* Constellation Breakdown & Mission Planner Sky Comparison (Galileo first) */}
           <Card
