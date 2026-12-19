@@ -18,8 +18,11 @@ import kotlin.math.floor
 //   4. Verifies each disclosed TESLA key against the KROOT (or the last verified key).
 //   5. Verifies ADKD=0 and ADKD=4 tags of subframe S with the key disclosed in S+30, over the navigation data
 //      received before S, and keeps the ephemeris an authenticated ADKD=0 tag covered.
+//   6. Verifies ADKD=12 (slow MAC) tags of subframe S, over the same data as ADKD=0, with the key disclosed
+//      ten subframes later (S+330). That key is still secret long after the data was broadcast, so a replay of
+//      the signal delayed by up to about five minutes cannot forge these tags.
 //
-// Not implemented (as on iPad and Windows): ADKD=12, MACSEQ/MAC look-up table checks, CMAC-AES, DSM-PKR.
+// Not implemented (as on iPad and Windows): MACSEQ/MAC look-up table checks, CMAC-AES, DSM-PKR.
 // Without a verified KROOT, tags are only checked for HMAC consistency and are never reported as authenticated.
 
 enum class OsnmaNmaStatus(val label: String) {
@@ -75,9 +78,23 @@ data class OsnmaLiveSummary(
     val inconsistentUnauthenticatedTags: Int = 0,
     val activeOsnmaSatellites: Int = 0,
     val authenticatedSvids: List<Int> = emptyList(),
+    /** ADKD=12 (slow MAC) tags verified with the verified TESLA chain. */
+    val verifiedSlowMacTags: Int = 0,
+    /** Satellites with an ADKD=12 tag verified in the last 10 minutes: their data also passed the delayed check. */
+    val slowMacSvids: List<Int> = emptyList(),
+    /** Satellites that sent OSNMA bits in the last 30 s, authenticated or not. */
+    val receivingSvids: List<Int> = emptyList(),
+    /**
+     * Satellites whose OSNMA-authenticated ephemeris is still valid (healthy, within 4 h of toe), so the authenticated
+     * position may use them even when their last verified tag is older than the 5 minutes of [authenticatedSvids].
+     */
+    val ephemerisSvids: List<Int> = emptyList(),
     /** Share of the DSM-KROOT received so far, 0 to 100. 100 is not yet a verified signature. */
     val krootPercent: Int = 0
-)
+) {
+    /** Satellites whose navigation data the authenticated position may use: lights, locks and counts use this set. */
+    val usableSvids: List<Int> get() = (authenticatedSvids + ephemerisSvids).distinct()
+}
 
 /** Not thread-safe: the owner must serialise access (see [LiveOsnmaSession]). */
 class OsnmaLiveVerifier(
@@ -92,6 +109,18 @@ class OsnmaLiveVerifier(
         private const val MACK_BITS = 480
         private const val AUTHENTICATION_VALIDITY_MS = 300_000L
         private const val MAX_QUEUED_EVENTS = 10_000
+
+        /** Without pages for this long (one OSNMA subframe) the signal counts as lost. */
+        const val SIGNAL_TIMEOUT_MS = 30_000L
+
+        /** ADKD=12 tags of subframe S use the TESLA key disclosed in S + 330 s (ten subframes after ADKD=0). */
+        const val SLOW_MAC_KEY_DELAY_SECONDS = 11 * SUBFRAME_SECONDS
+        private const val SLOW_MAC_VALIDITY_MS = 10 * 60_000L
+        private const val NAV_WORD_HISTORY_SECONDS = 15 * 60L
+        private const val MAX_NAV_WORDS = 40
+
+        /** A saved DSM-KROOT is used for this long: below the number of TESLA steps [tryVerifyDisclosedKey] accepts. */
+        private const val MAX_SAVED_KROOT_AGE_SECONDS = 40 * 3600L
 
         /** OSNMA loose time synchronisation: the subframe must end within this of the device clock. */
         const val MAX_TESLA_SYNC_OFFSET_SECONDS = 30.0
@@ -164,7 +193,24 @@ class OsnmaLiveVerifier(
     private class SubframeBuffer(val svid: Int, val start: Long) {
         val pages = arrayOfNulls<ParsedGalileoINavPage>(15)
         var processed = false
+        /** Its DSM-KROOT bytes were taken (when it completed, or once the satellite moved on to a later subframe). */
+        var dsmCollected = false
+        /**
+         * Page slots that received two different pages, the later one without a time word: one of them was delivered
+         * late and placed by its arrival time, so the slot's content is uncertain.
+         */
+        val conflicted = HashSet<Int>()
         val isComplete get() = pages.all { it != null }
+
+        /** [placedByTimeWord]: the page's own GST gave its position, so it is certainly in the right slot. */
+        fun set(index: Int, page: ParsedGalileoINavPage, placedByTimeWord: Boolean) {
+            val old = pages[index]
+            if (old != null) {
+                if (placedByTimeWord) conflicted.remove(index)
+                else if (!old.osnma40Hex.equals(page.osnma40Hex, ignoreCase = true) || old.crcValid != page.crcValid) conflicted.add(index)
+            }
+            pages[index] = page
+        }
     }
 
     /** The bytes of one DSM-KROOT received so far (up to 16 blocks of 13 bytes), from any satellite and subframe. */
@@ -172,10 +218,14 @@ class OsnmaLiveVerifier(
         val data = ByteArray(16 * 13)
         val have = BooleanArray(16 * 13)
 
-        /** Stores one byte. A different value means that a new DSM-KROOT is broadcast: the old bytes are dropped. */
+        /**
+         * Stores one byte; a different value replaces only that byte. A page delivered late (USB bursts) can be
+         * placed in the wrong page slot, so dropping every byte on a mismatch would lose minutes of reception; the
+         * wrong byte is corrected when the page is broadcast again, and a new DSM-KROOT replaces its bytes the same
+         * way. Only a DSM-KROOT whose ECDSA signature verifies is ever used.
+         */
         fun put(index: Int, value: Byte): Boolean {
             if (have[index] && data[index] == value) return false
-            if (have[index]) have.fill(false)
             data[index] = value
             have[index] = true
             return true
@@ -196,11 +246,15 @@ class OsnmaLiveVerifier(
     ) {
         var authenticationDone = false
         var consistencyDone = false
+        var slowAuthenticationDone = false
+        var slowConsistencyDone = false
     }
 
     private class Tracker {
         var hasOsnmaSignal = false
+        var lastOsnmaMillis = 0L
         var lastAuthenticatedMillis: Long? = null
+        var lastSlowMacMillis: Long? = null
     }
 
     private class NavWord(val start: Long, val data: ByteArray)
@@ -220,6 +274,7 @@ class OsnmaLiveVerifier(
     private var verifiedTeslaKeys = 0
     private var rejectedTeslaKeys = 0
     private var verifiedTags = 0
+    private var verifiedSlowMacTags = 0
     private var failedTags = 0
     private var inconclusiveTags = 0
     private var consistentUnauthenticatedTags = 0
@@ -244,6 +299,26 @@ class OsnmaLiveVerifier(
 
     fun authenticatedEphemerides(): Map<Int, AuthenticatedEphemeris> = ephemerides.toMap()
 
+    /** The verified DSM-KROOT as broadcast, to save it for the next start. */
+    fun verifiedDsmKroot(): ByteArray? = activeDsmKroot?.takeIf { hasVerifiedKroot }
+
+    /**
+     * Warm start with a DSM-KROOT saved by an earlier session. Its signature is verified again with the EUSPA
+     * public key, so a modified file is rejected; a newer one received over the air replaces it.
+     */
+    fun restoreDsmKroot(dsm: ByteArray, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val key = publicKey ?: return false
+        if (hasVerifiedKroot || dsm.size < 13) return false
+        val age = GstTime.fromUtcMillis(nowMillis).totalSeconds - dsmKrootGst(dsm)
+        if (age !in 0..MAX_SAVED_KROOT_AGE_SECONDS) return false
+        verifyAndActivateDsmKroot(dsm, key, nowMillis)
+        return hasVerifiedKroot
+    }
+
+    /** The KROOT is the key of the subframe before WN_K/TOWH_K. */
+    private fun dsmKrootGst(dsm: ByteArray): Long =
+        (((u8(dsm, 4) and 0x0F) shl 8) or u8(dsm, 5)).toLong() * GstTime.SECONDS_PER_WEEK + u8(dsm, 6) * 3600L - SUBFRAME_SECONDS
+
     /** Forgets the received signal (change of receiver). The trust anchor and a verified KROOT are kept. */
     fun reset() {
         subframes.clear()
@@ -259,6 +334,7 @@ class OsnmaLiveVerifier(
         verifiedTeslaKeys = 0
         rejectedTeslaKeys = 0
         verifiedTags = 0
+        verifiedSlowMacTags = 0
         failedTags = 0
         inconclusiveTags = 0
         consistentUnauthenticatedTags = 0
@@ -321,6 +397,17 @@ class OsnmaLiveVerifier(
             inconsistentUnauthenticatedTags = inconsistentUnauthenticatedTags,
             activeOsnmaSatellites = active,
             authenticatedSvids = authenticated,
+            verifiedSlowMacTags = verifiedSlowMacTags,
+            slowMacSvids = satellites.filterValues { t ->
+                t.lastSlowMacMillis?.let { nowMillis - it <= SLOW_MAC_VALIDITY_MS } ?: false
+            }.keys.toList(),
+            receivingSvids = satellites.filterValues { it.hasOsnmaSignal && nowMillis - it.lastOsnmaMillis <= SIGNAL_TIMEOUT_MS }.keys.toList(),
+            ephemerisSvids = GstTime.fromUtcMillis(nowMillis).towSeconds.let { tow ->
+                ephemerides.filterValues { a ->
+                    a.ephemeris.isHealthy &&
+                        kotlin.math.abs(GalileoPvtSolver.wrapWeek(tow - a.ephemeris.toe)) <= GalileoPvtSolver.MAX_EPHEMERIS_AGE_SECONDS
+                }.keys.sorted()
+            },
             krootPercent = if (hasVerifiedKroot) 100 else dsmKroots.values.maxOfOrNull { krootPercent(it) } ?: 0
         )
     }
@@ -346,12 +433,25 @@ class OsnmaLiveVerifier(
         storeNavWord(page, pageStart)
         if (!page.hasNonZeroOsnma) return pageStart
         tracker.hasOsnmaSignal = true
+        tracker.lastOsnmaMillis = receivedAtMillis
 
         val offset = Math.floorMod(pageStart, SUBFRAME_SECONDS)
         val sfStart = pageStart - offset
         val buffer = subframes.getOrPut(page.svid to sfStart) { SubframeBuffer(page.svid, sfStart) }
-        buffer.pages[(offset / 2).toInt()] = page
-        collectDsmKrootBytes(buffer, (offset / 2).toInt(), receivedAtMillis)
+        val pageIndex = (offset / 2).toInt()
+        buffer.set(pageIndex, page, placedByTimeWord = page.decodedGst != null || page.decodedTowOnly != null)
+        if (pageIndex == 0) {
+            OsnmaHex.decode(page.osnma40Hex)?.takeIf { it.size == 5 }?.let { latestNmaHeader = OsnmaNmaHeader(it[0].toInt() and 0xFF) }
+        }
+        // DSM-KROOT bytes are taken from settled subframes only: a late page can still correct its slot until then
+        if (buffer.isComplete && !buffer.dsmCollected) {
+            buffer.dsmCollected = true
+            collectDsmKrootBytes(buffer, receivedAtMillis)
+        }
+        subframes.filter { (k, older) -> k.first == page.svid && k.second < sfStart && !older.dsmCollected }.values.forEach {
+            it.dsmCollected = true
+            collectDsmKrootBytes(it, receivedAtMillis)
+        }
         if (buffer.isComplete && !buffer.processed) {
             buffer.processed = true
             assembledSubframes++
@@ -390,7 +490,8 @@ class OsnmaLiveVerifier(
         val list = navWords.getOrPut(page.svid to page.wordType) { ArrayDeque() }
         if (list.lastOrNull()?.start == pageStart) list.removeLast()
         list.addLast(NavWord(pageStart, page.data128))
-        if (list.size > 8) list.removeFirst()
+        // ADKD=12 tags need the words of ten subframes ago
+        while (list.size > MAX_NAV_WORDS || list.first().start < pageStart - NAV_WORD_HISTORY_SECONDS) list.removeFirst()
     }
 
     private fun latestNavWord(cutoff: Long, svid: Int, wordType: Int): NavWord? =
@@ -405,13 +506,16 @@ class OsnmaLiveVerifier(
     )
     private val adkd4Segments = listOf(NavSegment(6, 6, 99, 30), NavSegment(10, 86, 42, 60))
 
+    /** ADKD=12 covers the same words as ADKD=0. */
+    private fun segments(adkd: Int) = if (adkd == 4) adkd4Segments else adkd0Segments
+
     /**
      * Appends the navigation data a tag covers. Returns null when a word is missing, otherwise whether every
      * word is recent enough for a mismatch to be conclusive.
      */
     private fun appendNavData(w: OsnmaBitWriter, prnD: Int, adkd: Int, sfStart: Long): Boolean? {
         var fresh = true
-        for (seg in if (adkd == 0) adkd0Segments else adkd4Segments) {
+        for (seg in segments(adkd)) {
             val word = latestNavWord(sfStart, prnD, seg.wordType) ?: return null
             if (word.start < sfStart - seg.maxAgeSeconds) fresh = false
             w.writeBits(word.data, seg.fromBit, seg.length)
@@ -422,21 +526,22 @@ class OsnmaLiveVerifier(
     // ---------- Subframe processing ----------
 
     /**
-     * HKROOT is one byte per page: NMA header, DSM_ID | BID, then 13 bytes of the DSM block. Any CRC-valid page
-     * whose subframe also has the DSM_ID | BID page gives its byte, so the DSM-KROOT does not need complete
-     * subframes (phone chips lose pages often). The ECDSA signature still decides.
+     * HKROOT is one byte per page: NMA header, DSM_ID | BID, then 13 bytes of the DSM block. Once a subframe is
+     * settled, any CRC-valid page in it whose subframe also has the DSM_ID | BID page gives its byte, so the
+     * DSM-KROOT does not need complete subframes (phone chips lose pages often). Slots that received two different
+     * pages are skipped. The ECDSA signature still decides.
      */
-    private fun collectDsmKrootBytes(sf: SubframeBuffer, pageIndex: Int, nowMillis: Long) {
-        fun hkrootByte(i: Int) = sf.pages[i]?.let { OsnmaHex.decode(it.osnma40Hex) }?.takeIf { it.size == 5 }?.get(0)
-        if (pageIndex == 0) hkrootByte(0)?.let { latestNmaHeader = OsnmaNmaHeader(it.toInt() and 0xFF) }
+    private fun collectDsmKrootBytes(sf: SubframeBuffer, nowMillis: Long) {
+        fun hkrootByte(i: Int) = if (i in sf.conflicted) null
+            else sf.pages[i]?.let { OsnmaHex.decode(it.osnma40Hex) }?.takeIf { it.size == 5 }?.get(0)
         val ids = (hkrootByte(1) ?: return).toInt() and 0xFF
         val dsmId = ids shr 4
         if (dsmId > 11) return // DSM_ID 0..11 carry DSM-KROOT, 12..15 DSM-PKR
         val blockStart = (ids and 0x0F) * 13
         val dsm = dsmKroots.getOrPut(dsmId) { DsmBytes() }
-        var changed = pageIndex == 0
-        for (i in if (pageIndex == 1) 2..14 else pageIndex..pageIndex) {
-            if (i >= 2) hkrootByte(i)?.let { if (dsm.put(blockStart + i - 2, it)) changed = true }
+        var changed = false
+        for (i in 2..14) {
+            hkrootByte(i)?.let { if (dsm.put(blockStart + i - 2, it)) changed = true }
         }
         if (!changed) return
         if (dsm.has(0, 3)) readBroadcastKrootParameters(dsm.data)
@@ -475,6 +580,7 @@ class OsnmaLiveVerifier(
         pendingTags.getOrPut(s) { ArrayList() }.add(PendingTags(sf.svid, s, header.nmas.ordinal, mack, timeOk))
         processPendingTags(s - SUBFRAME_SECONDS, nowMillis)
         processPendingTags(s, nowMillis)
+        processPendingTags(s - SLOW_MAC_KEY_DELAY_SECONDS, nowMillis)
     }
 
     private fun isSubframeTimeAcceptable(subframeEndGst: Long, nowMillis: Long): Boolean {
@@ -555,11 +661,13 @@ class OsnmaLiveVerifier(
         return true
     }
 
-    private fun onKrootActivated(nowMillis: Long) {
-        verifiedKeys.clear()
+    private fun onKrootActivated(sameChain: Boolean, nowMillis: Long) {
+        if (!sameChain) verifiedKeys.clear()
         lastVerifiedKeyStart = null
-        // Re-check keys and tags that arrived before the KROOT could be verified
+        // Re-check keys and tags that arrived before the KROOT could be verified. Keys older than the KROOT
+        // cannot be checked against it.
         for ((start, keys) in disclosedKeys) {
+            if (start < krootGst || start in verifiedKeys) continue
             keys.any { tryVerifyDisclosedKey(start, it, nowMillis) }
         }
         pendingTags.keys.toList().forEach { processPendingTags(it, nowMillis) }
@@ -567,29 +675,41 @@ class OsnmaLiveVerifier(
 
     // ---------- Tags ----------
 
-    /** Verifies the queued tags of subframe [sfStart] with the key disclosed in sfStart + 30. */
+    /**
+     * Verifies the queued tags of subframe [sfStart]: Tag0, ADKD=0 and ADKD=4 with the key disclosed in
+     * sfStart + 30, ADKD=12 with the key disclosed in sfStart + [SLOW_MAC_KEY_DELAY_SECONDS].
+     */
     private fun processPendingTags(sfStart: Long, nowMillis: Long) {
         val entries = pendingTags[sfStart] ?: return
-        val keyStart = sfStart + SUBFRAME_SECONDS
-        val verifiedKey = verifiedKeys[keyStart]
-        val broadcastKey = disclosedKeys[keyStart]?.firstOrNull()
-        for (entry in entries) {
-            if (verifiedKey != null) {
-                if (entry.timeOk && !entry.authenticationDone && macFunction == 0) {
-                    entry.authenticationDone = true
-                    verifyTags(entry, verifiedKey, tagSizeBits, true, nowMillis)
+        for (slow in listOf(false, true)) {
+            val keyStart = sfStart + if (slow) SLOW_MAC_KEY_DELAY_SECONDS else SUBFRAME_SECONDS
+            val verifiedKey = verifiedKeys[keyStart]
+            val broadcastKey = disclosedKeys[keyStart]?.firstOrNull()
+            for (entry in entries) {
+                if (slow && entry.mack.tags.none { it.adkd == 12 }) continue
+                if (verifiedKey != null) {
+                    if (entry.timeOk && macFunction == 0 && !(if (slow) entry.slowAuthenticationDone else entry.authenticationDone)) {
+                        if (slow) entry.slowAuthenticationDone = true else entry.authenticationDone = true
+                        verifyTags(entry, verifiedKey, tagSizeBits, true, slow, nowMillis)
+                    }
+                } else if (broadcastKey != null && bcastMacFunction == 0 &&
+                    !(if (slow) entry.slowConsistencyDone else entry.consistencyDone)
+                ) {
+                    if (slow) entry.slowConsistencyDone = true else entry.consistencyDone = true
+                    verifyTags(entry, broadcastKey, bcastTagSizeBits, false, slow, nowMillis)
                 }
-            } else if (broadcastKey != null && !entry.consistencyDone && bcastMacFunction == 0) {
-                entry.consistencyDone = true
-                verifyTags(entry, broadcastKey, bcastTagSizeBits, false, nowMillis)
             }
         }
     }
 
-    private fun verifyTags(entry: PendingTags, key: ByteArray, lt: Int, authenticated: Boolean, nowMillis: Long) {
+    private fun verifyTags(entry: PendingTags, key: ByteArray, lt: Int, authenticated: Boolean, slow: Boolean, nowMillis: Long) {
+        if (slow) {
+            entry.mack.tags.filter { it.adkd == 12 }.forEach { verifyOneTag(entry, key, lt, it, authenticated, nowMillis) }
+            return
+        }
         // Tag0 authenticates the transmitting satellite's own ADKD=0 data (CTR = 1)
         verifyOneTag(entry, key, lt, MackTag(0, entry.mack.tag0, entry.prnA, 0, entry.mack.cop0), authenticated, nowMillis)
-        // ADKD=12 (slow MAC) and reserved values are not verified here
+        // Reserved ADKD values are ignored
         entry.mack.tags.filter { it.adkd == 0 || it.adkd == 4 }
             .forEach { verifyOneTag(entry, key, lt, it, authenticated, nowMillis) }
     }
@@ -611,7 +731,7 @@ class OsnmaLiveVerifier(
         val fresh = if (isDummy) {
             // Dummy tag, computed over zeros instead of the navigation data (ICD v1.1 Sections 4.2.1.2 and 6.7),
             // for example from satellites that are out of service. It says nothing about the broadcast data.
-            for (seg in if (tag.adkd == 0) adkd0Segments else adkd4Segments) repeat(seg.length) { w.write(0L, 1) }
+            for (seg in segments(tag.adkd)) repeat(seg.length) { w.write(0L, 1) }
             true
         } else {
             appendNavData(w, prnD, tag.adkd, entry.subframeStart) ?: return
@@ -640,6 +760,10 @@ class OsnmaLiveVerifier(
         if (match) {
             verifiedTags++
             record(OsnmaLiveEventKind.TAG_AUTHENTICATED, "Tag AUTHENTICATED · $label", nowMillis)
+            if (tag.adkd == 12) {
+                verifiedSlowMacTags++
+                satellites.getOrPut(prnD) { Tracker() }.lastSlowMacMillis = nowMillis
+            }
             if (tag.adkd == 0) {
                 satellites.getOrPut(prnD) { Tracker() }.lastAuthenticatedMillis = nowMillis
                 storeAuthenticatedEphemeris(prnD, entry.subframeStart, nowMillis)
@@ -696,11 +820,12 @@ class OsnmaLiveVerifier(
 
         val wnK = ((u8(dsm, 4) and 0x0F) shl 8) or u8(dsm, 5)
         val towhK = u8(dsm, 6)
+        // The hourly DSM-KROOT of the same chain (CIDKR, alpha) keeps the keys already verified
+        val sameChain = activeDsmKroot?.let { old -> (u8(old, 1) shr 6) == (u8(dsm, 1) shr 6) && old.copyOfRange(7, 13).contentEquals(dsm.copyOfRange(7, 13)) } == true
         activeDsmKroot = dsm
         kroot = dsm.copyOfRange(krootOffset, dsOffset)
         alpha = dsm.copyOfRange(7, krootOffset)
-        // The KROOT is the key of the subframe before WN_K/TOWH_K
-        krootGst = wnK.toLong() * GstTime.SECONDS_PER_WEEK + towhK * 3600L - SUBFRAME_SECONDS
+        krootGst = dsmKrootGst(dsm)
         keySizeBits = keyBits
         tagSizeBits = tagBits
         macFunction = u8(dsm, 1) and 0x03
@@ -711,7 +836,7 @@ class OsnmaLiveVerifier(
                 "WN_K $wnK TOWH_K $towhK · key $keyBits b · tag $tagBits b",
             nowMillis
         )
-        onKrootActivated(nowMillis)
+        onKrootActivated(sameChain, nowMillis)
     }
 
     private fun recordKrootRejection(dsm: ByteArray, reason: String, nowMillis: Long) {
@@ -744,8 +869,9 @@ class OsnmaLiveVerifier(
     }
 
     private fun prune(currentSfStart: Long) {
-        val threshold = currentSfStart - 300 // keep the last 10 subframes
-        subframes.keys.removeAll { it.second < threshold }
+        subframes.keys.removeAll { it.second < currentSfStart - 300 }
+        // ADKD=12 tags wait eleven subframes for their key
+        val threshold = currentSfStart - SLOW_MAC_KEY_DELAY_SECONDS - 2 * SUBFRAME_SECONDS
         pendingTags.headMap(threshold).clear()
         disclosedKeys.headMap(threshold).clear()
         verifiedKeys.headMap(threshold).clear()

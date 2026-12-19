@@ -87,16 +87,40 @@ class LocationGnssManager(private val context: Context) {
     /** On-device OSNMA verification (trust anchor: local EUSPA XML files) and the authenticated position. */
     val liveOsnma = LiveOsnmaSession.create(
         baseDirectory = context.noBackupFilesDir,
-        acceptWeakSignals = preferences.getBoolean(PREF_ACCEPT_WEAK_SIGNALS, false)
+        minCnoDbHz = preferences.getInt(PREF_MIN_CNO, LiveOsnmaSession.DEFAULT_MIN_CNO)
     )
     val liveOsnmaState: StateFlow<LiveOsnmaUiState> = liveOsnma.state
 
     /** Last satellite position of the external receiver, with ellipsoidal height. */
     private var externalReference: ReferencePosition? = null
 
-    fun setAcceptWeakSignals(accept: Boolean) {
-        preferences.edit().putBoolean(PREF_ACCEPT_WEAK_SIGNALS, accept).apply()
-        liveOsnma.setAcceptWeakSignals(accept)
+    fun setAuthenticatedPositionMinCno(minCnoDbHz: Int) {
+        preferences.edit().putInt(PREF_MIN_CNO, minCnoDbHz).apply()
+        liveOsnma.setMinCno(minCnoDbHz)
+    }
+
+    private val _galileoOnly = MutableStateFlow(preferences.getBoolean(PREF_GALILEO_ONLY, false))
+    val galileoOnly: StateFlow<Boolean> = _galileoOnly.asStateFlow()
+
+    /** Makes the USB u-blox receiver track only Galileo, or every constellation again. */
+    fun setGalileoOnly(enabled: Boolean) {
+        preferences.edit().putBoolean(PREF_GALILEO_ONLY, enabled).apply()
+        _galileoOnly.value = enabled
+        usbReceiver.setGalileoOnly(enabled)
+        liveOsnma.log.write("SYS", "[UBX] Constellations: " + if (enabled) "Galileo only" else "all")
+    }
+
+    /** Cold start of the USB u-blox receiver. The verified OSNMA root key is kept, so authentication restarts sooner. */
+    fun restartUsbReceiver() {
+        if (_receiverMode.value != GnssReceiverMode.EXTERNAL_HARDWARE || !usbReceiver.coldStart()) return
+        synchronized(externalLock) {
+            nmeaParser.reset()
+            externalReference = null
+        }
+        _gnssStatusData.value = GnssStatusData()
+        _locationData.value = LocationData()
+        liveOsnma.onReceiverChanged(PvtProfile.EXTERNAL_RECEIVER, "external, cold start requested")
+        reevaluateTrust()
     }
 
     /** Ends the session: no more callbacks, and the session log is closed. */
@@ -178,7 +202,7 @@ class LocationGnssManager(private val context: Context) {
 
     // External u-blox receiver on the USB-C port (USB Host / OTG), used in EXTERNAL_HARDWARE mode.
     private val nmeaParser = NmeaGnssParser()
-    private val usbReceiver = UsbGnssReceiver(context) { frame -> onUsbFrame(frame) }
+    private val usbReceiver = UsbGnssReceiver(context, _galileoOnly.value) { frame -> onUsbFrame(frame) }
     val usbReceiverState: StateFlow<UsbReceiverState> = usbReceiver.state
 
     // TRISAT ESP32 bridge over its Wi-Fi access point, also used in EXTERNAL_HARDWARE mode.
@@ -852,6 +876,8 @@ class LocationGnssManager(private val context: Context) {
                 cn0DbHz = it.cn0DbHz,
                 elevationDegrees = it.elevationDegrees,
                 azimuthDegrees = it.azimuthDegrees,
+                carrierFrequencyHz = it.carrierFrequencyHz,
+                hasCarrierFrequency = it.carrierFrequencyHz > 0.0,
                 usedInFix = it.usedInFix
             )
         }
@@ -978,7 +1004,8 @@ class LocationGnssManager(private val context: Context) {
     }
 
     private companion object {
-        const val PREF_ACCEPT_WEAK_SIGNALS = "authPvtAcceptWeakSignals"
+        const val PREF_MIN_CNO = "authPvtMinCnoDbHz"
+        const val PREF_GALILEO_ONLY = "ubloxGalileoOnly"
         const val PROVIDER_USB = "usb-ublox"
         const val PROVIDER_UDP = "wifi-esp32"
     }

@@ -102,9 +102,14 @@ fun SignalMonitorScreen(
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
 
     val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
-    val (positionTrust, authenticationLights) = rememberAuthentication(liveOsnma, isMockMode)
-
     val satellites = gnssStatus.satellites
+    val (positionTrust, authenticationLights) = rememberAuthentication(
+        liveOsnma, isMockMode, locationData,
+        galileoInFix = satellites.filter { it.usedInFix && it.constellation == ConstellationType.GALILEO }.map { it.svid }.toSet()
+    )
+    // Simulated satellites never get a lock; nor do live bars from a replayed log's authentication
+    val authenticatedSvids = if (isMockMode || liveOsnma.replayClockMillis != null) emptySet()
+        else liveOsnma.summary.usableSvids.toSet()
 
     // Standby view if awaiting live satellite hardware data
     val isStandby = satellites.isEmpty() && !isMockMode && receiverMode != com.example.myapplication.data.gnss.model.GnssReceiverMode.SIMULATION_TLE
@@ -124,7 +129,7 @@ fun SignalMonitorScreen(
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Left pane: position and OSNMA
+            // Left pane: position, signal and authentication
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -136,23 +141,15 @@ fun SignalMonitorScreen(
                 }
 
                 item {
+                    SignalStrengthCard(satellites, authenticatedSvids)
+                }
+
+                item {
                     OsnmaAuthenticationCard(positionTrust, authenticationLights)
-                }
-
-                item {
-                    GalileoInavDiagnosticCard(
-                        hasInavSupport = hasInavSupport,
-                        inavMessages = inavMessages,
-                        diagnostics = inavDiagnostics
-                    )
-                }
-
-                item {
-                    GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics)
                 }
             }
 
-            // Right pane: radio signal
+            // Right pane: details
             LazyColumn(
                 modifier = Modifier
                     .weight(1.2f)
@@ -169,10 +166,6 @@ fun SignalMonitorScreen(
                 }
 
                 item {
-                    SignalStrengthCard(satellites = satellites)
-                }
-
-                item {
                     ConstellationReceptionCard(satellites = satellites)
                 }
 
@@ -182,6 +175,18 @@ fun SignalMonitorScreen(
 
                 item {
                     RawClockAndAgcCard(gnssMeasurements = gnssMeasurements)
+                }
+
+                item {
+                    GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics)
+                }
+
+                item {
+                    GalileoInavDiagnosticCard(
+                        hasInavSupport = hasInavSupport,
+                        inavMessages = inavMessages,
+                        diagnostics = inavDiagnostics
+                    )
                 }
             }
         }
@@ -199,19 +204,11 @@ fun SignalMonitorScreen(
             }
 
             item {
+                SignalStrengthCard(satellites, authenticatedSvids)
+            }
+
+            item {
                 OsnmaAuthenticationCard(positionTrust, authenticationLights)
-            }
-
-            item {
-                GalileoInavDiagnosticCard(
-                    hasInavSupport = hasInavSupport,
-                    inavMessages = inavMessages,
-                    diagnostics = inavDiagnostics
-                )
-            }
-
-            item {
-                GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics)
             }
 
             item {
@@ -228,7 +225,15 @@ fun SignalMonitorScreen(
             }
 
             item {
-                SignalStrengthCard(satellites = satellites)
+                GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics)
+            }
+
+            item {
+                GalileoInavDiagnosticCard(
+                    hasInavSupport = hasInavSupport,
+                    inavMessages = inavMessages,
+                    diagnostics = inavDiagnostics
+                )
             }
         }
     }
@@ -282,8 +287,8 @@ fun HeaderStatsCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "GNSS Raw Signal Monitor",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "${gnssStatus.satellites.distinctBy { it.constellation to it.svid }.size} Satellites Tracked",
@@ -347,12 +352,11 @@ fun GalileoInavDiagnosticCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = "Galileo I/NAV & OSNMA Receiver Test",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Raw Navigation Frame Broadcasts (`TYPE_GAL_I`)",
@@ -456,7 +460,7 @@ fun GalileoOsnmaReceptionCard(
     satellites: List<SatelliteDetail>,
     diagnostics: com.example.myapplication.data.gnss.model.InavDiagnostics
 ) {
-    val galileoCount = satellites.count { it.constellation == ConstellationType.GALILEO }
+    val galileoCount = satellites.filter { it.constellation == ConstellationType.GALILEO }.distinctBy { it.svid }.size
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -539,7 +543,7 @@ fun MapAndLocationActionCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Rounded.Map,
                         contentDescription = null,
@@ -666,6 +670,7 @@ fun ConstellationReceptionCard(satellites: List<SatelliteDetail>) {
                 "BeiDou" to ConstellationType.BEIDOU
             ).forEach { (name, constellation) ->
                 val sats = satellites.filter { it.constellation == constellation }
+                    .groupBy { it.svid }.values.map { signals -> signals.maxBy { it.cn0DbHz } }
                 val best = sats.maxOfOrNull { it.cn0DbHz }
                 ReceptionRow(
                     label = name,

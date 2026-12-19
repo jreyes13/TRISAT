@@ -86,8 +86,9 @@ class LiveOsnmaSessionTest {
         s.onReceiverChanged(PvtProfile.EXTERNAL_RECEIVER, "test")
         assertNotNull(s.state.value.anchors)
         assertEquals(0, s.state.value.summary.verifiedTags)
-        assertEquals(35, s.state.value.minCnoDbHz)
-        s.setAcceptWeakSignals(true)
+        assertEquals(LiveOsnmaSession.DEFAULT_MIN_CNO, s.state.value.minCnoDbHz)
+        assertEquals(35, s.state.value.strongCnoDbHz)
+        s.setMinCno(30)
         assertEquals(30, s.state.value.minCnoDbHz)
 
         s.forgetKeys()
@@ -125,6 +126,33 @@ class LiveOsnmaSessionTest {
             verifier.ingest(edit(GalileoINavBitParser.parseAndroidNavMessage(f[1].toInt(), OsnmaHex.decode(f[2])!!)!!), last)
         }
         return verifier.summary(true, last) to verifier.drainEvents()
+    }
+
+    @Test
+    fun savedDsmKroot_isVerifiedAgainAndExpires() {
+        val anchors = EuspaOsnmaXmlLoader.load(
+            fixture("OSNMA_MerkleTree_20251210100000_newPKID_2.xml").readBytes(),
+            fixture("OSNMA_PublicKey_20251210100000_newPKID_2.xml").readBytes()
+        )
+        val first = OsnmaLiveVerifier(-7.7).also { it.applyTrustAnchors(anchors) }
+        var last = 0L
+        fixture("zedf9p_e1b_sfrbx_live.csv").readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach {
+            val f = it.split(',')
+            last = f[0].toLong()
+            val page = GalileoINavBitParser.sfrbxWordsToAndroid228(OsnmaHex.decode(f[2])!!)!!
+            first.ingest(GalileoINavBitParser.parseAndroidNavMessage(f[1].toInt(), page)!!, last)
+        }
+        val dsm = first.verifiedDsmKroot()!!
+        val hour = 3_600_000L
+        fun restore(bytes: ByteArray, at: Long, keys: Boolean = true) =
+            OsnmaLiveVerifier().also { if (keys) it.applyTrustAnchors(anchors) }.restoreDsmKroot(bytes, at)
+        assertTrue(restore(dsm, last))
+        assertFalse(restore(dsm, last, keys = false))
+        assertFalse(restore(dsm, last + 48 * hour))
+        assertFalse(restore(dsm, last - 48 * hour))
+        for (i in listOf(1, 7, 13, dsm.size - 1)) {
+            assertFalse("byte $i", restore(dsm.copyOf().also { it[i] = (it[i].toInt() xor 1).toByte() }, last))
+        }
     }
 
     @Test

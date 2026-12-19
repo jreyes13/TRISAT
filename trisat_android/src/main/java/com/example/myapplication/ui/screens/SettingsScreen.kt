@@ -121,6 +121,7 @@ fun SettingsScreen(
     val isMockMode by gnssViewModel.isMockMode.collectAsState()
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
     val usbState by gnssViewModel.usbReceiverState.collectAsState()
+    val galileoOnly by gnssViewModel.galileoOnly.collectAsState()
     val udpState by gnssViewModel.udpReceiverState.collectAsState()
 
     fun startBleBridge() {
@@ -288,6 +289,19 @@ fun SettingsScreen(
                 WifiReceiverCard(
                     state = udpState,
                     overriddenByUsb = usbState.status == UsbReceiverStatus.STREAMING
+                )
+            }
+        }
+
+        if (receiverMode != GnssReceiverMode.SIMULATION_TLE) {
+            item {
+                com.example.myapplication.ui.components.ReceiverConfigurationCard(
+                    state = liveOsnma,
+                    usb = usbState.takeIf { receiverMode == GnssReceiverMode.EXTERNAL_HARDWARE },
+                    galileoOnly = galileoOnly,
+                    onMinCno = { gnssViewModel.setAuthenticatedPositionMinCno(it) },
+                    onGalileoOnly = { gnssViewModel.setGalileoOnly(it) },
+                    onRestart = { gnssViewModel.restartUsbReceiver() }
                 )
             }
         }
@@ -496,8 +510,22 @@ fun SettingsScreen(
                 isDownloading = isDownloadingKeys,
                 onDownload = { gnssViewModel.downloadEuspaKeys() },
                 onFilesSelected = { gnssViewModel.importEuspaKeys(it) },
-                onForget = { gnssViewModel.forgetEuspaKeys() },
-                onAcceptWeakSignals = { gnssViewModel.setAcceptWeakSignals(it) }
+                onForget = { gnssViewModel.forgetEuspaKeys() }
+            )
+        }
+
+        item {
+            val replay by gnssViewModel.replayState.collectAsState()
+            com.example.myapplication.ui.components.SessionLogReplayCard(
+                state = replay,
+                loadLogs = { gnssViewModel.savedSessionLogs() },
+                onLoadSaved = { gnssViewModel.loadReplay(it) },
+                onLoadDocument = { gnssViewModel.loadReplay(it) },
+                onStartOffset = { gnssViewModel.setReplayStart(it) },
+                onSpeed = { gnssViewModel.setReplaySpeed(it) },
+                onPlay = { gnssViewModel.playReplay() },
+                onPause = { gnssViewModel.pauseReplay() },
+                onStop = { gnssViewModel.stopReplay() }
             )
         }
 

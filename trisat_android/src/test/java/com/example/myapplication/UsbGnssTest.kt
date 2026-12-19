@@ -65,6 +65,24 @@ class UsbGnssTest {
         assertEquals(commands.size, UbxNmeaFramer().feed(joined).size)
     }
 
+    @Test
+    fun constellations_galileoOnlyAndReadback() {
+        val set = (UbxNmeaFramer().feed(UbxProtocol.constellations(galileoOnly = true)).single() as ReceiverFrame.Ubx).payload
+        assertEquals(1, set[1].toInt()) // RAM only
+        // The receiver answers with the same key-value pairs, as version 1
+        val answer = set.copyOf().also { it[0] = 1; it[1] = 0 }
+        assertEquals(listOf("Galileo"), UbxProtocol.parseConstellations(answer))
+        val all = (UbxNmeaFramer().feed(UbxProtocol.constellations(galileoOnly = false)).single() as ReceiverFrame.Ubx).payload
+        assertEquals(6, UbxProtocol.parseConstellations(all.copyOf().also { it[0] = 1 })!!.size)
+        assertNull(UbxProtocol.parseConstellations(set))
+        val poll = (UbxNmeaFramer().feed(UbxProtocol.pollConstellations()).single() as ReceiverFrame.Ubx).payload
+        assertEquals(4 + 6 * 4, poll.size)
+        assertArrayEquals(byteArrayOf(0x21, 0x00, 0x31, 0x10), poll.copyOfRange(4, 8))
+        assertArrayEquals(
+            byteArrayOf(0xB5.toByte(), 0x62, 0x06, 0x04, 4, 0, 0xFF.toByte(), 0xFF.toByte(), 2, 0), UbxProtocol.coldStart().copyOf(10)
+        )
+    }
+
     // ---------- Framer ----------
 
     @Test
@@ -178,6 +196,19 @@ class UsbGnssTest {
 
         // Satellites not reported again are dropped after the stale timeout.
         assertTrue(parser.satellites(now + 10_000).isEmpty())
+    }
+
+    @Test
+    fun nmea_twoSignalsOfASatelliteAreKeptApart() {
+        val parser = NmeaGnssParser()
+        parser.parse(nmea("GAGSV,1,1,01,27,45,188,41,7"), 0L)
+        parser.parse(nmea("GAGSV,1,1,01,27,45,188,38,2"), 0L)
+        parser.parse(nmea("GAGSV,1,1,02,27,45,188,,15,66,057,,0"), 0L)
+        parser.parse(nmea("GBGSV,1,1,01,19,36,120,15,B"), 0L)
+        parser.parse(nmea("GNGSA,A,3,27,,,,,,,,,,,,1.8,1.0,1.5,3"), 0L)
+        val sats = parser.satellites(0L)
+        assertEquals(listOf(1575.42e6 to 41f, 1207.14e6 to 38f, 1207.14e6 to 15f), sats.map { it.carrierFrequencyHz to it.cn0DbHz })
+        assertTrue(sats.filter { it.svid == 27 }.all { it.usedInFix })
     }
 
     @Test

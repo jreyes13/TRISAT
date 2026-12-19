@@ -21,8 +21,12 @@ data class LiveOsnmaUiState(
     /** First and latest I/NAV page from the current receiver. */
     val firstPageAtMillis: Long? = null,
     val lastPageAtMillis: Long? = null,
-    val acceptWeakSignals: Boolean = false,
-    val minCnoDbHz: Int = PvtProfile.PHONE.defaultMinCnoDbHz
+    /** Weakest E1 signal used for the authenticated position, chosen in Settings. */
+    val minCnoDbHz: Int = LiveOsnmaSession.DEFAULT_MIN_CNO,
+    /** From this C/N0 a signal is strong enough for a position shown in green. */
+    val strongCnoDbHz: Int = PvtProfile.PHONE.strongCnoDbHz,
+    /** Log time of a session log replay; null for live data. The UI uses it instead of the wall clock. */
+    val replayClockMillis: Long? = null
 ) {
     internal companion object {
         const val NO_KEYS = "No EUSPA keys loaded: live OSNMA authentication is off."
@@ -35,22 +39,28 @@ data class LiveOsnmaUiState(
  * external receivers. Thread-safe: USB, UDP and main-thread callbacks all end up here.
  *
  * Only pages and ranges from a real receiver may be fed in; the simulator must never reach this class.
+ * A replay of a recorded session runs in its own instance ([forReplay]): it is never mixed with live data.
  */
 class LiveOsnmaSession(
     private val keyStore: EuspaKeyFileStore,
     val log: SessionLog,
-    acceptWeakSignals: Boolean = false,
-    private var verifier: OsnmaLiveVerifier = OsnmaLiveVerifier()
+    minCnoDbHz: Int = DEFAULT_MIN_CNO,
+    private var verifier: OsnmaLiveVerifier = OsnmaLiveVerifier(),
+    /** Wall clock, or the log clock during a replay. */
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** False for a replay: it starts cold and never saves a DSM-KROOT for the next live start. */
+    private val persistent: Boolean = true
 ) {
     private val lock = Any()
     private var profile = PvtProfile.PHONE
-    private var solver = solverFor(profile, acceptWeakSignals)
+    private var solver = WeakSignalPvtSolver(profile, minCnoDbHz)
     private var lastLoggedStatus: OsnmaLiveStatus? = null
     private var lastLoggedNoFixReason: String? = null
     private var hasPages = false
+    private var savedDsmKroot: ByteArray? = null
 
     private val _state = MutableStateFlow(
-        LiveOsnmaUiState(acceptWeakSignals = acceptWeakSignals, minCnoDbHz = minCno(profile, acceptWeakSignals))
+        LiveOsnmaUiState(minCnoDbHz = minCnoDbHz, replayClockMillis = if (persistent) null else clock())
     )
     val state: StateFlow<LiveOsnmaUiState> = _state.asStateFlow()
 
@@ -88,7 +98,13 @@ class LiveOsnmaSession(
             verifier = OsnmaLiveVerifier()
             clearSession()
         }
-        verifier.applyTrustAnchors(anchors)
+        verifier.applyTrustAnchors(anchors, clock())
+        keyStore.dsmKroot?.takeIf { persistent }?.let {
+            if (verifier.restoreDsmKroot(it, clock())) {
+                savedDsmKroot = it
+                log.write("SYS", "[OSNMA] Saved DSM-KROOT verified again: warm start")
+            }
+        }
         _state.value = _state.value.copy(anchors = anchors, keyStatusText = "$verb: ${anchors.summary}")
         log.write("SYS", "[EUSPA] Trust anchors loaded: ${anchors.summary}")
         refresh()
@@ -98,6 +114,7 @@ class LiveOsnmaSession(
     /** Forgets the keys and everything that was verified with them. */
     fun forgetKeys() = synchronized(lock) {
         keyStore.clear()
+        savedDsmKroot = null
         verifier = OsnmaLiveVerifier()
         clearSession()
         _state.value = _state.value.copy(anchors = null, keyStatusText = LiveOsnmaUiState.NO_KEYS)
@@ -112,7 +129,7 @@ class LiveOsnmaSession(
         profile = newProfile
         verifier.reset()
         clearSession()
-        applyThreshold(_state.value.acceptWeakSignals)
+        applyThreshold(_state.value.minCnoDbHz)
         log.write("SYS", "Receiver mode: $description")
         refresh()
     }
@@ -168,7 +185,8 @@ class LiveOsnmaSession(
                 _state.value = state.copy(
                     fix = fix,
                     firstFixAtMillis = state.firstFixAtMillis ?: at,
-                    pvtStatusText = "${fix.usedSvids.size} authenticated SVs · ${fix.mode.label} · ${fix.consistency.label}"
+                    pvtStatusText = "${fix.usedSvids.size} authenticated SVs · ${fix.mode.label} · ${fix.consistency.label}" +
+                        if (fix.approximate) " · approximate (weak signals)" else ""
                 )
             }
             is GalileoPvtSolver.Result.NoFix -> {
@@ -182,7 +200,7 @@ class LiveOsnmaSession(
     }
 
     /** Refreshes what depends on the clock (expiry of authentications and of the last fix). */
-    fun tick(nowMillis: Long = System.currentTimeMillis()) = synchronized(lock) {
+    fun tick(nowMillis: Long = clock()) = synchronized(lock) {
         val fix = _state.value.fix
         if (fix != null && nowMillis - fix.receivedAtMillis > MAX_FIX_AGE_MS) {
             _state.value = _state.value.copy(fix = null, pvtStatusText = "No authenticated fix: no new pseudoranges")
@@ -190,31 +208,31 @@ class LiveOsnmaSession(
         refresh(nowMillis)
     }
 
-    /**
-     * Weak-signal mode lowers the minimum C/N0 of the authenticated position. Weaker signals are more often
-     * reflected, so the position is less accurate; the navigation data is authenticated either way.
-     */
-    fun setAcceptWeakSignals(accept: Boolean) = synchronized(lock) {
-        applyThreshold(accept)
+    /** Weaker signals are more often reflected: they give a position sooner, marked as approximate. */
+    fun setMinCno(minCnoDbHz: Int) = synchronized(lock) {
+        applyThreshold(minCnoDbHz)
         lastLoggedNoFixReason = null
-        log.write(
-            "SYS",
-            "[AUTH-PVT] Minimum E1 C/N0 for the authenticated position: ${_state.value.minCnoDbHz} dB-Hz" +
-                if (accept) " (weak-signal mode)" else ""
-        )
+        log.write("SYS", "[AUTH-PVT] Minimum E1 C/N0 for the authenticated position: $minCnoDbHz dB-Hz")
     }
 
-    private fun applyThreshold(acceptWeak: Boolean) {
-        solver = solverFor(profile, acceptWeak)
-        _state.value = _state.value.copy(acceptWeakSignals = acceptWeak, minCnoDbHz = minCno(profile, acceptWeak))
+    private fun applyThreshold(minCnoDbHz: Int) {
+        solver = WeakSignalPvtSolver(profile, minCnoDbHz)
+        _state.value = _state.value.copy(minCnoDbHz = minCnoDbHz, strongCnoDbHz = profile.strongCnoDbHz)
     }
 
-    private fun refresh(nowMillis: Long = System.currentTimeMillis()) {
+    private fun refresh(nowMillis: Long = clock()) {
         val newEvents = verifier.drainEvents()
         newEvents.forEach { log.write("OSNMA", "${it.kind.logName}: ${it.message}", it.atMillis) }
+        if (newEvents.any { it.kind == OsnmaLiveEventKind.KROOT_VERIFIED }) {
+            verifier.verifiedDsmKroot()?.takeIf { persistent && !it.contentEquals(savedDsmKroot) }?.let {
+                savedDsmKroot = it
+                keyStore.dsmKroot = it
+            }
+        }
         val summary = verifier.summary(hasPages, nowMillis)
         _state.value = _state.value.copy(
             summary = summary,
+            replayClockMillis = if (persistent) null else nowMillis,
             events = if (newEvents.isEmpty()) _state.value.events else (_state.value.events + newEvents).takeLast(MAX_EVENTS)
         )
         if (summary.status != lastLoggedStatus) {
@@ -229,18 +247,24 @@ class LiveOsnmaSession(
         log.write("AUTH-PVT", "NO FIX · $reason · authenticated ephemerides $ephemerides", atMillis)
     }
 
+    /**
+     * A separate session for replaying a recorded log, with the same EUSPA keys and C/N0 limit. It starts cold (no
+     * saved DSM-KROOT), runs on [logClock], writes nothing to the session log and saves nothing for live use.
+     */
+    fun forReplay(logClock: () -> Long): LiveOsnmaSession = LiveOsnmaSession(
+        keyStore, SessionLog.disabled(), _state.value.minCnoDbHz, OsnmaLiveVerifier(), logClock, persistent = false
+    ).also { it.restoreKeys() }
+
     companion object {
         private const val MAX_EVENTS = 300
         private const val MAX_FIX_AGE_MS = 30_000L
 
-        private fun minCno(profile: PvtProfile, weak: Boolean) =
-            if (weak) profile.weakSignalMinCnoDbHz else profile.defaultMinCnoDbHz
-
-        private fun solverFor(profile: PvtProfile, weak: Boolean) = GalileoPvtSolver(profile, minCno(profile, weak))
+        const val DEFAULT_MIN_CNO = 20
+        val MIN_CNO_RANGE = 20..35
 
         /** Directories under the app's private, never backed up storage: the logs contain positions. */
-        fun create(baseDirectory: File, acceptWeakSignals: Boolean) = LiveOsnmaSession(
-            EuspaKeyFileStore(File(baseDirectory, "euspa")), SessionLog(File(baseDirectory, "Logs")), acceptWeakSignals
+        fun create(baseDirectory: File, minCnoDbHz: Int) = LiveOsnmaSession(
+            EuspaKeyFileStore(File(baseDirectory, "euspa")), SessionLog(File(baseDirectory, "Logs")), minCnoDbHz
         )
     }
 }

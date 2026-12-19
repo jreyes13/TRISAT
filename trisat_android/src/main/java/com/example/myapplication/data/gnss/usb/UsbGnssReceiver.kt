@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 enum class UsbReceiverStatus(val label: String) {
     STOPPED("USB receiver off"),
@@ -37,6 +39,8 @@ data class UsbReceiverState(
     val vendorId: Int? = null,
     val productId: Int? = null,
     val firmware: String? = null,
+    /** Constellations enabled in the receiver, as it reports them. Null until it answers (M8 does not). */
+    val constellations: List<String>? = null,
     val bytesRead: Long = 0,
     val nmeaSentences: Long = 0,
     val ubxMessages: Long = 0,
@@ -55,6 +59,7 @@ data class UsbReceiverState(
  */
 class UsbGnssReceiver(
     context: Context,
+    @Volatile private var galileoOnly: Boolean = false,
     private val onFrame: (ReceiverFrame) -> Unit
 ) {
     private val appContext = context.applicationContext
@@ -150,6 +155,28 @@ class UsbGnssReceiver(
         return conn.bulkTransfer(ep, bytes, bytes.size, WRITE_TIMEOUT_MS) == bytes.size
     }
 
+    /** Commands that must not run on the main thread, or that wait for the receiver. */
+    private val commands = Executors.newSingleThreadScheduledExecutor { Thread(it, "trisat-usb-commands").apply { isDaemon = true } }
+
+    fun setGalileoOnly(enabled: Boolean) {
+        galileoOnly = enabled
+        if (connection != null) sendConstellations()
+    }
+
+    /** The receiver restarts its GNSS part after a change; what it reports then is what the app shows. */
+    private fun sendConstellations() {
+        _state.update { it.copy(constellations = null) }
+        commands.execute { write(UbxProtocol.constellations(galileoOnly)) }
+        commands.schedule({ write(UbxProtocol.pollConstellations()) }, CONSTELLATION_CHANGE_MS, TimeUnit.MILLISECONDS)
+    }
+
+    /** Cold start. Returns false if no u-blox receiver is connected. */
+    fun coldStart(): Boolean {
+        if (connection == null || !_state.value.isUblox) return false
+        commands.execute { write(UbxProtocol.coldStart()) }
+        return true
+    }
+
     private fun findReceiver(): UsbDevice? {
         val devices = usbManager.deviceList.values
         return devices.firstOrNull { it.vendorId == UBLOX_VENDOR_ID }
@@ -185,6 +212,8 @@ class UsbGnssReceiver(
         _state.update { it.copy(status = UsbReceiverStatus.STREAMING) }
 
         UbxProtocol.usbReceiverConfiguration().forEach { write(it) }
+        // Without the option, the receiver keeps its own constellations
+        if (galileoOnly) sendConstellations() else commands.execute { write(UbxProtocol.pollConstellations()) }
 
         val inEndpoint = cdc.bulkIn
         readerThread = Thread({ readLoop(conn, inEndpoint) }, "trisat-usb-gnss").apply {
@@ -212,6 +241,9 @@ class UsbGnssReceiver(
                         ) sfrbx++
                         if (frame.msgClass == UbxProtocol.CLASS_MON && frame.msgId == UbxProtocol.ID_MON_VER) {
                             UbxProtocol.parseMonVer(frame.payload)?.let { fw -> _state.update { it.copy(firmware = fw) } }
+                        }
+                        if (frame.msgClass == UbxProtocol.CLASS_CFG && frame.msgId == UbxProtocol.ID_CFG_VALGET) {
+                            UbxProtocol.parseConstellations(frame.payload)?.let { list -> _state.update { it.copy(constellations = list) } }
                         }
                     }
                 }
@@ -299,6 +331,7 @@ class UsbGnssReceiver(
         private const val TAG = "UsbGnssReceiver"
         private const val ACTION_USB_PERMISSION = "com.example.myapplication.USB_GNSS_PERMISSION"
         private const val READ_TIMEOUT_MS = 250
+        private const val CONSTELLATION_CHANGE_MS = 1_500L
         private const val WRITE_TIMEOUT_MS = 500
         private const val CDC_REQUEST_TYPE = 0x21 // host-to-device, class, interface
         private const val CDC_SET_LINE_CODING = 0x20

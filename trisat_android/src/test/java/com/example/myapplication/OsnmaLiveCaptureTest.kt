@@ -65,6 +65,30 @@ class OsnmaLiveCaptureTest {
         return Replay(verifier, verifier.summary(true, last), verifier.drainEvents(), last)
     }
 
+    // ---------- ADKD=12 (slow MAC) ----------
+
+    @Test
+    fun slowMacTags_verifyWithTheKeyTenSubframesLater() {
+        val verifier = OsnmaLiveVerifier()
+        verifier.applyTrustAnchors(EuspaOsnmaXmlLoader.load(merkleXml, publicKeyXml))
+        val events = ArrayList<OsnmaLiveEvent>()
+        var last = 0L
+        fixture("s22_zedf9p_e1b_inav_slowmac.csv").readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach {
+            val f = it.split(',')
+            last = f[0].toLong()
+            verifier.ingest(GalileoINavBitParser.parseAndroidNavMessage(f[1].toInt(), OsnmaHex.decode(f[2])!!)!!, last)
+            events += verifier.drainEvents()
+        }
+        val slow = events.filter { "ADKD=12" in it.message }
+        assertTrue(slow.count { it.kind == OsnmaLiveEventKind.TAG_AUTHENTICATED } >= 5)
+        assertTrue(slow.none { it.kind == OsnmaLiveEventKind.TAG_FAILED })
+        assertTrue(events.none { it.kind == OsnmaLiveEventKind.TESLA_KEY_REJECTED || it.kind == OsnmaLiveEventKind.TAG_FAILED })
+        val summary = verifier.summary(true, last)
+        assertEquals(slow.count { it.kind == OsnmaLiveEventKind.TAG_AUTHENTICATED }, summary.verifiedSlowMacTags)
+        assertTrue(summary.slowMacSvids.isNotEmpty())
+        assertEquals(OsnmaLiveStatus.AUTHENTICATED, summary.status)
+    }
+
     // ---------- Trust anchors ----------
 
     @Test
@@ -131,6 +155,11 @@ class OsnmaLiveCaptureTest {
         assertTrue(r.verifier.drainEvents().isEmpty())
         // Authentication expires when no fresh tag arrives for 5 minutes
         assertTrue(r.verifier.summary(true, r.last + 600_000).authenticatedSvids.isEmpty())
+        // ...but the authenticated ephemerides stay usable for the position, and the lights follow them, up to 4 h from toe
+        val later = r.verifier.summary(true, r.last + 600_000)
+        assertEquals(listOf(3, 5, 13, 23, 27), later.ephemerisSvids)
+        assertEquals(setOf(3, 5, 13, 23, 27), later.usableSvids.toSet())
+        assertTrue(r.verifier.summary(true, r.last + 5 * 3_600_000L).usableSvids.isEmpty())
 
         // A change of receiver forgets the signal but keeps the verified KROOT
         r.verifier.reset()
@@ -139,6 +168,29 @@ class OsnmaLiveCaptureTest {
         assertEquals(0, afterReset.verifiedTags)
         assertEquals(OsnmaLiveStatus.NOT_AVAILABLE, afterReset.status)
         assertTrue(r.verifier.authenticatedEphemerides().isEmpty())
+    }
+
+    @Test
+    fun latePagesInUsbBurst_doNotDropTheCollectedDsmKroot() {
+        // USB burst, as seen on the iPad on 2026-12-11: two pages without a time word arrive 5 s late and are placed by
+        // their arrival time in a later slot. The DSM-KROOT bytes collected so far must survive it: before 2026-12-18
+        // one wrong byte dropped them all, and this capture then ended without a verified KROOT.
+        val start = capture.first().first
+        val moved = HashSet<Int>()
+        capture.map { it.second.svid }.distinct().forEach { svid ->
+            val idx = capture.indices.filter { capture[it].second.svid == svid && capture[it].first - start >= 120_000 }.take(2)
+            if (idx.size == 2 && idx.all { capture[it].second.decodedGst == null && capture[it].second.decodedTowOnly == null }) {
+                moved += idx
+            }
+        }
+        assertTrue("${moved.size} pages moved", moved.size >= 4)
+        val delivered = capture.mapIndexed { i, (at, page) -> (if (i in moved) at + 5_100 else at) to page }.sortedBy { it.first }
+
+        val verifier = OsnmaLiveVerifier(-7.7)
+        verifier.applyTrustAnchors(EuspaOsnmaXmlLoader.load(merkleXml, publicKeyXml))
+        delivered.forEach { (at, page) -> verifier.ingest(page, at) }
+        val summary = verifier.summary(true, delivered.last().first)
+        assertTrue(summary.detailText, summary.hasVerifiedKroot)
     }
 
     @Test

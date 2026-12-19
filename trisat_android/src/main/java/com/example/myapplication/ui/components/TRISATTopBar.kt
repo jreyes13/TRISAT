@@ -42,9 +42,10 @@ fun TRISATTopBar(
     val location by gnssViewModel.locationState.collectAsState()
     val isSimulated by gnssViewModel.isMockMode.collectAsState()
     val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
+    val replay by gnssViewModel.replayState.collectAsState()
     val (trust, _) = rememberAuthentication(liveOsnma, isSimulated)
+    Column(modifier = modifier) {
     TopAppBar(
-        modifier = modifier,
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background,
             titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -93,10 +94,12 @@ fun TRISATTopBar(
                     else -> "NO FIX"
                 }
                 // Green only while the position is authenticated; a plain FIX stays neutral
+                val isReplay = liveOsnma.replayClockMillis != null
                 val (badgeText, badgeLevel) = when (trust.level) {
-                    PositionTrustLevel.AUTHENTICATED -> "AUTH FIX" to StatusLevel.SECURE
-                    PositionTrustLevel.ALERT -> "OSNMA FAILED" to StatusLevel.ALERT
-                    PositionTrustLevel.CAUTION, PositionTrustLevel.NOT_AUTHENTICATED -> fixText to StatusLevel.INFO
+                    PositionTrustLevel.AUTHENTICATED -> (if (isReplay) "REPLAY · AUTH FIX" else "AUTH FIX") to StatusLevel.SECURE
+                    PositionTrustLevel.ALERT -> (if (isReplay) "REPLAY · OSNMA FAILED" else "OSNMA FAILED") to StatusLevel.ALERT
+                    PositionTrustLevel.CAUTION, PositionTrustLevel.NOT_AUTHENTICATED ->
+                        (if (isReplay) "REPLAY" else fixText) to StatusLevel.INFO
                 }
                 StatusBadge(
                     text = badgeText,
@@ -107,4 +110,6 @@ fun TRISATTopBar(
             }
         }
     )
+    ReplayStrip(replay)
+    }
 }

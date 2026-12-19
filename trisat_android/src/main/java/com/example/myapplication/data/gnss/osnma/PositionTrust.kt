@@ -7,7 +7,8 @@ enum class PositionTrustLevel { NOT_AUTHENTICATED, AUTHENTICATED, CAUTION, ALERT
 /**
  * Answers one question on every screen: is there an OSNMA-authenticated position right now?
  * Independent of the trust score, which rates signals and navigation data, not the position.
- * Same rule and texts on iOS/macOS (`PositionTrust.swift`) and Windows/Linux (`PositionTrust.cs`).
+ * Same rule on iOS/macOS (`PositionTrust.swift`) and Windows/Linux (`PositionTrust.cs`); the
+ * approximate position from weak signals is on Android only for now.
  *
  * "Authenticated" means computed only from OSNMA-authenticated navigation data: pseudoranges are never
  * cryptographically protected.
@@ -39,12 +40,14 @@ data class PositionTrust(val level: PositionTrustLevel, val title: String, val d
                 return when {
                     fix.consistency == PvtConsistency.FAILED ->
                         PositionTrust(PositionTrustLevel.CAUTION, NOT_AUTHENTICATED, "The satellite ranges are not consistent · $detail")
+                    fix.approximate ->
+                        PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · APPROXIMATE", "Approximate position, weak signals · $detail")
                     fix.pdop > MAX_PDOP ->
                         PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · WEAK GEOMETRY", detail)
                     else -> PositionTrust(PositionTrustLevel.AUTHENTICATED, AUTHENTICATED, detail)
                 }
             }
-            val count = summary.authenticatedSvids.size
+            val count = summary.usableSvids.size
             val reason = when {
                 !summary.hasTrustedPublicKey -> "Load the EUSPA keys in Settings"
                 !summary.hasVerifiedKroot -> "Waiting for the signed OSNMA root key"

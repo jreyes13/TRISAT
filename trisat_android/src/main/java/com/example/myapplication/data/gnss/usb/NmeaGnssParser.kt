@@ -15,14 +15,16 @@ data class NmeaFix(
     val geoidSeparationMeters: Double? = null
 )
 
-/** One satellite from GSV, with the used-in-fix flag from GSA. */
+/** One signal of a satellite from GSV (E1 and E5b are two entries), with the used-in-fix flag from GSA. */
 data class NmeaSatellite(
     val constellation: ConstellationType,
     val svid: Int,
     val elevationDegrees: Float,
     val azimuthDegrees: Float,
     val cn0DbHz: Float,
-    val usedInFix: Boolean
+    val usedInFix: Boolean,
+    /** Carrier of this signal, 0 when the sentence has no signal ID. */
+    val carrierFrequencyHz: Double = 0.0
 )
 
 /**
@@ -31,7 +33,7 @@ data class NmeaSatellite(
  */
 class NmeaGnssParser(private val staleAfterMillis: Long = 3_000L) {
 
-    private data class Key(val constellation: ConstellationType, val svid: Int)
+    private data class Key(val constellation: ConstellationType, val svid: Int, val frequencyHz: Double)
     private data class Seen(val sat: NmeaSatellite, val atMillis: Long)
 
     private val satellites = LinkedHashMap<Key, Seen>()
@@ -94,6 +96,8 @@ class NmeaGnssParser(private val staleAfterMillis: Long = 3_000L) {
         val constellation = constellationForTalker(talker) ?: return false
         // $xxGSV,numMsg,msgNum,numSV,{svid,elev,az,cno}x1..4[,signalId]
         var changed = false
+        // NMEA 4.10 and later end with the signal ID, after the groups of four fields
+        val signalId = if ((f.size - 4) % 4 == 1) f.last().trim().toIntOrNull(16) else null
         var i = 4
         while (i + 3 < f.size) {
             val nmeaSvid = f[i].toIntOrNull()
@@ -101,7 +105,8 @@ class NmeaGnssParser(private val staleAfterMillis: Long = 3_000L) {
                 val (constel, svid) = mapSvid(constellation, nmeaSvid)
                 val cn0 = f[i + 3].toFloatOrNull()
                 if (cn0 != null && cn0 > 0f) {
-                    val key = Key(constel, svid)
+                    val frequency = signalFrequencyHz(constel, signalId)
+                    val key = Key(constel, svid, frequency)
                     satellites[key] = Seen(
                         NmeaSatellite(
                             constellation = constel,
@@ -109,7 +114,8 @@ class NmeaGnssParser(private val staleAfterMillis: Long = 3_000L) {
                             elevationDegrees = f[i + 1].toFloatOrNull() ?: 0f,
                             azimuthDegrees = f[i + 2].toFloatOrNull() ?: 0f,
                             cn0DbHz = maxOf(cn0, satellites[key]?.takeIf { nowMillis - it.atMillis < 500 }?.sat?.cn0DbHz ?: 0f),
-                            usedInFix = false
+                            usedInFix = false,
+                            carrierFrequencyHz = frequency
                         ),
                         nowMillis
                     )
@@ -162,6 +168,16 @@ class NmeaGnssParser(private val staleAfterMillis: Long = 3_000L) {
             4 -> ConstellationType.BEIDOU
             5 -> ConstellationType.QZSS
             else -> null
+        }
+
+        /** Signal identifiers of NMEA 4.11, u-blox F9 interface description, section 1.5.4. */
+        internal fun signalFrequencyHz(constellation: ConstellationType, signalId: Int?): Double = 1e6 * when (constellation) {
+            ConstellationType.GALILEO -> when (signalId) { 7 -> 1575.42; 2 -> 1207.14; 1 -> 1176.45; else -> 0.0 }
+            ConstellationType.GPS, ConstellationType.QZSS, ConstellationType.SBAS ->
+                when (signalId) { 1 -> 1575.42; 5, 6 -> 1227.60; 7, 8 -> 1176.45; else -> 0.0 }
+            ConstellationType.GLONASS -> when (signalId) { 1 -> 1602.0; 3 -> 1246.0; else -> 0.0 }
+            ConstellationType.BEIDOU -> when (signalId) { 1 -> 1561.098; 3 -> 1575.42; 5 -> 1176.45; 0xB -> 1207.14; else -> 0.0 }
+            else -> 0.0
         }
 
         /** u-blox NMEA numbering: GLONASS 65-96, SBAS 33-64 under the GP talker. */

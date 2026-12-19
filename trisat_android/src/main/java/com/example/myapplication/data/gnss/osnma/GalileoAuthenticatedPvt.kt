@@ -102,7 +102,9 @@ data class AuthenticatedPositionFix(
     val horizontalOffsetToReceiverM: Double?,
     val verticalOffsetToReceiverM: Double?,
     val excludedSvids: List<Int>,
-    val consistency: PvtConsistency
+    val consistency: PvtConsistency,
+    /** Needed satellites with weak signals: authenticated data, but the position can be tens of metres off. */
+    val approximate: Boolean = false
 )
 
 object UbxRawxParser {
@@ -186,14 +188,14 @@ object GalileoEphemerisDecoder {
 
 /** Measurement quality limits. Phones have small antennas and report a coarse time uncertainty. */
 enum class PvtProfile(
-    val defaultMinCnoDbHz: Int,
-    val weakSignalMinCnoDbHz: Int,
+    /** Signals from this C/N0 are strong: only a position from strong signals is shown as authenticated (green). */
+    val strongCnoDbHz: Int,
     val maxPseudorangeSigmaM: Double,
     /** Noise floor (m at zenith) added to the receiver's own pseudorange sigma, scaled with elevation. */
     val elevationNoiseFloorM: Double
 ) {
-    EXTERNAL_RECEIVER(35, 30, 2.0, 0.5),
-    PHONE(30, 25, 10.0, 3.0)
+    EXTERNAL_RECEIVER(35, 2.0, 0.5),
+    PHONE(30, 10.0, 3.0)
 }
 
 /**
@@ -203,7 +205,7 @@ enum class PvtProfile(
  */
 class GalileoPvtSolver(
     private val profile: PvtProfile = PvtProfile.EXTERNAL_RECEIVER,
-    private val minCnoDbHz: Int = profile.defaultMinCnoDbHz
+    private val minCnoDbHz: Int = profile.strongCnoDbHz
 ) {
     sealed interface Result {
         class Fix(val fix: AuthenticatedPositionFix) : Result
@@ -431,7 +433,7 @@ class GalileoPvtSolver(
         private const val RELATIVISTIC_F = -4.442807309e-10
         private const val FREQ_E1 = 1575.42e6
         private const val FREQ_E5B = 1207.14e6
-        private const val MAX_EPHEMERIS_AGE_SECONDS = 4.0 * 3600
+        internal const val MAX_EPHEMERIS_AGE_SECONDS = 4.0 * 3600
         private const val GPS_TO_GST_WEEKS = 1024
         private const val ELEVATION_MASK_DEG = 10.0
 
@@ -527,6 +529,39 @@ class GalileoPvtSolver(
             }
             return Array(4) { m[it].copyOfRange(4, 8) }
         }
+    }
+}
+
+/**
+ * Position from strong signals when there is a good one. Otherwise it also uses weak signals down to [minCnoDbHz],
+ * with the quality limits of a phone antenna, and marks the position as approximate.
+ */
+class WeakSignalPvtSolver(profile: PvtProfile, minCnoDbHz: Int) {
+    private val strong = GalileoPvtSolver(profile, maxOf(minCnoDbHz, profile.strongCnoDbHz))
+    private val weak = if (minCnoDbHz < profile.strongCnoDbHz) GalileoPvtSolver(PvtProfile.PHONE, minCnoDbHz) else null
+
+    fun solve(
+        epoch: RawxEpoch, authenticated: Map<Int, AuthenticatedEphemeris>, reference: ReferencePosition?
+    ): GalileoPvtSolver.Result {
+        val first = strong.solve(epoch, authenticated, reference)
+        if (first is GalileoPvtSolver.Result.Fix && first.fix.pdop <= PositionTrust.MAX_PDOP &&
+            first.fix.consistency != PvtConsistency.FAILED
+        ) return first
+        val second = weak?.solve(epoch, authenticated, reference)
+        val fixes = listOfNotNull(
+            (first as? GalileoPvtSolver.Result.Fix)?.fix,
+            (second as? GalileoPvtSolver.Result.Fix)?.fix?.copy(approximate = true)
+        )
+        if (fixes.isEmpty()) return second ?: first
+        val best = fixes.filter { it.pdop <= MAX_USABLE_PDOP }
+            .minWithOrNull(compareBy({ it.consistency == PvtConsistency.FAILED }, { it.pdop }))
+            ?: return GalileoPvtSolver.Result.NoFix("the satellites are too close together in the sky (PDOP above ${MAX_USABLE_PDOP.toInt()})")
+        return GalileoPvtSolver.Result.Fix(best)
+    }
+
+    companion object {
+        /** Beyond this the position can be kilometres off, so it is not shown. */
+        const val MAX_USABLE_PDOP = 20.0
     }
 }
 

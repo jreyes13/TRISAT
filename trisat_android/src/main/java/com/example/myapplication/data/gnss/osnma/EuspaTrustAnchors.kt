@@ -235,6 +235,7 @@ internal class XmlNode(val name: String) {
 class EuspaKeyFileStore(private val directory: File) {
     private val merkleFile get() = File(directory, "euspa_merkle_tree.xml")
     private val publicKeyFile get() = File(directory, "euspa_public_key.xml")
+    private val dsmKrootFile get() = File(directory, "dsm_kroot.bin")
 
     fun save(merkleTreeXml: ByteArray?, publicKeyXml: ByteArray?) {
         directory.mkdirs()
@@ -242,12 +243,23 @@ class EuspaKeyFileStore(private val directory: File) {
         write(publicKeyFile, publicKeyXml)
     }
 
+    /** Last verified DSM-KROOT, for a faster next start. Not a trust anchor: it is verified again when loaded. */
+    var dsmKroot: ByteArray?
+        get() = read(dsmKrootFile)
+        set(value) = try {
+            directory.mkdirs()
+            write(dsmKrootFile, value)
+        } catch (_: IOException) {
+            // Only the faster start is lost
+        }
+
     /** Returns (Merkle Tree XML, Public Key XML). */
     fun load(): Pair<ByteArray?, ByteArray?> = read(merkleFile) to read(publicKeyFile)
 
     fun clear() {
         merkleFile.delete()
         publicKeyFile.delete()
+        dsmKrootFile.delete()
     }
 
     private fun write(file: File, data: ByteArray?) {

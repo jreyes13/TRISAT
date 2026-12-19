@@ -9,6 +9,8 @@ object UbxProtocol {
     const val CLASS_MON = 0x0A
     const val ID_MON_VER = 0x04
     const val CLASS_ACK = 0x05
+    const val CLASS_CFG = 0x06
+    const val ID_CFG_VALGET = 0x8B
 
     fun build(msgClass: Int, msgId: Int, payload: ByteArray = ByteArray(0)): ByteArray {
         val out = ByteArray(8 + payload.size)
@@ -86,6 +88,36 @@ object UbxProtocol {
         legacyCfgMsgCurrentPort(CLASS_RXM, ID_RXM_SFRBX),
         legacyCfgMsgCurrentPort(CLASS_RXM, ID_RXM_RAWX)
     )
+
+    // CFG-SIGNAL-*_ENA keys (u-blox F9 HPG 1.32 interface description, section 6.9.23).
+    private val CONSTELLATION_KEYS = linkedMapOf(
+        0x10310021L to "Galileo", 0x1031001FL to "GPS", 0x10310025L to "GLONASS",
+        0x10310022L to "BeiDou", 0x10310024L to "QZSS", 0x10310020L to "SBAS"
+    )
+
+    /**
+     * Galileo only, or every constellation as in the factory configuration. RAM only: unplugging the receiver
+     * restores its own configuration. A change restarts the GNSS subsystem: wait 0.5 s before the next command.
+     */
+    fun constellations(galileoOnly: Boolean): ByteArray =
+        valsetRamU1(CONSTELLATION_KEYS.map { (key, name) -> key to if (!galileoOnly || name == "Galileo") 1 else 0 })
+
+    /** UBX-CFG-VALGET: asks for the constellations enabled in RAM. */
+    fun pollConstellations(): ByteArray =
+        build(CLASS_CFG, ID_CFG_VALGET, ByteArray(4) + CONSTELLATION_KEYS.keys.flatMap { key -> (0..3).map { (key shr (8 * it)).toByte() } })
+
+    /** Enabled constellations from the UBX-CFG-VALGET answer to [pollConstellations], null for anything else. */
+    fun parseConstellations(payload: ByteArray): List<String>? {
+        if (payload.size != 4 + 5 * CONSTELLATION_KEYS.size || payload[0].toInt() != 1) return null
+        return (4 until payload.size step 5).mapNotNull { o ->
+            val key = (0..3).sumOf { (payload[o + it].toLong() and 0xFF) shl (8 * it) }
+            val name = CONSTELLATION_KEYS[key] ?: return null
+            name.takeIf { payload[o + 4].toInt() != 0 }
+        }
+    }
+
+    /** UBX-CFG-RST: cold start (0xFFFF) of the GNSS part only (0x02). USB and the RAM configuration are kept. Not acknowledged. */
+    fun coldStart(): ByteArray = build(CLASS_CFG, 0x04, byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0x02, 0x00))
 
     /** Firmware/hardware strings from a UBX-MON-VER payload (30-byte swVersion, 10-byte hwVersion, 30-byte extensions). */
     fun parseMonVer(payload: ByteArray): String? {

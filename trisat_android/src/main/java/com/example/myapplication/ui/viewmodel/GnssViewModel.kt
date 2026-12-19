@@ -19,6 +19,12 @@ import com.example.myapplication.data.gnss.osnma.EuspaKeyDownloader
 import com.example.myapplication.data.gnss.osnma.EuspaKeyException
 import com.example.myapplication.data.gnss.osnma.EuspaOsnmaXmlLoader
 import com.example.myapplication.data.gnss.osnma.LiveOsnmaUiState
+import com.example.myapplication.data.gnss.osnma.ReplayUiState
+import com.example.myapplication.data.gnss.osnma.SessionLogReplayer
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
 import com.example.myapplication.data.gnss.repository.LocationGnssManager
 import com.example.myapplication.data.gnss.tle.TleDownloader
 import kotlinx.coroutines.CancellationException
@@ -55,7 +61,16 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     val assistedOsnmaState: StateFlow<AssistedOsnmaUiState> = gnssManager.assistedOsnmaState
     val usbReceiverState: StateFlow<UsbReceiverState> = gnssManager.usbReceiverState
     val udpReceiverState: StateFlow<UdpReceiverState> = gnssManager.udpReceiverState
-    val liveOsnmaState: StateFlow<LiveOsnmaUiState> = gnssManager.liveOsnmaState
+
+    /** Replays a recorded session log in its own OSNMA session; the live session keeps running underneath. */
+    private val replayer = SessionLogReplayer(gnssManager.liveOsnma, viewModelScope)
+    val replayState: StateFlow<ReplayUiState> = replayer.state
+
+    /** The live OSNMA session, or the replay's while a replay is on screen (its state carries the log clock). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val liveOsnmaState: StateFlow<LiveOsnmaUiState> = replayer.session
+        .flatMapLatest { it?.state ?: gnssManager.liveOsnmaState }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, gnssManager.liveOsnmaState.value)
 
     /** Result of the last key download, key import or log export; null when there is nothing to say. */
     private val _keyMessage = MutableStateFlow<String?>(null)
@@ -191,9 +206,30 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) { gnssManager.liveOsnma.forgetKeys() }
     }
 
-    fun setAcceptWeakSignals(accept: Boolean) = gnssManager.setAcceptWeakSignals(accept)
+    fun setAuthenticatedPositionMinCno(minCnoDbHz: Int) = gnssManager.setAuthenticatedPositionMinCno(minCnoDbHz)
+
+    val galileoOnly: StateFlow<Boolean> = gnssManager.galileoOnly
+    fun setGalileoOnly(enabled: Boolean) = gnssManager.setGalileoOnly(enabled)
+    fun restartUsbReceiver() = gnssManager.restartUsbReceiver()
 
     suspend fun savedSessionLogs(): List<File> = withContext(Dispatchers.IO) { gnssManager.liveOsnma.log.savedLogs() }
+
+    fun loadReplay(log: File) = replayer.load(log.name) {
+        // The current session's log is still being written: copy it so its last seconds are included
+        java.io.ByteArrayOutputStream().also { gnssManager.liveOsnma.log.copyTo(log, it) }.toString(Charsets.UTF_8.name())
+    }
+
+    fun loadReplay(uri: Uri) = replayer.load(uri.lastPathSegment?.substringAfterLast('/') ?: "selected log") {
+        val input = getApplication<Application>().contentResolver.openInputStream(uri)
+            ?: throw java.io.IOException("the file cannot be read")
+        input.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    fun playReplay() = replayer.play()
+    fun pauseReplay() = replayer.pause()
+    fun stopReplay() = replayer.stop()
+    fun setReplaySpeed(speed: Int) = replayer.setSpeed(speed)
+    fun setReplayStart(offsetMillis: Long) = replayer.setStartOffset(offsetMillis)
 
     fun exportSessionLog(log: File, target: Uri) {
         viewModelScope.launch(Dispatchers.IO) {

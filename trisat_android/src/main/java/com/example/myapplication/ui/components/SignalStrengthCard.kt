@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,7 +71,7 @@ internal fun bandLabel(constellation: ConstellationType, mhz: Double): String {
         mhz > 1500 -> if (galileo) "E1" else if (beidou) "B1" else "L1"
         mhz > 1250 -> if (galileo) "E6" else if (beidou) "B3" else "L6"
         mhz > 1220 -> "L2"
-        mhz > 1190 -> if (galileo) "E5b" else if (beidou) "B2b" else "L2"
+        mhz > 1190 -> if (galileo) "E5b" else if (beidou) "B2" else "L2"
         else -> if (galileo) "E5a" else if (beidou) "B2a" else "L5"
     }
 }
@@ -79,9 +83,12 @@ private fun cn0Color(cn0: Float): Color = when {
     else -> StatusAlertRed
 }
 
-/** C/N0 as vertical bars: all the satellites, or only one constellation. Tapping a satellite shows its details. */
+/**
+ * C/N0 as vertical bars: all the satellites, or only one constellation. Tapping a satellite shows its details.
+ * A lock marks the Galileo satellites in [authenticatedSvids]: OSNMA verified their navigation data.
+ */
 @Composable
-fun SignalStrengthCard(satellites: List<SatelliteDetail>) {
+fun SignalStrengthCard(satellites: List<SatelliteDetail>, authenticatedSvids: Set<Int> = emptySet()) {
     var selected by rememberSaveable { mutableStateOf<ConstellationType?>(null) }
     var openSatellite by rememberSaveable { mutableStateOf<String?>(null) }
     val others = satellites.map { it.constellation }.distinct().filter { it !in MAIN_CONSTELLATIONS }.sorted()
@@ -124,7 +131,8 @@ fun SignalStrengthCard(satellites: List<SatelliteDetail>) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     bars.forEach { signals ->
                         val name = signals.first().formattedSvid
-                        SatelliteBars(signals, open = name == openSatellite) {
+                        val locked = signals.first().constellation == ConstellationType.GALILEO && signals.first().svid in authenticatedSvids
+                        SatelliteBars(signals, locked, open = name == openSatellite) {
                             openSatellite = if (name == openSatellite) null else name
                         }
                     }
@@ -132,7 +140,7 @@ fun SignalStrengthCard(satellites: List<SatelliteDetail>) {
                 val open = bars.firstOrNull { it.first().formattedSvid == openSatellite }
                 if (open == null) {
                     Text(
-                        "Tap a satellite for its details",
+                        (if (authenticatedSvids.isEmpty()) "" else "Lock: authenticated by OSNMA · ") + "Tap a satellite for its details",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp)
                     )
@@ -145,7 +153,7 @@ fun SignalStrengthCard(satellites: List<SatelliteDetail>) {
 }
 
 @Composable
-private fun SatelliteBars(signals: List<SatelliteDetail>, open: Boolean, onClick: () -> Unit) {
+private fun SatelliteBars(signals: List<SatelliteDetail>, locked: Boolean, open: Boolean, onClick: () -> Unit) {
     val first = signals.first()
     val color = getConstellationColor(first.constellation)
     Column(
@@ -157,7 +165,7 @@ private fun SatelliteBars(signals: List<SatelliteDetail>, open: Boolean, onClick
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            signals.forEach { signal ->
+            signals.forEachIndexed { index, signal ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         "%.0f".format(signal.cn0DbHz), style = MaterialTheme.typography.labelSmall,
@@ -177,6 +185,12 @@ private fun SatelliteBars(signals: List<SatelliteDetail>, open: Boolean, onClick
                                 .fillMaxHeight((signal.cn0DbHz / FULL_SCALE_DB_HZ).coerceIn(0f, 1f))
                                 .background(cn0Color(signal.cn0DbHz), RoundedCornerShape(4.dp))
                         )
+                        if (locked && index == 0) {
+                            Icon(
+                                Icons.Rounded.Lock, contentDescription = "Authenticated by OSNMA", tint = Color.Black,
+                                modifier = Modifier.padding(bottom = 3.dp).size(14.dp)
+                            )
+                        }
                     }
                     Text(
                         bandLabel(signal.constellation, signal.carrierFrequencyMhz),

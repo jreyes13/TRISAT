@@ -19,7 +19,11 @@ import java.util.concurrent.TimeUnit
  * One file per run, `YYYYMMDD_HHMMSS_TRISAT.log` after the local start time. Each line is
  * `UTC timestamp [CATEGORY] message`. Writing never throws: on an error the log disables itself.
  */
-class SessionLog(private val directory: File, startMillis: Long = System.currentTimeMillis()) {
+class SessionLog(
+    private val directory: File,
+    startMillis: Long = System.currentTimeMillis(),
+    private val enabled: Boolean = true
+) {
 
     val file = File(directory, local("yyyyMMdd_HHmmss").format(Date(startMillis)) + "_TRISAT.log")
 
@@ -32,6 +36,10 @@ class SessionLog(private val directory: File, startMillis: Long = System.current
     private val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
     init {
+        if (enabled) initialise(startMillis)
+    }
+
+    private fun initialise(startMillis: Long) {
         execute {
             directory.mkdirs()
             deleteOldLogs()
@@ -70,7 +78,7 @@ class SessionLog(private val directory: File, startMillis: Long = System.current
     }
 
     private fun execute(action: () -> Unit) {
-        if (writer.isShutdown || lastError != null) return
+        if (!enabled || writer.isShutdown || lastError != null) return
         writer.execute { guarded(action) }
     }
 
@@ -106,6 +114,9 @@ class SessionLog(private val directory: File, startMillis: Long = System.current
         private const val MAX_TOTAL_BYTES = 200L * 1024 * 1024
         private const val LOCAL_TIME = "yyyy-MM-dd HH:mm:ss"
 
+        /** Writes nothing and creates no file: used by a session log replay, whose data must not look live. */
+        fun disabled() = SessionLog(File("replay-not-logged"), enabled = false)
+
         private fun local(format: String) = SimpleDateFormat(format, Locale.US)
 
         fun inavLine(page: ParsedGalileoINavPage, payloadHex: String): String = String.format(
@@ -125,7 +136,7 @@ class SessionLog(private val directory: File, startMillis: Long = System.current
                 fix.latitudeDeg, fix.longitudeDeg, fix.heightM, fix.gst.formatted, fix.usedSvids.size,
                 GalileoPvtSolver.formatSvids(fix.usedSvids), excluded, fix.mode.label, fix.pdop, fix.hdop, fix.vdop,
                 fix.residualRmsM, fix.consistency.label, offset
-            )
+            ) + if (fix.approximate) " · approximate (weak signals)" else ""
         }
     }
 }
