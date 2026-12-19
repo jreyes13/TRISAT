@@ -16,6 +16,7 @@
 
 struct TRISATUbloxUserClient_IVars {
     TRISATUbloxDriver * driver;
+    bool streaming;
 };
 
 bool TRISATUbloxUserClient::init()
@@ -53,6 +54,11 @@ kern_return_t IMPL(TRISATUbloxUserClient, Start)
 
 kern_return_t IMPL(TRISATUbloxUserClient, Stop)
 {
+    // The app closed the connection (or was terminated): stop reading on its behalf.
+    if (ivars->streaming && ivars->driver != nullptr) {
+        ivars->streaming = false;
+        ivars->driver->ChangeStreamingClients(-1);
+    }
     return Stop(provider, SUPERDISPATCH);
 }
 
@@ -84,6 +90,17 @@ kern_return_t TRISATUbloxUserClient::ExternalMethod(uint64_t selector,
             }
             ivars->driver->GetStatus(arguments->scalarOutput);
             arguments->scalarOutputCount = 4;
+            return kIOReturnSuccess;
+        }
+        case kTrisatUbloxMethodSetStreaming: {
+            if (arguments->scalarInput == nullptr || arguments->scalarInputCount < 1) {
+                return kIOReturnBadArgument;
+            }
+            bool want = arguments->scalarInput[0] != 0;
+            if (want != ivars->streaming) {
+                ivars->streaming = want;
+                ivars->driver->ChangeStreamingClients(want ? 1 : -1);
+            }
             return kIOReturnSuccess;
         }
         default:

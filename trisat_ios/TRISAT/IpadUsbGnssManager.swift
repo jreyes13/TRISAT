@@ -6,6 +6,7 @@ import Combine
 ///
 /// The driver copies the receiver's byte stream into a ring buffer that this class maps read-only and
 /// polls 20 times a second; `SerialStreamFramer` splits it into NMEA lines and UBX messages.
+/// The driver reads the receiver only while this class asks for data: it pauses in the background.
 /// UBX-RXM-SFRBX pages go to live OSNMA and UBX-RXM-RAWX epochs to the OSNMA-authenticated position,
 /// exactly as on the macOS serial port. The first time, the user must allow the driver in
 /// Settings › General › Drivers (or Settings › Privacy & Security › Drivers).
@@ -43,6 +44,7 @@ final class IpadUsbGnssManager: ObservableObject {
         static let serviceName = "TRISATUbloxDriver"
         static let methodWrite: UInt32 = 0
         static let methodStatus: UInt32 = 1
+        static let methodSetStreaming: UInt32 = 2
         static let memoryRing: UInt32 = 0
         static let ringMagic: UInt32 = 0x5452_4955
         static let headerSize = 64
@@ -88,8 +90,11 @@ final class IpadUsbGnssManager: ObservableObject {
         #endif
     }
 
-    /// Stops the USB timers while the app is in the background. The driver keeps filling the ring buffer.
+    /// Stops the USB timers while the app is in the background and asks the driver to stop reading the receiver.
     func suspendForBackground() {
+        #if os(iOS) && !targetEnvironment(simulator)
+        if state == .connected { setDriverStreaming(false) }
+        #endif
         discoveryTimer?.invalidate()
         discoveryTimer = nil
         readTimer?.invalidate()
@@ -104,7 +109,14 @@ final class IpadUsbGnssManager: ObservableObject {
             lastDataAt = Date()
             checkAlive()
         }
-        if state == .connected { startReadTimer() } else { tryConnect() }
+        if state == .connected {
+            // Bytes read before the pause would be timestamped now: drop them and start from fresh data.
+            skipToNewestData()
+            setDriverStreaming(true)
+            startReadTimer()
+        } else {
+            tryConnect()
+        }
         startDiscoveryTimer()
         #endif
     }
@@ -263,6 +275,7 @@ final class IpadUsbGnssManager: ObservableObject {
         ringCapacity = capacity
         readCount = TrisatUbloxLoadWriteCount(base) // start with fresh data
         framer = SerialStreamFramer()
+        setDriverStreaming(true)
         productId = Int(base.load(fromByteOffset: 36, as: UInt32.self))
         state = .connected
         statusText = String(format: "u-blox receiver connected over USB-C (PID 0x%04X).", productId ?? 0)
@@ -306,6 +319,24 @@ final class IpadUsbGnssManager: ObservableObject {
         consume(bytes)
     }
 
+    /// Skips what the driver stored while nothing was reading it.
+    private func skipToNewestData() {
+        guard connection != 0, let base = UnsafeRawPointer(bitPattern: UInt(ringAddress)) else { return }
+        readCount = TrisatUbloxLoadWriteCount(base)
+        framer = SerialStreamFramer()
+    }
+
+    /// Asks the driver to read (true) or pause (false) the receiver's bulk IN endpoint. A driver from before this
+    /// call answers "unsupported" and keeps reading all the time, which still works.
+    private func setDriverStreaming(_ on: Bool) {
+        guard connection != 0 else { return }
+        var input: [UInt64] = [on ? 1 : 0]
+        let kr = IOConnectCallScalarMethod(connection, Shared.methodSetStreaming, &input, 1, nil, nil)
+        if kr != KERN_SUCCESS {
+            onDiagnostics?(String(format: "driver did not accept %@ (0x%08x)", on ? "start" : "pause", kr))
+        }
+    }
+
     /// Detects an unplugged receiver: the status call fails once the driver has stopped.
     private func checkAlive() {
         var output = [UInt64](repeating: 0, count: 4)
@@ -327,7 +358,8 @@ final class IpadUsbGnssManager: ObservableObject {
             return "no ring mapped"
         }
         func u32(_ o: Int) -> UInt32 { base.load(fromByteOffset: o, as: UInt32.self) }
-        return String(format: "driver: bytes %llu, reads ok %llu / errors %llu, last read 0x%08x, last write 0x%08x, line state 0x%08x, IF %u IN 0x%02x OUT 0x%02x, last method %u info 0x%05x",
+        return String(format: "driver: %@, bytes %llu, reads ok %llu / errors %llu, last read 0x%08x, last write 0x%08x, line state 0x%08x, IF %u IN 0x%02x OUT 0x%02x, last method %u info 0x%05x",
+                      base.load(fromByteOffset: 55, as: UInt8.self) == 1 ? "reading" : "paused",
                       base.load(fromByteOffset: 0, as: UInt64.self),
                       base.load(fromByteOffset: 16, as: UInt64.self),
                       base.load(fromByteOffset: 24, as: UInt64.self),

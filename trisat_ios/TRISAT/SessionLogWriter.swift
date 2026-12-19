@@ -17,6 +17,8 @@ final class SessionLogWriter {
     let fileURL: URL
     private(set) var lastError: String?
     var isActive: Bool { handle != nil }
+    /// True while a session log is replayed: replayed data must never be written as if it were live.
+    var isSuspended = false
 
     private static let utcFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -68,7 +70,7 @@ final class SessionLogWriter {
     }
 
     func write(_ category: String, _ message: String, at date: Date = Date()) {
-        guard handle != nil else { return }
+        guard handle != nil, !isSuspended else { return }
         let line = "\(Self.utcFormatter.string(from: date)) [\(category)] \(message)\n"
         append(line)
     }

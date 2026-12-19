@@ -11,6 +11,7 @@
 #include <Availability.h>
 #include <DriverKit/IOService.iig>
 #include <DriverKit/IOBufferMemoryDescriptor.iig>
+#include <DriverKit/IOTimerDispatchSource.iig>
 #include <USBDriverKit/IOUSBHostInterface.iig>
 #include <USBDriverKit/IOUSBHostPipe.iig>
 
@@ -34,11 +35,22 @@ public:
     /// Records the last user-client call in the ring header (diagnostics).
     virtual void NoteMethod(uint32_t selector, uint32_t info) LOCALONLY;
 
+    /// +1 when a user client asks for data, -1 when it pauses or closes. Reads run only while the count is above 0.
+    virtual void ChangeStreamingClients(int32_t delta) LOCALONLY;
+
+    /// Queues the next bulk IN read (driver queue only).
+    virtual void ArmRead() LOCALONLY;
+    /// Re-arms the read after a delay that doubles with each consecutive error (driver queue only).
+    virtual void ScheduleRetry() LOCALONLY;
+
 protected:
     virtual void ReadComplete(OSAction * action TARGET,
                               IOReturn status,
                               uint32_t actualByteCount,
                               uint64_t completionTimestamp) TYPE(IOUSBHostPipe::CompleteAsyncIO);
+
+    virtual void RetryTimerOccurred(OSAction * action TARGET,
+                                    uint64_t time) TYPE(IOTimerDispatchSource::TimerOccurred);
 };
 
 #endif /* TRISATUbloxDriver_h */

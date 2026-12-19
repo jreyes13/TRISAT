@@ -148,6 +148,8 @@ struct DashboardView: View {
 
     private var headerPills: some View {
         HStack(spacing: 6) {
+            PositionFixBadge(viewModel: viewModel)
+
             Text(modeBadgeTitle)
                 .font(.scaled(size: 9.5, weight: .bold))
                 .padding(.horizontal, 8)

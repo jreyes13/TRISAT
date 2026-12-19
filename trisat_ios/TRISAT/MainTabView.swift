@@ -27,7 +27,8 @@ struct MainTabView: View {
     
     var body: some View {
         VStack(spacing: 0) {
-            PositionTrustBanner(viewModel: viewModel)
+            ReplayBanner(replayer: viewModel.logReplayer)
+            OsnmaFailureBanner(viewModel: viewModel)
 
             TabView(selection: $selectedTab) {
                 // Tab 1: Dashboard
@@ -84,6 +85,14 @@ struct MainTabView: View {
         #endif
         .onAppear {
             telemetryBridge.configure(viewModel: viewModel, bluetoothManager: bluetoothManager)
+            // A replay owns the UDP mode: the simulator and the UDP listener pause until it stops
+            viewModel.logReplayer.onBegin = {
+                if telemetryBridge.isSdrEngineRunning { telemetryBridge.stopTrisatSdrEngine(quiet: true) }
+                telemetryBridge.stopUdpListener()
+            }
+            viewModel.logReplayer.onEnd = {
+                if viewModel.selectedMode == 2 { telemetryBridge.startUdpListener(port: 9090) }
+            }
             rfMonitor.onLog = { line in viewModel.logSystem(line) }
             #if os(macOS)
             macSerialManager.onLineReceived = { line in

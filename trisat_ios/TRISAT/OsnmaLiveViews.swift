@@ -187,7 +187,7 @@ struct AuthenticatedPositionCard: View {
             return viewModel.euspaAnchors == nil ? ("NO EUSPA KEYS", .gray) : ("NO AUTHENTICATED FIX", .gray)
         }
         if fix.consistency == .failed { return ("RESIDUAL CHECK FAILED", .orange) }
-        if Date().timeIntervalSince(fix.receivedAt) > 10 { return ("STALE", .orange) }
+        if viewModel.currentTime.timeIntervalSince(fix.receivedAt) > 10 { return ("STALE", .orange) }
         return ("AUTHENTICATED NAV DATA", .green)
     }
 
@@ -289,7 +289,7 @@ struct OsnmaLiveEventsCard: View {
                     .font(.tSubheadline)
                     .fontWeight(.bold)
             }
-            Text("KROOT \(summary.hasVerifiedKroot ? "verified" : "not verified") · subframes \(summary.assembledSubframes) · TESLA keys \(summary.verifiedTeslaKeys) ok / \(summary.rejectedTeslaKeys) rejected · tags \(summary.verifiedTags) ok / \(summary.failedTags) failed / \(summary.inconclusiveTags) inconclusive")
+            Text("KROOT \(summary.hasVerifiedKroot ? "verified" : "not verified") · subframes \(summary.assembledSubframes) · TESLA keys \(summary.verifiedTeslaKeys) ok / \(summary.rejectedTeslaKeys) rejected · tags \(summary.verifiedTags) ok (\(summary.verifiedSlowMacTags) delayed ADKD 12) / \(summary.failedTags) failed / \(summary.inconclusiveTags) inconclusive")
                 .font(.scaled(size: 11, design: .monospaced))
                 .foregroundColor(summary.failedTags > 0 ? .red : .secondary)
                 .fixedSize(horizontal: false, vertical: true)

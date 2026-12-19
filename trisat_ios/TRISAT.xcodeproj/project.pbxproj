@@ -37,6 +37,8 @@
 		1000000000000000000000F7 /* PositionTrust.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000000F7 /* PositionTrust.swift */; };
 		100000000000000000000027 /* EuspaKeyDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000027 /* EuspaKeyDownloader.swift */; };
 		100000000000000000000028 /* SessionLogWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000028 /* SessionLogWriter.swift */; };
+		1000000000000000000000A1 /* SessionLogReplayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000000A1 /* SessionLogReplayer.swift */; };
+		1000000000000000000000A2 /* SessionReplayViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000000A2 /* SessionReplayViews.swift */; };
 		100000000000000000000029 /* SerialStreamFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000029 /* SerialStreamFramer.swift */; };
 		100000000000000000000030 /* IpadUsbGnssManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000030 /* IpadUsbGnssManager.swift */; };
 		310000000000000000000001 /* TRISATUbloxDriver.iig in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000001 /* TRISATUbloxDriver.iig */; };
@@ -104,6 +106,8 @@
 		2000000000000000000000F7 /* PositionTrust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PositionTrust.swift; sourceTree = "<group>"; };
 		200000000000000000000027 /* EuspaKeyDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuspaKeyDownloader.swift; sourceTree = "<group>"; };
 		200000000000000000000028 /* SessionLogWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLogWriter.swift; sourceTree = "<group>"; };
+		2000000000000000000000A1 /* SessionLogReplayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLogReplayer.swift; sourceTree = "<group>"; };
+		2000000000000000000000A2 /* SessionReplayViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionReplayViews.swift; sourceTree = "<group>"; };
 		200000000000000000000029 /* SerialStreamFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SerialStreamFramer.swift; sourceTree = "<group>"; };
 		200000000000000000000030 /* IpadUsbGnssManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IpadUsbGnssManager.swift; sourceTree = "<group>"; };
 		300000000000000000000001 /* TRISATUbloxDriver.iig */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.iig; path = TRISATUbloxDriver.iig; sourceTree = "<group>"; };
@@ -181,6 +185,8 @@
 				2000000000000000000000F7 /* PositionTrust.swift */,
 				200000000000000000000027 /* EuspaKeyDownloader.swift */,
 				200000000000000000000028 /* SessionLogWriter.swift */,
+				2000000000000000000000A1 /* SessionLogReplayer.swift */,
+				2000000000000000000000A2 /* SessionReplayViews.swift */,
 				200000000000000000000029 /* SerialStreamFramer.swift */,
 				200000000000000000000030 /* IpadUsbGnssManager.swift */,
 				200000000000000000000034 /* RfInterferenceViews.swift */,
@@ -341,6 +347,8 @@
 				1000000000000000000000F7 /* PositionTrust.swift in Sources */,
 				100000000000000000000027 /* EuspaKeyDownloader.swift in Sources */,
 				100000000000000000000028 /* SessionLogWriter.swift in Sources */,
+				1000000000000000000000A1 /* SessionLogReplayer.swift in Sources */,
+				1000000000000000000000A2 /* SessionReplayViews.swift in Sources */,
 				100000000000000000000029 /* SerialStreamFramer.swift in Sources */,
 				100000000000000000000030 /* IpadUsbGnssManager.swift in Sources */,
 				100000000000000000000034 /* RfInterferenceViews.swift in Sources */,
@@ -614,7 +622,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = TRISATUbloxDriver/TRISATUbloxDriver.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DRIVERKIT_DEPLOYMENT_TARGET = 23.0;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TRISATUbloxDriver/Info.plist;
@@ -632,7 +640,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = TRISATUbloxDriver/TRISATUbloxDriver.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DRIVERKIT_DEPLOYMENT_TARGET = 23.0;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TRISATUbloxDriver/Info.plist;

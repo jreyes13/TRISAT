@@ -41,6 +41,7 @@ class GnssTelemetryBridge: ObservableObject {
     // MARK: - Native macOS & In-Process TRISAT-SDR Engine (E1 OSNMA + E6 HAS-UA)
 
     func startTrisatSdrEngine(band2: String? = nil) {
+        guard viewModel?.isReplayActive != true else { return }
         let targetBand = band2 ?? selectedSdrBand2
         selectedSdrBand2 = targetBand
 
@@ -317,6 +318,8 @@ class GnssTelemetryBridge: ObservableObject {
     }
 
     func startUdpListener(port: UInt16 = 9090, discoveryPings: Bool = true) {
+        // A session log replay owns the UDP mode until it stops
+        guard viewModel?.isReplayActive != true else { return }
         stopUdpListener()
         self.listenerPort = port
         if discoveryPings { startPingEngine() }

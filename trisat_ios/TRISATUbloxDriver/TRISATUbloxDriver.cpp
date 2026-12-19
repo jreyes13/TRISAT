@@ -2,15 +2,23 @@
 //  TRISATUbloxDriver.cpp
 //  DriverKit driver for the CDC-ACM data interface of u-blox GNSS receivers on M-series iPads.
 //
-//  The receiver's byte stream (NMEA + UBX) is read from the bulk IN endpoint with a continuously
-//  re-armed AsyncIO and copied into a ring buffer that the TRISAT app maps read-only. Framing and
-//  all GNSS decoding happen in the app (SerialStreamFramer); the driver only moves bytes.
+//  The receiver's byte stream (NMEA + UBX) is read from the bulk IN endpoint with a re-armed AsyncIO
+//  and copied into a ring buffer that the TRISAT app maps read-only. Framing and all GNSS decoding
+//  happen in the app (SerialStreamFramer); the driver only moves bytes.
+//
+//  Battery: reads run only while a connected app asks for data (kTrisatUbloxMethodSetStreaming), so the
+//  driver is idle while TRISAT is closed or in the background. After a read error the next read waits
+//  10 ms, doubling up to 1 s while the errors continue, instead of retrying at once in a tight loop.
 //
 
 #include <os/log.h>
 #include <string.h>
 
+#include <time.h>
+
 #include <DriverKit/IOLib.h>
+#include <DriverKit/IODispatchQueue.h>
+#include <DriverKit/IOTimerDispatchSource.h>
 #include <DriverKit/IOUserClient.h>
 #include <DriverKit/OSData.h>
 #include <USBDriverKit/AppleUSBDescriptorParsing.h>
@@ -25,6 +33,8 @@
 
 static const uint32_t kReadBufferSize = 4096;
 static const uint32_t kWriteTimeoutMs = 2000;
+static const uint64_t kRetryFirstDelayNs = 10ull * 1000 * 1000;
+static const uint64_t kRetryMaxDelayNs = 1000ull * 1000 * 1000;
 
 struct TRISATUbloxDriver_IVars {
     IOUSBHostInterface * interface;
@@ -38,6 +48,13 @@ struct TRISATUbloxDriver_IVars {
     uint8_t * ringData;
     uint32_t idProduct;
     bool stopping;
+    // Read scheduling; touched only on the driver's default queue.
+    IODispatchQueue * queue;
+    IOTimerDispatchSource * retryTimer;
+    OSAction * retryAction;
+    int32_t streamingClients;
+    bool readPending;
+    uint32_t consecutiveErrors;
 };
 
 bool TRISATUbloxDriver::init()
@@ -53,6 +70,9 @@ void TRISATUbloxDriver::free()
 {
     if (ivars != nullptr) {
         OSSafeReleaseNULL(ivars->readAction);
+        OSSafeReleaseNULL(ivars->retryAction);
+        OSSafeReleaseNULL(ivars->retryTimer);
+        OSSafeReleaseNULL(ivars->queue);
         OSSafeReleaseNULL(ivars->readBuffer);
         OSSafeReleaseNULL(ivars->ring);
         OSSafeReleaseNULL(ivars->inPipe);
@@ -172,6 +192,18 @@ kern_return_t IMPL(TRISATUbloxDriver, Start)
     if (ret == kIOReturnSuccess) {
         ret = CreateActionReadComplete(0, &ivars->readAction);
     }
+    if (ret == kIOReturnSuccess) {
+        ret = CopyDispatchQueue(kIOServiceDefaultQueueName, &ivars->queue);
+    }
+    if (ret == kIOReturnSuccess) {
+        ret = IOTimerDispatchSource::Create(ivars->queue, &ivars->retryTimer);
+    }
+    if (ret == kIOReturnSuccess) {
+        ret = CreateActionRetryTimerOccurred(0, &ivars->retryAction);
+    }
+    if (ret == kIOReturnSuccess) {
+        ret = ivars->retryTimer->SetHandler(ivars->retryAction);
+    }
     if (ret != kIOReturnSuccess) {
         os_log(OS_LOG_DEFAULT, LOG_PREFIX "setup failed 0x%x", ret);
         ivars->interface->Close(this, 0);
@@ -193,13 +225,7 @@ kern_return_t IMPL(TRISATUbloxDriver, Start)
         }
     }
 
-    ret = ivars->inPipe->AsyncIO(ivars->readBuffer, kReadBufferSize, ivars->readAction, 0);
-    if (ret != kIOReturnSuccess) {
-        os_log(OS_LOG_DEFAULT, LOG_PREFIX "first AsyncIO failed 0x%x", ret);
-        ivars->interface->Close(this, 0);
-        Stop(provider, SUPERDISPATCH);
-        return ret;
-    }
+    // No read yet: the first one starts when the app asks for data (ChangeStreamingClients).
 
     os_log(OS_LOG_DEFAULT, LOG_PREFIX "started on u-blox PID 0x%04x, IN 0x%02x, OUT 0x%02x",
            ivars->idProduct, inAddress, outAddress);
@@ -210,6 +236,9 @@ kern_return_t IMPL(TRISATUbloxDriver, Start)
 kern_return_t IMPL(TRISATUbloxDriver, Stop)
 {
     ivars->stopping = true;
+    if (ivars->retryTimer != nullptr) {
+        ivars->retryTimer->Cancel(^{});
+    }
     if (ivars->inPipe != nullptr) {
         ivars->inPipe->Abort(0, kIOReturnAborted, this);
     }
@@ -225,6 +254,7 @@ kern_return_t IMPL(TRISATUbloxDriver, Stop)
 
 void IMPL(TRISATUbloxDriver, ReadComplete)
 {
+    ivars->readPending = false;
     TrisatUbloxRingHeader * header = ivars->ringHeader;
     if (header != nullptr) {
         header->lastReadStatus = static_cast<uint32_t>(status);
@@ -243,21 +273,88 @@ void IMPL(TRISATUbloxDriver, ReadComplete)
         }
         header->completedReads += 1;
         __atomic_store_n(&header->writeCount, write + actualByteCount, __ATOMIC_RELEASE);
-    } else if (status != kIOReturnSuccess && header != nullptr) {
+    } else if (status != kIOReturnSuccess && status != kIOReturnAborted && header != nullptr) {
         header->readErrors += 1;
     }
 
-    if (ivars->stopping || status == kIOReturnAborted || status == kIOReturnNotAttached ||
-        status == kIOReturnNoDevice || status == kIOReturnOffline) {
+    if (ivars->stopping || status == kIOReturnNotAttached || status == kIOReturnNoDevice || status == kIOReturnOffline) {
+        return;
+    }
+    if (ivars->streamingClients <= 0) {
+        return; // paused: the app is closed or in the background
+    }
+    if (status == kIOReturnSuccess || status == kIOReturnAborted) {
+        // Aborted: the app paused and resumed before this completion arrived; read again.
+        ivars->consecutiveErrors = 0;
+        ArmRead();
         return;
     }
     if (status == kUSBHostReturnPipeStalled) {
         ivars->inPipe->ClearStall(true);
     }
-    kern_return_t ret = ivars->inPipe->AsyncIO(ivars->readBuffer, kReadBufferSize, ivars->readAction, 0);
-    if (ret != kIOReturnSuccess) {
-        os_log(OS_LOG_DEFAULT, LOG_PREFIX "re-arming AsyncIO failed 0x%x", ret);
+    ScheduleRetry();
+}
+
+void TRISATUbloxDriver::ArmRead()
+{
+    if (ivars->stopping || ivars->readPending || ivars->streamingClients <= 0 || ivars->inPipe == nullptr) {
+        return;
     }
+    kern_return_t ret = ivars->inPipe->AsyncIO(ivars->readBuffer, kReadBufferSize, ivars->readAction, 0);
+    if (ret == kIOReturnSuccess) {
+        ivars->readPending = true;
+        return;
+    }
+    os_log(OS_LOG_DEFAULT, LOG_PREFIX "AsyncIO failed 0x%x", ret);
+    if (ivars->ringHeader != nullptr) {
+        ivars->ringHeader->lastReadStatus = static_cast<uint32_t>(ret);
+        ivars->ringHeader->readErrors += 1;
+    }
+    ScheduleRetry();
+}
+
+void TRISATUbloxDriver::ScheduleRetry()
+{
+    if (ivars->retryTimer == nullptr) {
+        return; // never retry in a tight loop
+    }
+    uint32_t shift = ivars->consecutiveErrors < 7 ? ivars->consecutiveErrors : 7;
+    uint64_t delay = kRetryFirstDelayNs << shift;
+    if (delay > kRetryMaxDelayNs) {
+        delay = kRetryMaxDelayNs;
+    }
+    ivars->consecutiveErrors += 1;
+    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    ivars->retryTimer->WakeAtTime(kIOTimerClockUptimeRaw, now + delay, delay / 4);
+}
+
+void IMPL(TRISATUbloxDriver, RetryTimerOccurred)
+{
+    ArmRead();
+}
+
+void TRISATUbloxDriver::ChangeStreamingClients(int32_t delta)
+{
+    if (ivars->queue == nullptr) {
+        return;
+    }
+    // User-client calls arrive on the user client's queue; reads are scheduled only on the driver's queue.
+    ivars->queue->DispatchSync(^{
+        ivars->streamingClients += delta;
+        if (ivars->streamingClients < 0) {
+            ivars->streamingClients = 0;
+        }
+        bool streaming = ivars->streamingClients > 0;
+        if (ivars->ringHeader != nullptr) {
+            ivars->ringHeader->streaming = streaming ? 1 : 0;
+        }
+        if (streaming) {
+            ivars->consecutiveErrors = 0;
+            ArmRead();
+        } else if (ivars->readPending && ivars->inPipe != nullptr && !ivars->stopping) {
+            ivars->inPipe->Abort(0, kIOReturnAborted, this);
+        }
+    });
 }
 
 kern_return_t IMPL(TRISATUbloxDriver, NewUserClient)

@@ -12,8 +12,11 @@ import CryptoKit
 //   4. Verifies each disclosed TESLA key against the KROOT (or the last verified key).
 //   5. Verifies ADKD=0 and ADKD=4 tags of subframe S with the key disclosed in S+30, over the navigation data
 //      received before S, and keeps the ephemeris an authenticated ADKD=0 tag covered.
+//   6. Verifies ADKD=12 (slow MAC) tags of subframe S, over the same data as ADKD=0, with the key disclosed
+//      ten subframes later (S+330). That key is still secret long after the data was broadcast, so a replay of
+//      the signal delayed by up to about five minutes cannot forge these tags.
 //
-// Not implemented (as on Windows): ADKD=12, MACSEQ/MAC look-up table checks, CMAC-AES, DSM-PKR.
+// Not implemented: MACSEQ/MAC look-up table checks, CMAC-AES, DSM-PKR.
 // Without a verified KROOT, tags are only checked for HMAC consistency and are never reported as authenticated.
 
 // MARK: - Bit and hex helpers
@@ -145,12 +148,25 @@ struct OsnmaLiveSummary {
     var verifiedTeslaKeys = 0
     var rejectedTeslaKeys = 0
     var verifiedTags = 0
+    /// ADKD=12 (slow MAC) tags verified with the verified TESLA chain.
+    var verifiedSlowMacTags = 0
+    /// Satellites with an ADKD=12 tag verified in the last 10 minutes.
+    var slowMacSvids: [Int] = []
     var failedTags = 0
     var inconclusiveTags = 0
     var consistentUnauthenticatedTags = 0
     var inconsistentUnauthenticatedTags = 0
     var activeOsnmaSatellites = 0
     var authenticatedSvids: [Int] = []
+    /// Satellites whose OSNMA field arrived in the last 30 s (`OsnmaLiveVerifier.signalTimeout`).
+    var receivingSvids: [Int] = []
+    /// Satellites whose OSNMA-authenticated ephemeris is still valid (healthy, within 4 h of toe), so the authenticated
+    /// position may use them even when their last verified tag is older than the 5 minutes of `authenticatedSvids`.
+    var ephemerisSvids: [Int] = []
+    /// Satellites whose navigation data the authenticated position may use: lights, locks and counts use this set.
+    var usableSvids: [Int] { Array(Set(authenticatedSvids + ephemerisSvids)).sorted() }
+    /// Share of the DSM-KROOT bytes received so far (100 once verified), for the start lights.
+    var krootPercent = 0
 }
 
 // MARK: - Verifier
@@ -159,6 +175,12 @@ final class OsnmaLiveVerifier {
     static let subframeSeconds: Int64 = 30
     private static let mackBits = 480
     private static let authenticationValidity: TimeInterval = 300
+    /// A satellite counts as receiving OSNMA while its last OSNMA field is newer than this.
+    static let signalTimeout: TimeInterval = 30
+    /// ADKD=12 tags of subframe S use the TESLA key disclosed in S + 330 s (ten subframes after ADKD=0).
+    static let slowMacKeyDelaySeconds: Int64 = 11 * subframeSeconds
+    private static let slowMacValidity: TimeInterval = 600
+    private static let navWordHistorySeconds: Int64 = 15 * 60
     /// OSNMA loose time synchronisation: the subframe must end within this of the independent clock.
     static let maxTeslaSyncOffsetSeconds: Double = 30
     private static let maxQueuedEvents = 10_000
@@ -200,11 +222,21 @@ final class OsnmaLiveVerifier {
         let start: Int64
         var pages: [ParsedGalileoINavPage?] = Array(repeating: nil, count: 15)
         var processed = false
+        /// Its DSM-KROOT bytes were taken (when it completed, or once the satellite moved on to a later subframe).
+        var dsmCollected = false
+        /// Page slots that received two different pages, the later one without a time word: one of them was
+        /// delivered late and placed by its arrival time, so the slot's content is uncertain.
+        private(set) var conflicted = Set<Int>()
         private(set) var receivedCount = 0
         init(svid: Int, start: Int64) { self.svid = svid; self.start = start }
         var isComplete: Bool { receivedCount == 15 }
-        func set(_ index: Int, _ page: ParsedGalileoINavPage) {
-            if pages[index] == nil { receivedCount += 1 }
+        /// `placedByTimeWord`: the page's own GST gave its position, so it is certainly in the right slot.
+        func set(_ index: Int, _ page: ParsedGalileoINavPage, placedByTimeWord: Bool) {
+            if let old = pages[index] {
+                if placedByTimeWord { conflicted.remove(index) } else if old != page { conflicted.insert(index) }
+            } else {
+                receivedCount += 1
+            }
             pages[index] = page
         }
     }
@@ -216,16 +248,20 @@ final class OsnmaLiveVerifier {
         private(set) var data = [UInt8](repeating: 0, count: 16 * 13)
         private var have = [Bool](repeating: false, count: 16 * 13)
 
-        /// Stores one byte. A different value means that a new DSM-KROOT is broadcast: the old bytes are dropped.
+        /// Stores one byte; a different value replaces only that byte. A page delivered late (USB bursts) can be
+        /// placed in the wrong page slot, so dropping every byte on a mismatch would lose minutes of reception;
+        /// the wrong byte is corrected when the page is broadcast again, and a new DSM-KROOT replaces its bytes the
+        /// same way. Only a DSM-KROOT whose ECDSA signature verifies is ever used.
         mutating func put(_ index: Int, _ value: UInt8) -> Bool {
             if have[index] && data[index] == value { return false }
-            if have[index] { have = [Bool](repeating: false, count: have.count) }
             data[index] = value
             have[index] = true
             return true
         }
 
         func has(_ range: Range<Int>) -> Bool { have[range].allSatisfy { $0 } }
+
+        func count(_ range: Range<Int>) -> Int { have[range].filter { $0 }.count }
     }
 
     private final class PendingTags {
@@ -238,6 +274,8 @@ final class OsnmaLiveVerifier {
         let timeOk: Bool
         var authenticationDone = false
         var consistencyDone = false
+        var slowAuthenticationDone = false
+        var slowConsistencyDone = false
         init(prnA: Int, subframeStart: Int64, nmas: Int, tag0: UInt64, cop0: Int, tags: [MackTag], timeOk: Bool) {
             self.prnA = prnA; self.subframeStart = subframeStart; self.nmas = nmas
             self.tag0 = tag0; self.cop0 = cop0; self.tags = tags; self.timeOk = timeOk
@@ -247,9 +285,11 @@ final class OsnmaLiveVerifier {
     private final class Tracker {
         let svid: Int
         var hasOsnmaSignal = false
+        var lastOsnma: Date?
         var authenticatedTags = 0
         var failedTags = 0
         var lastAuthenticated: Date?
+        var lastSlowMac: Date?
         init(svid: Int) { self.svid = svid }
     }
 
@@ -268,6 +308,7 @@ final class OsnmaLiveVerifier {
     private var verifiedTeslaKeys = 0
     private var rejectedTeslaKeys = 0
     private var verifiedTags = 0
+    private var verifiedSlowMacTags = 0
     private var failedTags = 0
     private var inconclusiveTags = 0
     private var consistentUnauthenticatedTags = 0
@@ -315,6 +356,7 @@ final class OsnmaLiveVerifier {
         verifiedTeslaKeys = 0
         rejectedTeslaKeys = 0
         verifiedTags = 0
+        verifiedSlowMacTags = 0
         failedTags = 0
         inconclusiveTags = 0
         consistentUnauthenticatedTags = 0
@@ -340,12 +382,28 @@ final class OsnmaLiveVerifier {
         s.verifiedTeslaKeys = verifiedTeslaKeys
         s.rejectedTeslaKeys = rejectedTeslaKeys
         s.verifiedTags = verifiedTags
+        s.verifiedSlowMacTags = verifiedSlowMacTags
+        s.slowMacSvids = satellites.values
+            .filter { $0.lastSlowMac.map { now.timeIntervalSince($0) <= Self.slowMacValidity } ?? false }
+            .map { $0.svid }
+            .sorted()
         s.failedTags = failedTags
         s.inconclusiveTags = inconclusiveTags
         s.consistentUnauthenticatedTags = consistentUnauthenticatedTags
         s.inconsistentUnauthenticatedTags = inconsistentUnauthenticatedTags
         s.activeOsnmaSatellites = active
         s.authenticatedSvids = authSvids
+        s.receivingSvids = satellites.values
+            .filter { $0.hasOsnmaSignal && ($0.lastOsnma.map { now.timeIntervalSince($0) <= Self.signalTimeout } ?? false) }
+            .map { $0.svid }
+            .sorted()
+        let tow = Double(GstTime.fromUtc(now).towSeconds)
+        s.ephemerisSvids = authenticatedEphemerides
+            .filter { $0.value.ephemeris.isHealthy &&
+                abs(GalileoPvtSolver.wrapWeek(tow - $0.value.ephemeris.toe)) <= GalileoPvtSolver.maxEphemerisAgeSeconds }
+            .map { $0.key }
+            .sorted()
+        s.krootPercent = hasVerifiedKroot ? 100 : (dsmKroots.values.map { krootPercent($0) }.max() ?? 0)
 
         if failedTags > 0 {
             s.status = .tamperDetected
@@ -376,6 +434,12 @@ final class OsnmaLiveVerifier {
         return s
     }
 
+    private func krootPercent(_ dsm: DsmBytes) -> Int {
+        guard dsm.has(0..<1) else { return 0 } // The first byte gives the length
+        let size = Self.decodeNbDk(Int((dsm.data[0] >> 4) & 0x0F)) * 13
+        return size == 0 ? 0 : dsm.count(0..<min(size, dsm.data.count)) * 100 / size
+    }
+
     // MARK: Page ingestion
 
     /// Ingests a decoded Galileo E1-B nominal page received at `receivedAt`. Returns the GST page start used, or nil
@@ -391,6 +455,7 @@ final class OsnmaLiveVerifier {
         storeNavWord(page.svid, page.wordType, page.data128, pageStart)
         guard page.hasNonZeroOsnma else { return pageStart }
         tracker.hasOsnmaSignal = true
+        tracker.lastOsnma = receivedAt
 
         let sfStart = pageStart - Self.mod(pageStart, Self.subframeSeconds)
         let pageIdx = Int(Self.mod(pageStart, Self.subframeSeconds) / 2)
@@ -402,8 +467,19 @@ final class OsnmaLiveVerifier {
             buf = SubframeBuffer(svid: page.svid, start: sfStart)
             subframes[key] = buf
         }
-        buf.set(pageIdx, page)
-        collectDsmKrootBytes(buf, pageIdx, receivedAt)
+        buf.set(pageIdx, page, placedByTimeWord: page.decodedGst != nil || page.decodedTowOnly != nil)
+        if pageIdx == 0, let osnma = OsnmaHex.decode(page.osnma40Hex), osnma.count == 5 {
+            latestNmaHeader = OsnmaNmaHeader(rawByte: osnma[0])
+        }
+        // DSM-KROOT bytes are taken from settled subframes only: a late page can still correct its slot until then
+        if buf.isComplete && !buf.dsmCollected {
+            buf.dsmCollected = true
+            collectDsmKrootBytes(buf, receivedAt)
+        }
+        for (k, older) in subframes where k.svid == page.svid && k.start < sfStart && !older.dsmCollected {
+            older.dsmCollected = true
+            collectDsmKrootBytes(older, receivedAt)
+        }
 
         if buf.isComplete && !buf.processed {
             buf.processed = true
@@ -456,7 +532,8 @@ final class OsnmaLiveVerifier {
         } else {
             list.append((pageStart, data128))
         }
-        if list.count > 8 { list.removeFirst() }
+        // ADKD=12 tags need the words of ten subframes ago
+        while list.count > 40 || (list.first.map { $0.start < pageStart - Self.navWordHistorySeconds } ?? false) { list.removeFirst() }
         navWords[key] = list
     }
 
@@ -466,14 +543,14 @@ final class OsnmaLiveVerifier {
     }
 
     /// Navigation data bits covered by an ADKD=0 or ADKD=4 tag.
-    private static func navDataBits(adkd: Int) -> Int { adkd == 0 ? 549 : 141 }
+    private static func navDataBits(adkd: Int) -> Int { adkd == 4 ? 141 : 549 }
 
     /// ADKD=0: WT1[6..125] WT2[6..125] WT3[6..127] WT4[6..125] WT5[6..72]; ADKD=4: WT6[6..104] WT10[86..127].
     /// `fresh` is false when a word is older than the preceding subframe(s).
     private func appendNavData(_ w: inout OsnmaBitWriter, prnD: Int, adkd: Int, sfStart: Int64) -> (ok: Bool, fresh: Bool) {
         let segments: [(wt: Int, from: Int, len: Int, maxAge: Int64)]
         switch adkd {
-        case 0: segments = [(1, 6, 120, 30), (2, 6, 120, 30), (3, 6, 122, 30), (4, 6, 120, 30), (5, 6, 67, 30)]
+        case 0, 12: segments = [(1, 6, 120, 30), (2, 6, 120, 30), (3, 6, 122, 30), (4, 6, 120, 30), (5, 6, 67, 30)]
         case 4: segments = [(6, 6, 99, 30), (10, 86, 42, 60)]
         default: return (false, false)
         }
@@ -488,22 +565,22 @@ final class OsnmaLiveVerifier {
 
     // MARK: Subframe processing
 
-    /// HKROOT is one byte per page: NMA header, DSM_ID | BID, then 13 bytes of the DSM block. Any CRC-valid page whose
-    /// subframe also has the DSM_ID | BID page gives its byte, so the DSM-KROOT does not need complete subframes.
-    /// The ECDSA signature still decides.
-    private func collectDsmKrootBytes(_ sf: SubframeBuffer, _ pageIndex: Int, _ now: Date) {
+    /// HKROOT is one byte per page: NMA header, DSM_ID | BID, then 13 bytes of the DSM block. Once a subframe is settled,
+    /// any CRC-valid page in it whose subframe also has the DSM_ID | BID page gives its byte, so the DSM-KROOT does not
+    /// need complete subframes. Slots that received two different pages are skipped. The ECDSA signature still decides.
+    private func collectDsmKrootBytes(_ sf: SubframeBuffer, _ now: Date) {
         func hkrootByte(_ i: Int) -> UInt8? {
-            guard let p = sf.pages[i], let osnma = OsnmaHex.decode(p.osnma40Hex), osnma.count == 5 else { return nil }
+            guard !sf.conflicted.contains(i), let p = sf.pages[i], let osnma = OsnmaHex.decode(p.osnma40Hex),
+                  osnma.count == 5 else { return nil }
             return osnma[0]
         }
-        if pageIndex == 0, let header = hkrootByte(0) { latestNmaHeader = OsnmaNmaHeader(rawByte: header) }
         guard let ids = hkrootByte(1) else { return }
         let dsmId = Int(ids >> 4)
         guard dsmId <= 11 else { return } // DSM_ID 0..11 carry DSM-KROOT, 12..15 DSM-PKR
         let blockStart = Int(ids & 0x0F) * 13
         var dsm = dsmKroots[dsmId] ?? DsmBytes()
-        var changed = pageIndex == 0
-        for i in pageIndex == 1 ? 2...14 : pageIndex...pageIndex where i >= 2 {
+        var changed = false
+        for i in 2...14 {
             if let byte = hkrootByte(i), dsm.put(blockStart + i - 2, byte) { changed = true }
         }
         guard changed else { return }
@@ -549,6 +626,7 @@ final class OsnmaLiveVerifier {
 
         processPendingTags(s - Self.subframeSeconds, now)
         processPendingTags(s, now)
+        processPendingTags(s - Self.slowMacKeyDelaySeconds, now)
     }
 
     private func isSubframeTimeAcceptable(_ subframeEndGst: Int64, _ now: Date) -> Bool {
@@ -652,12 +730,14 @@ final class OsnmaLiveVerifier {
         return true
     }
 
-    private func onKrootActivated(_ now: Date) {
-        verifiedKeys.removeAll()
+    private func onKrootActivated(sameChain: Bool, _ now: Date) {
+        if !sameChain { verifiedKeys.removeAll() }
         lastVerifiedKeyStart = nil
         lastVerifiedKey = nil
-        // Re-check keys and tags that arrived before the KROOT could be verified
-        for s in disclosedKeys.keys.sorted() {
+        // Re-check keys and tags that arrived before the KROOT could be verified. Keys older than the KROOT
+        // cannot be checked against it.
+        let krootGst = Int64(wnKroot) * Int64(GstTime.secondsPerWeek) + Int64(tow0Kroot) - Self.subframeSeconds
+        for s in disclosedKeys.keys.sorted() where s >= krootGst && verifiedKeys[s] == nil {
             for key in disclosedKeys[s] ?? [] where tryVerifyDisclosedKey(s, key, now) {
                 break
             }
@@ -669,30 +749,42 @@ final class OsnmaLiveVerifier {
 
     // MARK: Tags
 
-    /// Verifies the queued tags of subframe `sfStart` with the key disclosed in sfStart + 30.
+    /// Verifies the queued tags of subframe `sfStart`: Tag0, ADKD=0 and ADKD=4 with the key disclosed in
+    /// sfStart + 30, ADKD=12 with the key disclosed in sfStart + `slowMacKeyDelaySeconds`.
     private func processPendingTags(_ sfStart: Int64, _ now: Date) {
         guard let entries = pendingTags[sfStart] else { return }
-        let keyStart = sfStart + Self.subframeSeconds
-        let verifiedKey = verifiedKeys[keyStart]
-        let broadcastKey = disclosedKeys[keyStart]?.first
-        if verifiedKey == nil && broadcastKey == nil { return }
+        for slow in [false, true] {
+            let keyStart = sfStart + (slow ? Self.slowMacKeyDelaySeconds : Self.subframeSeconds)
+            let verifiedKey = verifiedKeys[keyStart]
+            let broadcastKey = disclosedKeys[keyStart]?.first
+            if verifiedKey == nil && broadcastKey == nil { continue }
 
-        for entry in entries {
-            if let vk = verifiedKey, entry.timeOk, !entry.authenticationDone, macFunction == 0 {
-                entry.authenticationDone = true
-                verifyTags(entry, vk, tagSizeBits, authenticated: true, now)
-            } else if verifiedKey == nil, let bk = broadcastKey, !entry.consistencyDone, bcastMacFunction == 0 {
-                entry.consistencyDone = true
-                verifyTags(entry, bk, bcastTagSizeBits, authenticated: false, now)
+            for entry in entries {
+                if slow && !entry.tags.contains(where: { $0.adkd == 12 }) { continue }
+                let authDone = slow ? entry.slowAuthenticationDone : entry.authenticationDone
+                let consDone = slow ? entry.slowConsistencyDone : entry.consistencyDone
+                if let vk = verifiedKey, entry.timeOk, !authDone, macFunction == 0 {
+                    if slow { entry.slowAuthenticationDone = true } else { entry.authenticationDone = true }
+                    verifyTags(entry, vk, tagSizeBits, authenticated: true, slow: slow, now)
+                } else if verifiedKey == nil, let bk = broadcastKey, !consDone, bcastMacFunction == 0 {
+                    if slow { entry.slowConsistencyDone = true } else { entry.consistencyDone = true }
+                    verifyTags(entry, bk, bcastTagSizeBits, authenticated: false, slow: slow, now)
+                }
             }
         }
     }
 
-    private func verifyTags(_ entry: PendingTags, _ key: [UInt8], _ lt: Int, authenticated: Bool, _ now: Date) {
+    private func verifyTags(_ entry: PendingTags, _ key: [UInt8], _ lt: Int, authenticated: Bool, slow: Bool, _ now: Date) {
+        if slow {
+            for t in entry.tags where t.adkd == 12 {
+                verifyOneTag(entry, key, lt, t.tag, prnD: t.prnD, adkd: 12, cop: t.cop, ctr: t.index + 1, isTag0: false, authenticated: authenticated, now)
+            }
+            return
+        }
         // Tag0 authenticates the transmitting satellite's own ADKD=0 data (CTR = 1)
         verifyOneTag(entry, key, lt, entry.tag0, prnD: entry.prnA, adkd: 0, cop: entry.cop0, ctr: 1, isTag0: true, authenticated: authenticated, now)
         for t in entry.tags where t.adkd == 0 || t.adkd == 4 {
-            // ADKD=12 (slow MAC) and reserved values are not verified here
+            // Reserved ADKD values are ignored
             verifyOneTag(entry, key, lt, t.tag, prnD: t.prnD, adkd: t.adkd, cop: t.cop, ctr: t.index + 1, isTag0: false, authenticated: authenticated, now)
         }
     }
@@ -740,6 +832,10 @@ final class OsnmaLiveVerifier {
         let tracker = trackerFor(prnD)
         if match {
             verifiedTags += 1
+            if adkd == 12 {
+                verifiedSlowMacTags += 1
+                tracker.lastSlowMac = now
+            }
             if adkd == 0 {
                 tracker.authenticatedTags += 1
                 tracker.lastAuthenticated = now
@@ -813,6 +909,10 @@ final class OsnmaLiveVerifier {
             }
         }
 
+        // The hourly DSM-KROOT of the same chain (CIDKR, alpha) keeps the keys already verified
+        let sameChain = dsmKrootHex.flatMap { OsnmaHex.decode($0) }.map { old in
+            old.count > 13 && (old[1] >> 6) == (dsm[1] >> 6) && Array(old[7..<13]) == Array(dsm[7..<13])
+        } ?? false
         dsmKrootHex = OsnmaHex.encode(dsm)
         kroot = Array(dsm[krootOffset..<dsOffset])
         alpha = Array(dsm[alphaOffset..<krootOffset])
@@ -825,7 +925,7 @@ final class OsnmaLiveVerifier {
         record(.krootVerified,
                "DSM-KROOT verified (ECDSA P-256 with local EUSPA PKID \(publicKeyId.map { String($0) } ?? "--")) · KROOT \(OsnmaHex.encode(kroot)) · WN_K \(wnK) TOWH_K \(towhK) · key \(keyBits) b · tag \(tagBits) b",
                now)
-        onKrootActivated(now)
+        onKrootActivated(sameChain: sameChain, now)
         return true
     }
 
@@ -877,8 +977,9 @@ final class OsnmaLiveVerifier {
     }
 
     private func prune(_ currentSfStart: Int64) {
-        let threshold = currentSfStart - 300 // keep the last 10 subframes
-        subframes = subframes.filter { $0.key.start >= threshold }
+        subframes = subframes.filter { $0.key.start >= currentSfStart - 300 }
+        // ADKD=12 tags wait eleven subframes for their key
+        let threshold = currentSfStart - Self.slowMacKeyDelaySeconds - 2 * Self.subframeSeconds
         pendingTags = pendingTags.filter { $0.key >= threshold }
         disclosedKeys = disclosedKeys.filter { $0.key >= threshold }
         verifiedKeys = verifiedKeys.filter { $0.key >= threshold }

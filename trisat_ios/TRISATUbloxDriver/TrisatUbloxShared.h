@@ -21,7 +21,10 @@ enum {
     kTrisatUbloxMethodWrite = 0,
     /// Scalar output: [0] bytes received, [1] completed reads, [2] read errors, [3] idProduct.
     kTrisatUbloxMethodStatus = 1,
-    kTrisatUbloxMethodCount = 2
+    /// Scalar input: [0] 1 = read the receiver, 0 = pause. The driver reads the bulk IN endpoint only while
+    /// at least one connected app asks for it, so a closed or backgrounded TRISAT costs no USB traffic.
+    kTrisatUbloxMethodSetStreaming = 2,
+    kTrisatUbloxMethodCount = 3
 };
 
 /// CopyClientMemoryForType type of the receive ring (mapped read-only into the app).
@@ -51,7 +54,7 @@ typedef struct {
     uint8_t inEndpoint;
     uint8_t outEndpoint;
     uint8_t interfaceNumber;
-    uint8_t reserved0;
+    uint8_t streaming;           // 1 while the driver reads the bulk IN endpoint
     uint32_t lastMethodSelector; // last user-client selector
     uint32_t lastMethodInfo;     // scalarOutput present (bit 16) | scalarOutputCount
 } TrisatUbloxRingHeader;

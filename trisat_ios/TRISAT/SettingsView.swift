@@ -83,6 +83,7 @@ struct SettingsView: View {
                 // Quick Diagnostics & About (Stacked vertically)
                 VStack(spacing: 12) {
                     OsnmaTrustAnchorsCard(viewModel: viewModel)
+                    SessionReplayCard(replayer: viewModel.logReplayer, viewModel: viewModel)
                     osnmaSection
                     aboutSection
                 }
@@ -449,6 +450,7 @@ struct SettingsView: View {
                 .font(.tCaption)
                 .buttonStyle(.borderedProminent)
                 .tint(telemetryBridge.isListening ? .red : .green)
+                .disabled(viewModel.isReplayActive)
             }
             .padding(10)
             .background(Color.gray.opacity(0.1))
@@ -490,6 +492,7 @@ struct SettingsView: View {
                     .font(.tCaption)
                     .buttonStyle(.borderedProminent)
                     .tint(telemetryBridge.isSdrEngineRunning ? .red : .cyan)
+                    .disabled(viewModel.isReplayActive)
                 }
 
                 if telemetryBridge.isSdrEngineRunning {

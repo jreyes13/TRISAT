@@ -31,13 +31,16 @@ struct SignalProcessingView: View {
         } else {
             GeometryReader { geometry in
             let availableHeight = geometry.size.height
-            // Header (~110) + Row 1 (~255) + Spacing & padding (~35) = ~400
-            let dynamicCardHeight = isWideLayout ? max(260, availableHeight - 400) : 260
+            // Header (~110) + OSNMA lights (~95) + Row 1 (~255) + Spacing & padding (~45) = ~505
+            let dynamicCardHeight = isWideLayout ? max(260, availableHeight - 505) : 260
 
             ScrollView(isWideLayout ? [] : .vertical) {
                 VStack(alignment: .leading, spacing: 12) {
                     // MARK: - Clean Read-Only Telemetry Header & Metrics
                     topMetricsHeader
+
+                    AuthenticationLightsCard(viewModel: viewModel)
+                        .padding(.horizontal, 16)
 
                     if isWideLayout {
                         // macOS & iPad: Clean 2x2 Grid Fitted to Desktop Screen
@@ -128,6 +131,10 @@ struct SignalProcessingView: View {
             .padding(.vertical, 6)
             .background(Color.gray.opacity(0.1))
             .cornerRadius(12)
+
+            AuthenticationLightsCard(viewModel: viewModel)
+                .frame(maxWidth: 520)
+                .padding(.horizontal, 24)
 
             Spacer()
         }

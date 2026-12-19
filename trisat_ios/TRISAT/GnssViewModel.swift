@@ -122,6 +122,12 @@ class GnssViewModel: ObservableObject {
     @Published var authenticatedFix: AuthenticatedPositionFix? = nil
     @Published var authPvtStatusText: String = "Waiting for OSNMA-authenticated ephemerides and UBX-RXM-RAWX pseudoranges."
     @Published var firstAuthenticatedFixAt: Date? = nil
+    /// First and latest Galileo E1-B page given to the OSNMA verifier (start lights: wait time and signal).
+    @Published var firstOsnmaPageAt: Date? = nil
+    @Published var lastOsnmaPageAt: Date? = nil
+    /// Latest GGA with a fix from the external receiver, and the Galileo satellites of its latest GSA.
+    @Published var lastReceiverFixAt: Date? = nil
+    @Published var receiverGalileoSvidsInFix: Set<Int> = []
     @Published var rawxEpochCount: Int = 0
     // Per-session text log in the TRISAT for Windows format (read by the web Log Analyzer)
     let sessionLog = SessionLogWriter(appLabel: "TRISAT \(SessionLogWriter.platformLabel)")
@@ -148,7 +154,21 @@ class GnssViewModel: ObservableObject {
     var liveBridgeSatellites: [SatelliteInfo] = []
     @Published var isSimulatedTelemetry = false
 
+    // MARK: Session log replay state
+
+    /// Log time of the line being replayed; nil while the app shows live data.
+    private(set) var replayClock: Date?
+    /// True while a session log is replayed (`SessionLogReplayer`): live inputs are ignored and the UI says REPLAY.
+    @Published private(set) var isReplayActive = false
+    @Published private(set) var replayFileName: String?
+    private var liveClockOffsetSeconds: TimeInterval = 0
+    /// The clock every time check uses: the log's time during a replay, the device clock otherwise.
+    var currentTime: Date { replayClock ?? Date() }
+    private(set) lazy var logReplayer = SessionLogReplayer(viewModel: self)
+    var sessionLogURL: URL { sessionLog.fileURL }
+
     var skySourceLabel: String {
+        if isReplayActive { return "REPLAYED LOG" }
         if selectedMode == 0 || (selectedMode == 2 && liveBridgeSatellites.isEmpty && !isSimulatedTelemetry) {
             return "PREDICTED SKY"
         }
@@ -238,6 +258,8 @@ class GnssViewModel: ObservableObject {
         euspaKeyStatusText = "No EUSPA keys loaded: live OSNMA authentication is off."
         authenticatedFix = nil
         firstAuthenticatedFixAt = nil
+        firstOsnmaPageAt = nil
+        lastOsnmaPageAt = nil
         osnmaLiveEvents.removeAll()
         refreshOsnmaLive()
     }
@@ -261,7 +283,7 @@ class GnssViewModel: ObservableObject {
                 osnmaLiveEvents.removeFirst(osnmaLiveEvents.count - 300)
             }
         }
-        osnmaLiveSummary = osnmaVerifier.summary(hasAnyInavMessages: !messages.isEmpty)
+        osnmaLiveSummary = osnmaVerifier.summary(hasAnyInavMessages: !messages.isEmpty, now: currentTime)
         let statusText = SessionLogWriter.statusLabel(osnmaLiveSummary.status)
         if statusText != lastLoggedOsnmaStatus {
             lastLoggedOsnmaStatus = statusText
@@ -298,7 +320,7 @@ class GnssViewModel: ObservableObject {
         } else {
             authPvtStatusText = "No authenticated fix: \(result.reason)"
             logAuthPvtNoFix(result.reason, ephemerides: authenticated.count, at: epoch.receivedAt)
-            if let last = authenticatedFix, Date().timeIntervalSince(last.receivedAt) > 30 {
+            if let last = authenticatedFix, currentTime.timeIntervalSince(last.receivedAt) > 30 {
                 authenticatedFix = nil
             }
         }
@@ -359,7 +381,7 @@ class GnssViewModel: ObservableObject {
 
                 // In Hardware/UDP modes, prune tracking channels not seen in last 25 seconds
                 if self.selectedMode == 1 || self.selectedMode == 2 {
-                    let activeThreshold = Date().addingTimeInterval(-25.0)
+                    let activeThreshold = self.currentTime.addingTimeInterval(-25.0)
                     self.satelliteStore = self.satelliteStore.filter { $0.value.lastSeen > activeThreshold }
                     self.liveBridgeSatellites = self.satelliteStore.values.map { $0.info }
                     if self.liveBridgeSatellites.isEmpty {
@@ -582,7 +604,7 @@ class GnssViewModel: ObservableObject {
             .compactMap { $0 }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] loc in
-                guard let self = self else { return }
+                guard let self = self, !self.isReplayActive else { return }
                 let lat = loc.coordinate.latitude
                 let lon = loc.coordinate.longitude
 
@@ -633,18 +655,27 @@ class GnssViewModel: ObservableObject {
 
         bluetoothManager.onNmeaLineReceived = { [weak self] line in
             guard let self = self else { return }
-            // Ingest telemetry in Bluetooth mode (Mode 1) or UDP/Simulator mode (Mode 2)
-            if self.selectedMode == 1 || self.selectedMode == 2 {
+            // Ingest telemetry in Bluetooth mode (Mode 1) or UDP/Simulator mode (Mode 2), never during a replay
+            if (self.selectedMode == 1 || self.selectedMode == 2) && !self.isReplayActive {
                 self.processIncomingNmea(line)
             }
         }
 
         bluetoothManager.onInavFrameReceived = { [weak self] msg in
             guard let self = self else { return }
-            if self.selectedMode == 1 || self.selectedMode == 2 {
+            if (self.selectedMode == 1 || self.selectedMode == 2) && !self.isReplayActive {
                 self.handleInavMessage(msg)
             }
         }
+
+        // Leaving the UDP mode ends a replay
+        $selectedMode
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] mode in
+                guard let self, mode != 2, self.isReplayActive else { return }
+                self.logReplayer.stop()
+            }
+            .store(in: &cancellables)
 
         Publishers.CombineLatest4($selectedMode, $timeOffsetHours, $isGalileoEnabled, $isGpsEnabled)
             .receive(on: DispatchQueue.main)
@@ -669,7 +700,7 @@ class GnssViewModel: ObservableObject {
 
         // Galileo pseudoranges relayed by TRISAT for Windows over Wi-Fi ($PTRSRAWX, UBX-RXM-RAWX payload)
         if trimmed.hasPrefix(UbxRawxParser.relaySentencePrefix) {
-            if let epoch = UbxRawxParser.parseRelaySentence(trimmed, receivedAt: Date()) {
+            if let epoch = UbxRawxParser.parseRelaySentence(trimmed, receivedAt: currentTime) {
                 let hex = trimmed.dropFirst(UbxRawxParser.relaySentencePrefix.count).prefix { $0 != "*" }
                 handleRawxEpoch(epoch, rawHex: String(hex))
             }
@@ -716,6 +747,7 @@ class GnssViewModel: ObservableObject {
         if let lat = parseNmeaCoord(parts[2], dir: parts[3]),
            let lon = parseNmeaCoord(parts[4], dir: parts[5]) {
             self.hasExternalHardwareFix = true
+            if fixQuality != "0" && !fixQuality.isEmpty { lastReceiverFixAt = currentTime }
             // Receiver's own fix (ellipsoidal height = MSL altitude + geoid separation): starting point and
             // comparison reference for the OSNMA-authenticated position
             if let altM = Double(alt) {
@@ -774,6 +806,10 @@ class GnssViewModel: ObservableObject {
             self.pdopValue = pdop.isEmpty ? "--" : pdop
             self.hdopValue = hdop.isEmpty ? "--" : hdop
             self.vdopValue = vdop.isEmpty ? "--" : vdop
+        }
+        // NMEA 4.11 system ID 3 = Galileo: the satellites the receiver uses in its own fix
+        if parts.count >= 19, parts[18].components(separatedBy: "*")[0] == "3" {
+            receiverGalileoSvidsInFix = Set(parts[3...14].compactMap { Int($0) })
         }
     }
 
@@ -845,7 +881,7 @@ class GnssViewModel: ObservableObject {
                 if let gst = p.decodedGst {
                     enriched.gstWeek = gst.weekNumber
                     enriched.gstTow = gst.towSeconds
-                    let netGst = GstTime.fromUtc(Date().addingTimeInterval(networkClockOffsetSeconds))
+                    let netGst = GstTime.fromUtc(currentTime.addingTimeInterval(networkClockOffsetSeconds))
                     let drift = abs(Double(gst.totalSeconds - netGst.totalSeconds))
                     DispatchQueue.main.async {
                         self.isTimeSpoofingSuspected = drift > 5.0
@@ -857,6 +893,8 @@ class GnssViewModel: ObservableObject {
             if let p = parsed, !msg.band.contains("E5") {
                 osnmaVerifier.networkClockOffsetSeconds = networkClockOffsetSeconds
                 osnmaVerifier.ingest(page: p, receivedAt: msg.timestamp)
+                if firstOsnmaPageAt == nil { firstOsnmaPageAt = msg.timestamp }
+                lastOsnmaPageAt = msg.timestamp
                 refreshOsnmaLive()
             }
         }
@@ -875,7 +913,8 @@ class GnssViewModel: ObservableObject {
             }
 
             // Trigger 2-second Assisted OSNMA Bitwise cross-check when connected
-            if self.isAssistedOsnmaConnected, !finalMsg.isSimulated,
+            // Never during a replay: the Assisted OSNMA reference is for live data only
+            if self.isAssistedOsnmaConnected, !finalMsg.isSimulated, !self.isReplayActive,
                let osnmaHex = finalMsg.osnma40Hex, osnmaHex.count == 10 {
                 let targetUrl = self.assistedOsnmaUrl
                 let gstSec: Int64
@@ -954,7 +993,7 @@ class GnssViewModel: ObservableObject {
             submessageId: wt,
             data: payload,
             status: 0,
-            timestamp: Date(),
+            timestamp: currentTime,
             band: "E1-B",
             osnma40Hex: osnmaHex
         )
@@ -1008,7 +1047,7 @@ class GnssViewModel: ObservableObject {
             }
         }
 
-        let now = Date()
+        let now = currentTime
         var idx = 4
         while idx + 3 < parts.count {
             let svidStr = parts[idx].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1060,7 +1099,7 @@ class GnssViewModel: ObservableObject {
         }
 
         // Retain active tracking channels for at least 25s to prevent dropouts during multi-constellation cycles
-        let activeThreshold = Date().addingTimeInterval(-25.0)
+        let activeThreshold = currentTime.addingTimeInterval(-25.0)
         satelliteStore = satelliteStore.filter { $0.value.lastSeen > activeThreshold }
         liveBridgeSatellites = satelliteStore.values.map { $0.info }
         if !liveBridgeSatellites.isEmpty {
@@ -1076,5 +1115,101 @@ class GnssViewModel: ObservableObject {
         var decimal = deg + (min / 60.0)
         if dir == "S" || dir == "W" { decimal = -decimal }
         return decimal
+    }
+}
+
+// MARK: - Session log replay
+
+extension GnssViewModel {
+    /// Starts a replay: a fresh OSNMA session with the loaded EUSPA keys, the log's clock, and the UDP mode.
+    /// Live inputs are ignored and nothing is written to the session log until `endReplay()`.
+    func beginReplay(fileName: String, at start: Date) {
+        logSystem("[REPLAY] Replaying \(fileName) from \(start); replayed data is not written to this log")
+        sessionLog.isSuspended = true
+        liveClockOffsetSeconds = networkClockOffsetSeconds
+        networkClockOffsetSeconds = 0
+        replayClock = start
+        replayFileName = fileName
+        isReplayActive = true
+        if selectedMode != 2 { selectedMode = 2 }
+        resetSessionState(at: start)
+    }
+
+    /// Ends a replay and goes back to live data with a fresh OSNMA session.
+    func endReplay() {
+        guard isReplayActive else { return }
+        replayClock = nil
+        isReplayActive = false
+        replayFileName = nil
+        networkClockOffsetSeconds = liveClockOffsetSeconds
+        resetSessionState(at: Date())
+        sessionLog.isSuspended = false
+        logSystem("[REPLAY] Replay stopped: live data from here on")
+    }
+
+    /// Moves the replay clock without data (gaps in the log, pause).
+    func advanceReplayClock(to time: Date) {
+        guard isReplayActive else { return }
+        replayClock = time
+    }
+
+    func replayNmea(_ line: String, at time: Date) {
+        guard isReplayActive else { return }
+        replayClock = time
+        if bluetoothManager.nmeaSentences.count >= 100 {
+            bluetoothManager.nmeaSentences.removeFirst()
+        }
+        bluetoothManager.nmeaSentences.append(line)
+        processIncomingNmea(line)
+    }
+
+    func replayInavPage(svid: Int, band: String, wordType: Int, hex: String, at time: Date) {
+        guard isReplayActive, let data = GalileoINavMessage.decodeHexPayload(hex) else { return }
+        replayClock = time
+        handleInavMessage(GalileoINavMessage(svid: svid, submessageId: wordType, data: data, status: 0,
+                                             timestamp: time, band: band))
+    }
+
+    /// `[RAWX]` lines hold either a complete UBX frame (USB) or the RAWX payload (Windows relay), in hex.
+    func replayRawx(hex: String, at time: Date) {
+        guard isReplayActive, let bytes = OsnmaHex.decode(hex) else { return }
+        replayClock = time
+        var payload = bytes
+        if bytes.starts(with: [0xB5, 0x62]) {
+            guard let frame = UbxFrameDecoder.parse(bytes),
+                  frame.msgClass == UbxRawxParser.msgClass, frame.msgId == UbxRawxParser.msgId else { return }
+            payload = frame.payload
+        }
+        if let epoch = UbxRawxParser.parsePayload(payload, receivedAt: time) {
+            handleRawxEpoch(epoch, rawHex: hex)
+        }
+    }
+
+    /// Forgets everything received so far (OSNMA keys and tags, fixes, satellites, messages); keeps the EUSPA keys.
+    private func resetSessionState(at now: Date) {
+        osnmaVerifier = OsnmaLiveVerifier()
+        if let anchors = euspaAnchors {
+            osnmaVerifier.applyTrustAnchors(anchors, now: now)
+        }
+        authenticatedFix = nil
+        firstAuthenticatedFixAt = nil
+        firstOsnmaPageAt = nil
+        lastOsnmaPageAt = nil
+        lastReceiverFixAt = nil
+        receiverGalileoSvidsInFix = []
+        receiverReference = nil
+        authFixCount = 0
+        rawxEpochCount = 0
+        lastLoggedAuthPvtReason = nil
+        lastLoggedOsnmaStatus = nil
+        isTimeSpoofingSuspected = false
+        bitwiseMatchedCount = 0
+        bitwiseMismatchCount = 0
+        osnmaLiveEvents.removeAll()
+        messages.removeAll()
+        repository.clearMessages()
+        bluetoothManager.nmeaSentences.removeAll()
+        resetHardwareTelemetry()
+        refreshOsnmaLive()
     }
 }

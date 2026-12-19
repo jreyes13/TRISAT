@@ -307,7 +307,7 @@ final class GalileoPvtSolver {
     private static let relativisticF = -4.442807309e-10
     private static let freqE1 = 1575.42e6
     private static let freqE5b = 1207.14e6
-    private static let maxEphemerisAgeSeconds = 4.0 * 3600
+    static let maxEphemerisAgeSeconds = 4.0 * 3600
     private static let gpsToGstWeekOffset = 1024
 
     var elevationMaskDeg = 10.0
@@ -577,7 +577,7 @@ final class GalileoPvtSolver {
         return ([xp * cosO - yp * cosI * sinO, xp * sinO + yp * cosI * cosO, yp * sin(inc)], rel)
     }
 
-    private static func wrapWeek(_ dtIn: Double) -> Double {
+    static func wrapWeek(_ dtIn: Double) -> Double {
         var dt = dtIn
         if dt > 302_400 { dt -= 604_800 } else if dt < -302_400 { dt += 604_800 }
         return dt
