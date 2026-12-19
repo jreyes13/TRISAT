@@ -1,0 +1,1155 @@
+"""TRISAT Certification Engine: Full-page A4 report with logo, map, skyplot, QR (CSV), multi-language (EN/ES/FR), and PAdES signing."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import math
+import secrets
+import textwrap
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import qrcode
+from PIL import Image, ImageDraw
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+
+BASE_DIR = Path(__file__).resolve().parent
+LOGO_PATH = BASE_DIR / "static" / "trisat_logo.png"
+STAMP_ICON_PATH = BASE_DIR / "static" / "app_icon.png"
+
+SUPPORTED_PDF_LANGS = ("en", "es", "fr", "it", "cs")
+
+
+def _init_fonts() -> tuple[str, str, str]:
+    """Register UTF-8 TrueType fonts (for Czech/EU diacritics) on Linux/macOS, with Helvetica fallback."""
+    candidates = [
+        (
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        ),
+        (
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/System/Library/Fonts/Supplemental/Courier New.ttf",
+        ),
+    ]
+    for reg, bold, mono in candidates:
+        if Path(reg).exists() and Path(bold).exists():
+            if "TrisatSans" not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont("TrisatSans", reg))
+                pdfmetrics.registerFont(TTFont("TrisatSans-Bold", bold))
+                if Path(mono).exists():
+                    pdfmetrics.registerFont(TTFont("TrisatMono", mono))
+            return ("TrisatSans", "TrisatSans-Bold", "TrisatMono" if Path(mono).exists() else "Courier")
+    return ("Helvetica", "Helvetica-Bold", "Courier")
+
+
+FONT_REG, FONT_BOLD, FONT_MONO = _init_fonts()
+
+PDF_I18N: dict[str, dict[str, str]] = {
+    "en": {
+        "title": "Authenticated Position Certificate",
+        "subtitle": "Galileo OS-NMA Cryptographic Verification & eIDAS Evidence Report",
+        "badge_auth": "OS-NMA AUTHENTICATED",
+        "scan_verify": "Scan QR to verify",
+        "sec_summary": "1. Verification Summary & PVT",
+        "csv": "CSV Code",
+        "session": "Session ID",
+        "issued": "Issued (UTC)",
+        "osnma": "OS-NMA",
+        "tesla": "TESLA / PKID",
+        "coords": "Lat / Lon",
+        "alt": "Altitude",
+        "gst": "GST (WN / TOW)",
+        "dop": "HDOP / PDOP",
+        "est_err": "Est. Error (95%)",
+        "sec_map": "2. Position Map & Estimated Error",
+        "sec_sky": "3. Galileo Skyplot & C/N0",
+        "sky_note_nominal": "Nominal sky distribution (az/el not logged)",
+        "sky_note_live": "Green = OS-NMA authenticated SV",
+        "sec_sats": "4. Authenticated Galileo Satellites & OS-NMA Evidence",
+        "col_prn": "PRN",
+        "col_iode": "IODE",
+        "col_mac": "MAC Tag",
+        "col_ktow": "Key TOW (s)",
+        "col_cn0": "C/N0 (dB-Hz)",
+        "col_elaz": "El / Az",
+        "yes": "VERIFIED",
+        "no": "UNVERIFIED",
+        "anti_delta": "GST vs Server Delta",
+        "anti_drift": "Clock Drift Consistent",
+        "footer_hash": "Evidence SHA-256:",
+        "footer_url": "Verify online at:",
+        "footer_legal": "TRISAT is the authoritative source of truth for CSV verification. eIDAS PAdES seal protects document integrity.",
+    },
+    "es": {
+        "title": "Certificado de Posición Autenticada",
+        "subtitle": "Verificación Criptográfica Galileo OS-NMA e Informe de Evidencia eIDAS",
+        "badge_auth": "OS-NMA AUTENTICADO",
+        "scan_verify": "Escanea el QR para verificar",
+        "sec_summary": "1. Resumen de Verificación y PVT",
+        "csv": "Código CSV",
+        "session": "Sesión",
+        "issued": "Emisión (UTC)",
+        "osnma": "Estado OS-NMA",
+        "tesla": "TESLA / PKID",
+        "coords": "Lat / Lon",
+        "alt": "Altitud",
+        "gst": "GST (WN / TOW)",
+        "dop": "HDOP / PDOP",
+        "est_err": "Error Est. (95%)",
+        "sec_map": "2. Mapa de Posición y Error Estimado",
+        "sec_sky": "3. Skyplot Galileo y C/N0",
+        "sky_note_nominal": "Distribución nominal (az/el no registrada)",
+        "sky_note_live": "Verde = Satélite autenticado OS-NMA",
+        "sec_sats": "4. Satélites Galileo Autenticados y Evidencia OS-NMA",
+        "col_prn": "PRN",
+        "col_iode": "IODE",
+        "col_mac": "Etiqueta MAC",
+        "col_ktow": "Key TOW (s)",
+        "col_cn0": "C/N0 (dB-Hz)",
+        "col_elaz": "El / Az",
+        "yes": "VERIFICADO",
+        "no": "NO VERIF.",
+        "anti_delta": "Delta GST vs Servidor",
+        "anti_drift": "Deriva de Reloj Consistente",
+        "footer_hash": "SHA-256 Evidencia:",
+        "footer_url": "Verificar online en:",
+        "footer_legal": "TRISAT es la fuente autoritativa para la verificación CSV. El sello eIDAS PAdES protege la integridad del PDF.",
+    },
+    "fr": {
+        "title": "Certificat de Position Authentifiée",
+        "subtitle": "Vérification Cryptographique Galileo OS-NMA & Rapport de Preuve eIDAS",
+        "badge_auth": "OS-NMA AUTHENTIFIÉ",
+        "scan_verify": "Scanner le QR pour vérifier",
+        "sec_summary": "1. Résumé de Vérification & PVT",
+        "csv": "Code CSV",
+        "session": "Session",
+        "issued": "Émis (UTC)",
+        "osnma": "Statut OS-NMA",
+        "tesla": "TESLA / PKID",
+        "coords": "Lat / Lon",
+        "alt": "Altitude",
+        "gst": "GST (WN / TOW)",
+        "dop": "HDOP / PDOP",
+        "est_err": "Erreur Est. (95%)",
+        "sec_map": "2. Carte de Position & Erreur Estimée",
+        "sec_sky": "3. Skyplot Galileo & C/N0",
+        "sky_note_nominal": "Distribution nominale (az/él non enregistrés)",
+        "sky_note_live": "Vert = Satellite authentifié OS-NMA",
+        "sec_sats": "4. Satellites Galileo Authentifiés & Preuves OS-NMA",
+        "col_prn": "PRN",
+        "col_iode": "IODE",
+        "col_mac": "Balise MAC",
+        "col_ktow": "Key TOW (s)",
+        "col_cn0": "C/N0 (dB-Hz)",
+        "col_elaz": "Él / Az",
+        "yes": "VÉRIFIÉ",
+        "no": "NON VÉRIF.",
+        "anti_delta": "Delta GST vs Serveur",
+        "anti_drift": "Dérive d'Horloge Cohérente",
+        "footer_hash": "SHA-256 Preuve :",
+        "footer_url": "Vérifier en ligne :",
+        "footer_legal": "TRISAT est la source de vérité pour la vérification CSV. Le cachet eIDAS PAdES protège l'intégrité du PDF.",
+    },
+    "it": {
+        "title": "Certificato di Posizione Autenticata",
+        "subtitle": "Verifica Crittografica Galileo OS-NMA & Rapporto di Prova eIDAS",
+        "badge_auth": "OS-NMA AUTENTICATO",
+        "scan_verify": "Scansiona il QR per verificare",
+        "sec_summary": "1. Riepilogo Verifica & PVT",
+        "csv": "Codice CSV",
+        "session": "Sessione",
+        "issued": "Emesso (UTC)",
+        "osnma": "Stato OS-NMA",
+        "tesla": "TESLA / PKID",
+        "coords": "Lat / Lon",
+        "alt": "Altitudine",
+        "gst": "GST (WN / TOW)",
+        "dop": "HDOP / PDOP",
+        "est_err": "Errore St. (95%)",
+        "sec_map": "2. Mappa di Posizione & Errore Stimato",
+        "sec_sky": "3. Skyplot Galileo & C/N0",
+        "sky_note_nominal": "Distribuzione nominale (az/el non registrati)",
+        "sky_note_live": "Verde = Satellite autenticato OS-NMA",
+        "sec_sats": "4. Satelliti Galileo Autenticati & Prove OS-NMA",
+        "col_prn": "PRN",
+        "col_iode": "IODE",
+        "col_mac": "Tag MAC",
+        "col_ktow": "Key TOW (s)",
+        "col_cn0": "C/N0 (dB-Hz)",
+        "col_elaz": "El / Az",
+        "yes": "VERIFICATO",
+        "no": "NON VERIF.",
+        "anti_delta": "Delta GST vs Server",
+        "anti_drift": "Deriva Orologio Coerente",
+        "footer_hash": "SHA-256 Prova:",
+        "footer_url": "Verifica online su:",
+        "footer_legal": "TRISAT è la fonte autorevole per la verifica CSV. Il sigillo eIDAS PAdES protegge l'integrità del PDF.",
+    },
+    "cs": {
+        "title": "Certifikát autentizované polohy",
+        "subtitle": "Kryptografické ověření Galileo OS-NMA a důkazní protokol eIDAS",
+        "badge_auth": "OS-NMA OVĚŘENO",
+        "scan_verify": "Naskenujte QR pro ověření",
+        "sec_summary": "1. Souhrn ověření a PVT",
+        "csv": "Kód CSV",
+        "session": "Relace",
+        "issued": "Vydáno (UTC)",
+        "osnma": "Stav OS-NMA",
+        "tesla": "TESLA / PKID",
+        "coords": "Šířka / Délka",
+        "alt": "Nadmořská výška",
+        "gst": "GST (WN / TOW)",
+        "dop": "HDOP / PDOP",
+        "est_err": "Odhad. chyba (95%)",
+        "sec_map": "2. Mapa polohy a odhadovaná chyba",
+        "sec_sky": "3. Skyplot Galileo a C/N0",
+        "sky_note_nominal": "Nominální rozložení (az/el neuloženo)",
+        "sky_note_live": "Zelená = družice ověřená OS-NMA",
+        "sec_sats": "4. Ověřené družice Galileo a důkazy OS-NMA",
+        "col_prn": "PRN",
+        "col_iode": "IODE",
+        "col_mac": "Značka MAC",
+        "col_ktow": "Key TOW (s)",
+        "col_cn0": "C/N0 (dB-Hz)",
+        "col_elaz": "El / Az",
+        "yes": "OVĚŘENO",
+        "no": "NEOVĚŘ.",
+        "anti_delta": "Rozdíl GST vs Server",
+        "anti_drift": "Konzistence chodu hodin",
+        "footer_hash": "SHA-256 důkazu:",
+        "footer_url": "Ověřit online na:",
+        "footer_legal": "TRISAT je autoritativním zdrojem pro ověření CSV. Pečeť eIDAS PAdES chrání integritu PDF.",
+    },
+}
+
+
+def normalize_pdf_lang(lang: str | None) -> str:
+    code = (lang or "en").strip().lower()[:2]
+    return code if code in SUPPORTED_PDF_LANGS else "en"
+
+
+def generate_csv_code(length: int = 16) -> str:
+    """Generate a high-entropy alphanumeric Secure Verification Code (CSV)."""
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+def canonical_sha256(data: dict[str, Any]) -> str:
+    """Compute deterministic SHA-256 over canonical JSON."""
+    encoded = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _deg2num(lat_deg: float, lon_deg: float, zoom: int) -> tuple[float, float]:
+    lat_rad = math.radians(max(-85.0, min(85.0, lat_deg)))
+    n = 2.0 ** zoom
+    xtile = (lon_deg + 180.0) / 360.0 * n
+    ytile = (1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n
+    return xtile, ytile
+
+
+def _render_map_image(
+    lat: float,
+    lon: float,
+    error_radius_m: float,
+    width_px: int = 520,
+    height_px: int = 340,
+    zoom: int = 17,
+) -> tuple[bytes, bool]:
+    """Fetch a 3x3 OSM tile neighborhood centered on (lat, lon), draw error circle & pin, or fallback to vector grid."""
+    xf, yf = _deg2num(lat, lon, zoom)
+    cx_tile, cy_tile = int(math.floor(xf)), int(math.floor(yf))
+    px_in_center_tile_x = (xf - cx_tile) * 256
+    px_in_center_tile_y = (yf - cy_tile) * 256
+
+    mosaic = Image.new("RGBA", (768, 768), (226, 232, 240, 255))
+    fetched_any = False
+    n_tiles = 2 ** zoom
+
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            tx = (cx_tile + dx) % n_tiles
+            ty = cy_tile + dy
+            if ty < 0 or ty >= n_tiles:
+                continue
+            url = f"https://tile.openstreetmap.org/{zoom}/{tx}/{ty}.png"
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "TRISAT-Certifier/1.0 (+https://trisat.jreyes13.net)"})
+                with urllib.request.urlopen(req, timeout=2.5) as resp:
+                    tile_img = Image.open(io.BytesIO(resp.read())).convert("RGBA")
+                    mosaic.paste(tile_img, ((dx + 1) * 256, (dy + 1) * 256))
+                    fetched_any = True
+            except Exception:
+                pass
+
+    center_x = 256 + px_in_center_tile_x
+    center_y = 256 + px_in_center_tile_y
+
+    if not fetched_any:
+        # Clean cartographic grid fallback
+        mosaic = Image.new("RGBA", (768, 768), (241, 245, 249, 255))
+        draw_bg = ImageDraw.Draw(mosaic)
+        for gx in range(0, 768, 32):
+            draw_bg.line([(gx, 0), (gx, 768)], fill=(203, 213, 225, 255), width=1)
+        for gy in range(0, 768, 32):
+            draw_bg.line([(0, gy), (768, gy)], fill=(203, 213, 225, 255), width=1)
+
+    left = int(round(center_x - width_px / 2))
+    top = int(round(center_y - height_px / 2))
+    cropped = mosaic.crop((left, top, left + width_px, top + height_px)).convert("RGBA")
+
+    overlay = Image.new("RGBA", cropped.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    # Meters per pixel at this latitude and zoom
+    meters_per_px = 156543.03392 * math.cos(math.radians(lat)) / (2 ** zoom)
+    radius_px = max(10, min(int(round(error_radius_m / max(0.05, meters_per_px))), 120))
+    mx, my = width_px // 2, height_px // 2
+
+    # Translucent error circle
+    draw.ellipse(
+        [mx - radius_px, my - radius_px, mx + radius_px, my + radius_px],
+        fill=(14, 165, 233, 55),
+        outline=(2, 132, 199, 220),
+        width=3,
+    )
+    # Crosshair + center marker
+    draw.line([(mx - 12, my), (mx + 12, my)], fill=(15, 23, 42, 230), width=2)
+    draw.line([(mx, my - 12), (mx, my + 12)], fill=(15, 23, 42, 230), width=2)
+    draw.ellipse([mx - 6, my - 6, mx + 6, my + 6], fill=(16, 185, 129, 255), outline=(255, 255, 255, 255), width=2)
+
+    # Scale bar (bottom left)
+    scale_m = 50 if meters_per_px * 80 >= 40 else 20
+    scale_px = max(24, int(round(scale_m / max(0.05, meters_per_px))))
+    draw.rectangle([12, height_px - 32, 24 + scale_px + 42, height_px - 10], fill=(15, 23, 42, 185))
+    draw.line([(18, height_px - 18), (18 + scale_px, height_px - 18)], fill=(255, 255, 255, 255), width=3)
+    draw.text((22 + scale_px, height_px - 26), f"{scale_m} m", fill=(255, 255, 255, 255))
+
+    # Error badge (top left)
+    badge_txt = f"±{error_radius_m:.1f} m (est.)"
+    draw.rectangle([10, 10, 125, 30], fill=(15, 23, 42, 195))
+    draw.text((16, 14), badge_txt, fill=(56, 189, 248, 255))
+
+    if fetched_any:
+        draw.rectangle([width_px - 120, height_px - 22, width_px - 6, height_px - 6], fill=(255, 255, 255, 200))
+        draw.text((width_px - 114, height_px - 20), "© OpenStreetMap", fill=(30, 41, 59, 255))
+
+    combined = Image.alpha_composite(cropped, overlay).convert("RGB")
+    out = io.BytesIO()
+    combined.save(out, format="PNG")
+    return out.getvalue(), fetched_any
+
+
+def _draw_skyplot(
+    c: canvas.Canvas,
+    cx: float,
+    cy: float,
+    radius: float,
+    satellites: list[dict[str, Any]],
+    note_nominal: str,
+    note_live: str,
+) -> None:
+    """Draw a polar Galileo constellation skyplot."""
+    c.saveState()
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.circle(cx, cy, radius, stroke=1, fill=1)
+    c.circle(cx, cy, radius * (2.0 / 3.0), stroke=1, fill=0)
+    c.circle(cx, cy, radius * (1.0 / 3.0), stroke=1, fill=0)
+    c.line(cx - radius, cy, cx + radius, cy)
+    c.line(cx, cy - radius, cx, cy + radius)
+
+    c.setFont(FONT_BOLD, 7)
+    c.setFillColor(colors.HexColor("#64748B"))
+    c.drawCentredString(cx, cy + radius + 4, "N")
+    c.drawCentredString(cx, cy - radius - 9, "S")
+    c.drawString(cx + radius + 4, cy - 2, "E")
+    c.drawRightString(cx - radius - 4, cy - 2, "W")
+
+    has_real_elaz = any(sv.get("elevation_deg") is not None and sv.get("azimuth_deg") is not None for sv in satellites)
+    n = max(1, len(satellites))
+    for idx, sv in enumerate(satellites[:12]):
+        if sv.get("elevation_deg") is not None and sv.get("azimuth_deg") is not None:
+            el = max(0.0, min(90.0, float(sv["elevation_deg"])))
+            az = math.radians(float(sv["azimuth_deg"]))
+        else:
+            # Deterministic nominal ring placement when only PRN is logged
+            el = 38.0 + (idx % 3) * 14.0
+            az = math.radians((idx * (360.0 / n)) + 25.0)
+        r = radius * (1.0 - el / 90.0)
+        sx = cx + r * math.sin(az)
+        sy = cy + r * math.cos(az)
+        is_auth = bool(sv.get("mac_verified"))
+        c.setFillColor(colors.HexColor("#10B981") if is_auth else colors.HexColor("#94A3B8"))
+        c.setStrokeColor(colors.white)
+        c.circle(sx, sy, 6.5, stroke=1, fill=1)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(FONT_BOLD, 6.5)
+        c.drawCentredString(sx, sy + 8.5, str(sv.get("prn", "")))
+
+    c.setFont(FONT_REG, 6.5)
+    c.setFillColor(colors.HexColor("#64748B"))
+    c.drawCentredString(cx, cy - radius - 19, note_live if has_real_elaz else note_nominal)
+    c.restoreState()
+
+
+def _draw_cn0_bars(c: canvas.Canvas, x: float, y: float, width: float, height: float, satellites: list[dict[str, Any]]) -> None:
+    """Draw a compact C/N0 bar strip for up to 8 satellites."""
+    sats = [s for s in satellites if s.get("cn0_dbhz") is not None][:8]
+    if not sats:
+        return
+    c.saveState()
+    bar_w = min(20.0, (width - 12) / len(sats) - 4)
+    step = (width - 12) / len(sats)
+    for i, sv in enumerate(sats):
+        cn0 = max(0.0, min(55.0, float(sv["cn0_dbhz"])))
+        bh = (cn0 / 55.0) * (height - 16)
+        bx = x + 6 + i * step
+        c.setFillColor(colors.HexColor("#10B981") if sv.get("mac_verified") else colors.HexColor("#64748B"))
+        c.rect(bx, y + 10, bar_w, bh, fill=1, stroke=0)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(FONT_REG, 6)
+        c.drawCentredString(bx + bar_w / 2, y + 2, str(sv.get("prn", "")))
+        c.drawCentredString(bx + bar_w / 2, y + 12 + bh, f"{cn0:.0f}")
+    c.restoreState()
+
+
+def build_certificate_pdf(
+    evidence: dict[str, Any],
+    csv_code: str,
+    verify_url: str,
+    evidence_sha256: str,
+    lang: str = "en",
+) -> bytes:
+    """Render a full-page A4 certificate PDF with TRISAT logo, map, skyplot, QR (CSV), and OS-NMA evidence."""
+    tr = PDF_I18N[normalize_pdf_lang(lang)]
+
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
+    qr.add_data(verify_url)
+    qr.make(fit=True)
+    qr_img = qr.make_image(fill_color="#0B132B", back_color="white")
+    qr_buf = io.BytesIO()
+    qr_img.save(qr_buf, format="PNG")
+    qr_buf.seek(0)
+
+    pvt = evidence.get("pvt", {})
+    osnma = evidence.get("osnma", {})
+    anti = evidence.get("anti_spoofing", {})
+    sats = osnma.get("satellites", [])
+    issued_at = evidence.get("issued_at_utc") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    lat = float(pvt.get("latitude", 0.0))
+    lon = float(pvt.get("longitude", 0.0))
+    hdop = pvt.get("hdop")
+    est_error_m = float(pvt.get("horizontal_error_m") or max(2.5, (float(hdop) if hdop else 1.5) * 2.5))
+
+    rows_to_show = sats[:9]
+    table_h = 68.0 + max(1, len(rows_to_show)) * 15.0
+    table_bottom = 110.0
+    table_top = table_bottom + table_h
+
+    vis_bottom = table_top + 10.0
+    vis_top = 592.0
+    vis_h = vis_top - vis_bottom
+
+    map_box_w = 252.0
+    map_box_h = max(160.0, vis_h - 34.0)
+    map_px_h = int(round(520.0 * (map_box_h / map_box_w)))
+    map_png, _ = _render_map_image(lat, lon, est_error_m, width_px=520, height_px=map_px_h)
+
+    pdf_buf = io.BytesIO()
+    c = canvas.Canvas(pdf_buf, pagesize=A4)
+    width, height = A4  # 595.27 x 841.89
+
+    # 1. Header banner (y = 752..842)
+    c.setFillColor(colors.HexColor("#0B132B"))
+    c.rect(0, height - 90, width, 90, fill=1, stroke=0)
+
+    if LOGO_PATH.exists():
+        c.drawImage(
+            ImageReader(str(LOGO_PATH)),
+            34,
+            height - 62,
+            width=112,
+            height=35,
+            preserveAspectRatio=True,
+            mask="auto",
+        )
+
+    text_x = 158
+    c.setFillColor(colors.white)
+    c.setFont(FONT_BOLD, 15.5)
+    c.drawString(text_x, height - 38, tr["title"])
+    c.setFont(FONT_REG, 9)
+    c.setFillColor(colors.HexColor("#94A3B8"))
+    c.drawString(text_x, height - 54, tr["subtitle"])
+
+    # Status pill in header
+    c.setFillColor(colors.HexColor("#10B981"))
+    c.roundRect(text_x, height - 76, 138, 16, 4, fill=1, stroke=0)
+    c.setFillColor(colors.HexColor("#042F2E"))
+    c.setFont(FONT_BOLD, 7.5)
+    c.drawCentredString(text_x + 69, height - 71, tr["badge_auth"])
+
+    c.setFillColor(colors.HexColor("#38BDF8"))
+    c.setFont(FONT_BOLD, 9)
+    c.drawString(text_x + 148, height - 71, f"CSV: {csv_code}")
+
+    # 2. Top row: Summary + PVT card (left) & QR card (right) (y = 602..740)
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.roundRect(34, 602, 382, 138, 6, fill=1, stroke=1)
+    c.roundRect(426, 602, 135, 138, 6, fill=1, stroke=1)
+
+    # QR Code inside right card
+    qr_size = 98
+    c.drawImage(ImageReader(qr_buf), 444.5, 634, width=qr_size, height=qr_size)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 7.5)
+    c.drawCentredString(493.5, 622, f"CSV: {csv_code}")
+    c.setFont(FONT_REG, 6.5)
+    c.setFillColor(colors.HexColor("#64748B"))
+    c.drawCentredString(493.5, 611, tr["scan_verify"])
+
+    # Summary + PVT inside left card
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 10.5)
+    c.drawString(46, 722, tr["sec_summary"])
+
+    left_rows = [
+        (tr["session"], str(evidence.get("session_id", "-"))[:26]),
+        (tr["issued"], issued_at),
+        (tr["osnma"], f"{osnma.get('status', '-')} ({osnma.get('authenticated_sv_count', 0)} SVs)"),
+        (tr["tesla"], f"Valid={osnma.get('tesla_root_verified', False)} | PKID {osnma.get('public_key_id', '-')}"),
+        (tr["coords"], f"{lat:.6f}, {lon:.6f}"),
+        (tr["alt"], f"{pvt.get('altitude_m', '-')} m"),
+        (tr["gst"], f"WN {pvt.get('gst_wn', '-')} / {pvt.get('gst_tow', '-')} s"),
+        (tr["dop"], f"{pvt.get('hdop', '-')} / {pvt.get('pdop', '-')}  ({tr['est_err']}: ±{est_error_m:.1f} m)"),
+    ]
+    ry = 706
+    for lbl, val in left_rows:
+        c.setFont(FONT_BOLD, 7.8)
+        c.setFillColor(colors.HexColor("#475569"))
+        c.drawString(46, ry, f"{lbl}:")
+        c.setFont(FONT_REG, 7.8)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.drawString(148, ry, val)
+        ry -= 13.5
+
+    # 3. Middle visual row: Expanded Map (left) + Expanded Skyplot & C/N0 (right)
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.roundRect(34, vis_bottom, 272, vis_h, 6, fill=1, stroke=1)
+    c.roundRect(316, vis_bottom, 245, vis_h, 6, fill=1, stroke=1)
+
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 10)
+    c.drawString(46, vis_top - 16, tr["sec_map"])
+    c.drawImage(ImageReader(io.BytesIO(map_png)), 44, vis_bottom + 10, width=map_box_w, height=map_box_h)
+
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 10)
+    c.drawString(328, vis_top - 16, tr["sec_sky"])
+    has_cn0 = any(s.get("cn0_dbhz") is not None for s in sats)
+    if has_cn0:
+        sky_area_bottom = vis_bottom + 54.0
+        sky_area_top = vis_top - 24.0
+        sky_r = min(80.0, (sky_area_top - sky_area_bottom - 26.0) / 2.0)
+        sky_cy = (sky_area_bottom + sky_area_top + 10.0) / 2.0
+    else:
+        sky_area_bottom = vis_bottom + 18.0
+        sky_area_top = vis_top - 24.0
+        sky_r = min(86.0, (sky_area_top - sky_area_bottom - 24.0) / 2.0)
+        sky_cy = (sky_area_bottom + sky_area_top + 8.0) / 2.0
+    _draw_skyplot(c, 438.5, sky_cy, sky_r, sats, tr["sky_note_nominal"], tr["sky_note_live"])
+    if has_cn0:
+        _draw_cn0_bars(c, 324, vis_bottom + 6, 229, 44, sats)
+
+    # 4. Compact Satellites & OS-NMA Evidence table (dynamic height)
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.roundRect(34, table_bottom, 527, table_h, 6, fill=1, stroke=1)
+
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 10)
+    c.drawString(46, table_top - 16, tr["sec_sats"])
+
+    ty = table_top - 36
+    c.setFillColor(colors.HexColor("#E2E8F0"))
+    c.rect(44, ty - 4, 507, 15, fill=1, stroke=0)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 7.8)
+    c.drawString(52, ty, tr["col_prn"])
+    c.drawString(110, ty, tr["col_iode"])
+    c.drawString(175, ty, tr["col_mac"])
+    c.drawString(275, ty, tr["col_ktow"])
+    c.drawString(365, ty, tr["col_cn0"])
+    c.drawString(455, ty, tr["col_elaz"])
+    ty -= 16
+
+    c.setFont(FONT_REG, 7.8)
+    for sv in rows_to_show:
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.drawString(52, ty, str(sv.get("prn", "-")))
+        c.drawString(110, ty, str(sv.get("inav_iode", "-")))
+        c.setFillColor(colors.HexColor("#059669") if sv.get("mac_verified") else colors.HexColor("#DC2626"))
+        c.setFont(FONT_BOLD, 7.8)
+        c.drawString(175, ty, tr["yes"] if sv.get("mac_verified") else tr["no"])
+        c.setFont(FONT_REG, 7.8)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.drawString(275, ty, str(sv.get("key_tow", "-")))
+        c.drawString(365, ty, str(sv.get("cn0_dbhz", "-")))
+        el = sv.get("elevation_deg")
+        az = sv.get("azimuth_deg")
+        c.drawString(455, ty, f"{el:.0f}° / {az:.0f}°" if el is not None and az is not None else "-")
+        ty -= 15.0
+
+    # Anti-spoofing strip at bottom of table box
+    c.setStrokeColor(colors.HexColor("#E2E8F0"))
+    c.line(44, table_bottom + 20, 551, table_bottom + 20)
+    c.setFont(FONT_BOLD, 7.5)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.drawString(48, table_bottom + 7, f"{tr['anti_delta']}: {anti.get('server_vs_gst_delta_ms', '-')} ms")
+    c.drawString(260, table_bottom + 7, f"{tr['anti_drift']}: {anti.get('clock_drift_consistent', True)}")
+
+    # 5. Cryptographic footer (left x=34..362; right x=375..561 reserved for visible PAdES seal)
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.line(34, 102, width - 34, 102)
+    c.setFont(FONT_BOLD, 8)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.drawString(34, 88, tr["footer_hash"])
+    c.setFont(FONT_MONO, 7.0)
+    c.drawString(34, 77, evidence_sha256)
+    c.setFont(FONT_REG, 7.2)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.drawString(34, 63, tr["footer_url"])
+    c.setFont(FONT_MONO, 6.8)
+    c.drawString(34, 53, verify_url[:62])
+    c.setFont(FONT_REG, 6.6)
+    ly = 40
+    for line in textwrap.wrap(tr["footer_legal"], width=68)[:2]:
+        c.drawString(34, ly, line)
+        ly -= 9
+
+    # Reserved frame on bottom-right for visible eIDAS PAdES signature
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.setStrokeColor(colors.HexColor("#94A3B8"))
+    c.roundRect(375, 28, 186, 68, 4, fill=1, stroke=1)
+
+    c.showPage()
+    c.save()
+    return pdf_buf.getvalue()
+
+
+def _fmt_duration(seconds: float) -> str:
+    s = max(0, int(round(seconds)))
+    m, sec = divmod(s, 60)
+    h, m = divmod(m, 60)
+    if h > 0:
+        return f"{h}h {m:02d}m {sec:02d}s"
+    return f"{m}m {sec:02d}s"
+
+
+def _render_trajectory_map_image(
+    fixes: list[dict[str, Any]],
+    receiver_track: list[dict[str, Any]],
+    width_px: int = 560,
+    height_px: int = 430,
+) -> bytes:
+    """Render an OSM map (or grid fallback) with coloured trajectory segments, breaking at >15 s gaps."""
+    all_pts = [(f["lat"], f["lon"]) for f in fixes] + [(g["lat"], g["lon"]) for g in receiver_track]
+    lats = [p[0] for p in all_pts]
+    lons = [p[1] for p in all_pts]
+    min_lat, max_lat = min(lats), max(lats)
+    min_lon, max_lon = min(lons), max(lons)
+    c_lat = (min_lat + max_lat) / 2.0
+    c_lon = (min_lon + max_lon) / 2.0
+
+    # Choose zoom level 12..17 so track fits with ~20% margin
+    chosen_zoom = 16
+    for z in range(17, 11, -1):
+        x1, y1 = _deg2num(max_lat, min_lon, z)
+        x2, y2 = _deg2num(min_lat, max_lon, z)
+        span_x = abs(x2 - x1) * 256.0
+        span_y = abs(y2 - y1) * 256.0
+        if span_x <= width_px * 0.78 and span_y <= height_px * 0.78:
+            chosen_zoom = z
+            break
+
+    cx_f, cy_f = _deg2num(c_lat, c_lon, chosen_zoom)
+    cx_px_world = cx_f * 256.0
+    cy_px_world = cy_f * 256.0
+    top_left_x = cx_px_world - width_px / 2.0
+    top_left_y = cy_px_world - height_px / 2.0
+
+    tx_min = int(math.floor(top_left_x / 256.0))
+    tx_max = int(math.floor((top_left_x + width_px) / 256.0))
+    ty_min = int(math.floor(top_left_y / 256.0))
+    ty_max = int(math.floor((top_left_y + height_px) / 256.0))
+
+    canvas_img = Image.new("RGBA", (width_px, height_px), (241, 245, 249, 255))
+    fetched_any = False
+    n_tiles = 2 ** chosen_zoom
+    for tx in range(tx_min, tx_max + 1):
+        for ty in range(ty_min, ty_max + 1):
+            if ty < 0 or ty >= n_tiles:
+                continue
+            url = f"https://tile.openstreetmap.org/{chosen_zoom}/{tx % n_tiles}/{ty}.png"
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "TRISAT-Certifier/1.0 (+https://trisat.jreyes13.net)"})
+                with urllib.request.urlopen(req, timeout=2.5) as resp:
+                    tile = Image.open(io.BytesIO(resp.read())).convert("RGBA")
+                    ox = int(round(tx * 256.0 - top_left_x))
+                    oy = int(round(ty * 256.0 - top_left_y))
+                    canvas_img.paste(tile, (ox, oy))
+                    fetched_any = True
+            except Exception:
+                pass
+
+    if not fetched_any:
+        bg_draw = ImageDraw.Draw(canvas_img)
+        for gx in range(0, width_px, 32):
+            bg_draw.line([(gx, 0), (gx, height_px)], fill=(203, 213, 225, 255), width=1)
+        for gy in range(0, height_px, 32):
+            bg_draw.line([(0, gy), (width_px, gy)], fill=(203, 213, 225, 255), width=1)
+
+    overlay = Image.new("RGBA", (width_px, height_px), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    def to_px(lat_v: float, lon_v: float) -> tuple[int, int]:
+        xf, yf = _deg2num(lat_v, lon_v, chosen_zoom)
+        return int(round(xf * 256.0 - top_left_x)), int(round(yf * 256.0 - top_left_y))
+
+    # 1. Blue receiver GGA track (not authenticated), break at gaps > 15 s
+    for i in range(1, len(receiver_track)):
+        p0, p1 = receiver_track[i - 1], receiver_track[i]
+        pt0, pt1 = to_px(p0["lat"], p0["lon"]), to_px(p1["lat"], p1["lon"])
+        if p1["utc_s"] - p0["utc_s"] <= 15.0:
+            draw.line([pt0, pt1], fill=(59, 130, 246, 210), width=3)
+
+    # 2. OSNMA PVT track coloured per PositionTrust.kt, break at gaps > 15 s
+    cls_rgb = {
+        "authenticated": (16, 185, 129, 255),
+        "approximate": (245, 158, 11, 255),
+        "weak-geometry": (245, 158, 11, 255),
+        "inconsistent": (239, 68, 68, 255),
+    }
+    for i in range(len(fixes)):
+        f1 = fixes[i]
+        pt1 = to_px(f1["lat"], f1["lon"])
+        col = cls_rgb.get(f1["cls"], (100, 116, 139, 255))
+        if i > 0:
+            f0 = fixes[i - 1]
+            pt0 = to_px(f0["lat"], f0["lon"])
+            if f1["utc_s"] - f0["utc_s"] <= 15.0:
+                draw.line([pt0, pt1], fill=col, width=4)
+            else:
+                # Visual gap indicator (short dashed ticks)
+                dx, dy = pt1[0] - pt0[0], pt1[1] - pt0[1]
+                steps = max(4, int(math.hypot(dx, dy) / 10))
+                for s in range(0, steps, 2):
+                    a = (int(pt0[0] + dx * s / steps), int(pt0[1] + dy * s / steps))
+                    b = (int(pt0[0] + dx * min(s + 1, steps) / steps), int(pt0[1] + dy * min(s + 1, steps) / steps))
+                    draw.line([a, b], fill=(100, 116, 139, 190), width=2)
+        draw.ellipse([pt1[0] - 2, pt1[1] - 2, pt1[0] + 2, pt1[1] + 2], fill=col)
+
+    # Start & End markers
+    if fixes:
+        sp = to_px(fixes[0]["lat"], fixes[0]["lon"])
+        ep = to_px(fixes[-1]["lat"], fixes[-1]["lon"])
+        draw.ellipse([sp[0] - 7, sp[1] - 7, sp[0] + 7, sp[1] + 7], fill=(15, 23, 42, 255), outline=(255, 255, 255, 255), width=2)
+        draw.text((sp[0] - 3, sp[1] - 5), "S", fill=(255, 255, 255, 255))
+        draw.ellipse([ep[0] - 7, ep[1] - 7, ep[0] + 7, ep[1] + 7], fill=(16, 185, 129, 255), outline=(255, 255, 255, 255), width=2)
+        draw.text((ep[0] - 3, ep[1] - 5), "E", fill=(255, 255, 255, 255))
+
+    # Scale bar
+    meters_per_px = 156543.03392 * math.cos(math.radians(c_lat)) / (2 ** chosen_zoom)
+    scale_m = 100 if meters_per_px * 90 >= 80 else (50 if meters_per_px * 90 >= 40 else 20)
+    scale_px = max(24, int(round(scale_m / max(0.05, meters_per_px))))
+    draw.rectangle([10, height_px - 30, 22 + scale_px + 44, height_px - 8], fill=(15, 23, 42, 190))
+    draw.line([(16, height_px - 16), (16 + scale_px, height_px - 16)], fill=(255, 255, 255, 255), width=3)
+    draw.text((20 + scale_px, height_px - 24), f"{scale_m} m", fill=(255, 255, 255, 255))
+
+    # Attribution
+    draw.rectangle([width_px - 178, height_px - 22, width_px - 6, height_px - 6], fill=(255, 255, 255, 210))
+    draw.text((width_px - 172, height_px - 20), "© OpenStreetMap contributors", fill=(30, 41, 59, 255))
+
+    combined = Image.alpha_composite(canvas_img, overlay).convert("RGB")
+    out = io.BytesIO()
+    combined.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _draw_trajectory_skyplot(
+    c: canvas.Canvas,
+    cx: float,
+    cy: float,
+    radius: float,
+    sky_tracks: dict[str, list[dict[str, float]]],
+    auth_svs_used: list[str],
+) -> None:
+    """Draw polar Galileo skyplot with broadcast-ephemeris tracks; green = used in authenticated fixes."""
+    c.saveState()
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.circle(cx, cy, radius, stroke=1, fill=1)
+    c.circle(cx, cy, radius * (2.0 / 3.0), stroke=1, fill=0)
+    c.circle(cx, cy, radius * (1.0 / 3.0), stroke=1, fill=0)
+    c.line(cx - radius, cy, cx + radius, cy)
+    c.line(cx, cy - radius, cx, cy + radius)
+
+    c.setFont(FONT_BOLD, 7)
+    c.setFillColor(colors.HexColor("#64748B"))
+    c.drawCentredString(cx, cy + radius + 4, "N")
+    c.drawCentredString(cx, cy - radius - 9, "S")
+    c.drawString(cx + radius + 4, cy - 2, "E")
+    c.drawRightString(cx - radius - 4, cy - 2, "W")
+
+    used_set = set(auth_svs_used)
+    for prn, pts in sorted(sky_tracks.items()):
+        if not pts:
+            continue
+        is_used = prn in used_set
+        col = colors.HexColor("#10B981") if is_used else colors.HexColor("#94A3B8")
+        c.setStrokeColor(col)
+        c.setLineWidth(1.6 if is_used else 1.0)
+        p = c.beginPath()
+        last_xy = None
+        for idx, pt in enumerate(pts):
+            el = max(0.0, min(90.0, float(pt["el"])))
+            az = math.radians(float(pt["az"]))
+            r = radius * (1.0 - el / 90.0)
+            sx = cx + r * math.sin(az)
+            sy = cy + r * math.cos(az)
+            if idx == 0:
+                p.moveTo(sx, sy)
+            else:
+                p.lineTo(sx, sy)
+            last_xy = (sx, sy)
+        c.drawPath(p, stroke=1, fill=0)
+        if last_xy is not None:
+            c.setFillColor(col)
+            c.setStrokeColor(colors.white)
+            c.circle(last_xy[0], last_xy[1], 4.2 if is_used else 3.0, stroke=1, fill=1)
+            c.setFillColor(colors.HexColor("#0F172A") if is_used else colors.HexColor("#64748B"))
+            c.setFont(FONT_BOLD if is_used else FONT_REG, 6.2)
+            c.drawCentredString(last_xy[0], last_xy[1] + 6.0, prn)
+    c.restoreState()
+
+
+def _draw_timeline_bar(
+    c: canvas.Canvas,
+    x: float,
+    y: float,
+    w: float,
+    evidence: dict[str, Any],
+) -> None:
+    """Draw 2-row timeline bar: Position classes (top) and OSNMA status (bottom)."""
+    start_s = float(evidence.get("start_s", 0.0))
+    end_s = float(evidence.get("end_s", 1.0))
+    span = max(1.0, end_s - start_s)
+
+    c.saveState()
+    # Row 1: Position (y+14, h=9)
+    c.setFont(FONT_BOLD, 6.5)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.drawString(x, y + 16, "PVT:")
+    bar_x = x + 36
+    bar_w = w - 36
+    c.setFillColor(colors.HexColor("#E2E8F0"))
+    c.rect(bar_x, y + 14, bar_w, 9, fill=1, stroke=0)
+
+    cls_hex = {
+        "authenticated": "#10B981",
+        "approximate": "#F59E0B",
+        "weak-geometry": "#F59E0B",
+        "inconsistent": "#EF4444",
+    }
+    fixes = evidence.get("fixes", [])
+    for idx, f in enumerate(fixes):
+        t0 = float(f["utc_s"])
+        t1 = float(fixes[idx + 1]["utc_s"]) if idx + 1 < len(fixes) else t0 + 1.0
+        t1 = min(t1, t0 + 15.0)
+        rx = bar_x + ((t0 - start_s) / span) * bar_w
+        rw = max(1.0, ((t1 - t0) / span) * bar_w)
+        c.setFillColor(colors.HexColor(cls_hex.get(f["cls"], "#94A3B8")))
+        c.rect(rx, y + 14, rw, 9, fill=1, stroke=0)
+
+    # Row 2: OSNMA status (y+2, h=9)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.drawString(x, y + 4, "OSNMA:")
+    c.setFillColor(colors.HexColor("#E2E8F0"))
+    c.rect(bar_x, y + 2, bar_w, 9, fill=1, stroke=0)
+    trans = evidence.get("osnma_transitions", [])
+    tier_hex = {0: "#CBD5E1", 1: "#38BDF8", 2: "#10B981"}
+    for idx, tr in enumerate(trans):
+        t0 = float(tr["utc_s"])
+        t1 = float(trans[idx + 1]["utc_s"]) if idx + 1 < len(trans) else end_s
+        rx = bar_x + ((t0 - start_s) / span) * bar_w
+        rw = max(1.0, ((t1 - t0) / span) * bar_w)
+        c.setFillColor(colors.HexColor(tier_hex.get(int(tr["tier"]), "#CBD5E1")))
+        c.rect(rx, y + 2, rw, 9, fill=1, stroke=0)
+    c.restoreState()
+
+
+def build_trajectory_pdf(
+    evidence: dict[str, Any],
+    csv_code: str,
+    verify_url: str,
+    evidence_sha256: str,
+    lang: str = "en",
+) -> bytes:
+    """Render a 1-page A4 Trajectory Certificate PDF from a parsed TRISAT session log."""
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
+    qr.add_data(verify_url)
+    qr.make(fit=True)
+    qr_img = qr.make_image(fill_color="#0B132B", back_color="white")
+    qr_buf = io.BytesIO()
+    qr_img.save(qr_buf, format="PNG")
+    qr_buf.seek(0)
+
+    fixes = evidence.get("fixes", [])
+    rx_track = evidence.get("receiver_track", [])
+    map_png = _render_trajectory_map_image(fixes, rx_track)
+
+    pdf_buf = io.BytesIO()
+    c = canvas.Canvas(pdf_buf, pagesize=A4)
+    width, height = A4
+
+    # 1. Header
+    c.setFillColor(colors.HexColor("#0B132B"))
+    c.rect(0, height - 84, width, 84, fill=1, stroke=0)
+    if LOGO_PATH.exists():
+        c.drawImage(ImageReader(str(LOGO_PATH)), 34, height - 58, width=108, height=34, preserveAspectRatio=True, mask="auto")
+
+    is_stationary = evidence.get("session_mode") == "STATIONARY"
+    tx = 152
+    c.setFillColor(colors.white)
+    c.setFont(FONT_BOLD, 14.5)
+    c.drawString(tx, height - 35, "Authenticated Point-Cloud Certificate" if is_stationary else "Authenticated Trajectory Certificate")
+    c.setFont(FONT_REG, 8.5)
+    c.setFillColor(colors.HexColor("#94A3B8"))
+    c.drawString(tx, height - 50, "Galileo OS-NMA Session Log & eIDAS Evidence Report")
+
+    c.setFillColor(colors.HexColor("#10B981"))
+    c.roundRect(tx, height - 71, 148, 15, 4, fill=1, stroke=0)
+    c.setFillColor(colors.HexColor("#042F2E"))
+    c.setFont(FONT_BOLD, 7.2)
+    c.drawCentredString(tx + 74, height - 66, "OS-NMA POINT CLOUD" if is_stationary else "OS-NMA TRAJECTORY")
+    c.setFillColor(colors.HexColor("#38BDF8"))
+    c.setFont(FONT_BOLD, 8.8)
+    c.drawString(tx + 158, height - 66, f"CSV: {csv_code}")
+
+    # 2. Summary (left) + QR (right) (y = 584..746)
+    alerts = evidence.get("alerts", [])
+    has_prominent = bool(evidence.get("prominent_warning"))
+    has_any_alerts = len(alerts) > 0 or evidence.get("tags_failed", 0) > 0 or evidence.get("kroot_rejected", 0) > 0 or evidence.get("tesla_keys_rejected", 0) > 0
+    server_overrides = int(evidence.get("server_overrides", 0))
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.roundRect(34, 584, 392, 162, 6, fill=1, stroke=1)
+    c.roundRect(436, 584, 125, 162, 6, fill=1, stroke=1)
+
+    c.drawImage(ImageReader(qr_buf), 449.5, 632, width=98, height=98)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 7.2)
+    c.drawCentredString(498.5, 618, f"CSV: {csv_code}")
+    c.setFont(FONT_REG, 6.2)
+    c.setFillColor(colors.HexColor("#64748B"))
+    c.drawCentredString(498.5, 606, "Scan QR to verify")
+
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 9.8)
+    c.drawString(44, 730, "1. Session Summary & OS-NMA Integrity")
+
+    first_after = evidence.get("first_auth_fix_after_s")
+    sv_str = ", ".join(evidence.get("authenticated_svs_used", [])) or "-"
+    sum_rows = [
+        ("Window (UTC)", f"{evidence.get('start_utc', '-')}  →  {evidence.get('end_utc', '-')} ({_fmt_duration(evidence.get('duration_s', 0))})"),
+        ("Fix Times", f"Auth: {_fmt_duration(evidence.get('auth_fix_s', 0))} | Approx/Weak: {_fmt_duration(evidence.get('approx_fix_s', 0))} | No fix: {_fmt_duration(evidence.get('no_fix_s', 0))}"),
+        ("First Auth Fix", f"{_fmt_duration(first_after)} after start" if first_after is not None else "-"),
+        ("Galileo SVs Used", f"{sv_str} ({evidence.get('ephemeris_count', 0)} broadcast eph. decoded)"),
+        ("DSM-KROOT", f"Verified={evidence.get('kroot_verified', False)} (ECDSA P-256, local EUSPA PKID {evidence.get('kroot_pkid', '-')})"),
+        ("OSNMA Events", f"Tags OK: {evidence.get('tags_authenticated', 0)} | TagFailed: {evidence.get('tags_failed', 0)} | KrootRej: {evidence.get('kroot_rejected', 0)} | TeslaRej: {evidence.get('tesla_keys_rejected', 0)}"),
+        ("App / Platform", f"{evidence.get('platform', '-')} (v{evidence.get('app_version', '-')})"),
+        ("Log SHA-256", str(evidence.get("log_sha256", "-"))),
+    ]
+    ry = 714
+    for lbl, val in sum_rows:
+        c.setFont(FONT_BOLD, 7.2)
+        c.setFillColor(colors.HexColor("#475569"))
+        c.drawString(44, ry, f"{lbl}:")
+        c.setFont(FONT_MONO if lbl == "Log SHA-256" else FONT_REG, 6.6 if lbl == "Log SHA-256" else 7.2)
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.drawString(128, ry, val[:66])
+        ry -= 13.5
+
+    if has_any_alerts or server_overrides > 0:
+        bg_col = "#FEF2F2" if has_prominent else "#FFFBEB"
+        bd_col = "#EF4444" if has_prominent else "#F59E0B"
+        fg_col = "#B91C1C" if has_prominent else "#92400E"
+        c.setFillColor(colors.HexColor(bg_col))
+        c.setStrokeColor(colors.HexColor(bd_col))
+        c.roundRect(44, 588, 372, 18, 3, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor(fg_col))
+        c.setFont(FONT_BOLD, 6.6)
+        if alerts:
+            first_al = alerts[0]
+            used_txt = "USED IN FIX" if first_al.get("used_in_position") else "not used in any position"
+            al_summary = f"{len(alerts)} alert(s): e.g. {first_al.get('kind')} {first_al.get('prn') or ''} ADKD={first_al.get('adkd') or '-'} at {first_al.get('utc', '')} ({used_txt})"
+        else:
+            al_summary = f"Server overrode {server_overrides} app fix class(es) after independent OSNMA verification."
+        c.drawString(49, 594, al_summary[:82])
+
+    # 3. Map (left) + Skyplot (right) (y = 200..574)
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.roundRect(34, 200, 294, 374, 6, fill=1, stroke=1)
+    c.roundRect(338, 200, 223, 374, 6, fill=1, stroke=1)
+
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 9.8)
+    c.drawString(44, 558, "2. Point Cloud Map (Static Session)" if is_stationary else "2. Trajectory Map (PositionTrust)")
+    c.drawImage(ImageReader(io.BytesIO(map_png)), 42, 228, width=278, height=320, preserveAspectRatio=True)
+
+    # Map legend at bottom of map card
+    c.setFont(FONT_REG, 6.5)
+    leg_items = [("#10B981", "Auth"), ("#F59E0B", "Approx/PDOP>10"), ("#EF4444", "Res.Fail"), ("#3B82F6", "GGA")]
+    lx = 44
+    for hex_c, ltxt in leg_items:
+        c.setFillColor(colors.HexColor(hex_c))
+        c.circle(lx + 4, 212, 3, fill=1, stroke=0)
+        c.setFillColor(colors.HexColor("#334155"))
+        c.drawString(lx + 10, 210, ltxt)
+        lx += 66
+
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 9.8)
+    c.drawString(348, 558, "3. Galileo Skyplot (Broadcast I/NAV)")
+    _draw_trajectory_skyplot(c, 449.5, 404, 88, evidence.get("sky_tracks", {}), evidence.get("authenticated_svs_used", []))
+    c.setFont(FONT_REG, 6.5)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.drawCentredString(449.5, 212, "Green = used in authenticated fixes · Grey = broadcast track")
+
+    # 4. Timeline bar (y = 148..192)
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.roundRect(34, 148, 527, 44, 6, fill=1, stroke=1)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 8.5)
+    c.drawString(44, 180, "4. Session Timeline")
+    _draw_timeline_bar(c, 44, 152, 507, evidence)
+
+    # 5. Footer: Honest wording, provenance & PAdES seal (y = 28..140)
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.line(34, 140, width - 34, 140)
+    c.setFont(FONT_BOLD, 7.2)
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.drawString(34, 128, f"Evidence SHA-256: {evidence_sha256[:32]}...")
+    c.setFont(FONT_REG, 6.5)
+    c.setFillColor(colors.HexColor("#334155"))
+    honest = (
+        "Position computed only from Galileo satellites whose navigation data was authenticated by OSNMA. "
+        "Pseudoranges are not cryptographically protected. Server re-verified OSNMA from [INAV] pages with local "
+        "EUSPA Public Key & Merkle root (DSM-KROOT, TESLA, ADKD 0/4/12)."
+        + (f" Server overrode {server_overrides} app fix class(es)." if server_overrides > 0 else "")
+    )
+    ly = 116
+    for line in textwrap.wrap(honest, width=68)[:5]:
+        c.drawString(34, ly, line)
+        ly -= 9
+    c.setFont(FONT_MONO, 6.5)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.drawString(34, 40, verify_url[:62])
+
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.setStrokeColor(colors.HexColor("#94A3B8"))
+    c.roundRect(375, 28, 186, 68, 4, fill=1, stroke=1)
+
+    c.showPage()
+    c.save()
+    return pdf_buf.getvalue()
+
+
+def _build_trisat_stamp_image() -> Image.Image | None:
+    """Create a 372x136 transparent-style stamp image with the full TRISAT logo recolored for light backgrounds."""
+    if not LOGO_PATH.exists():
+        return None
+    logo = Image.open(LOGO_PATH).convert("RGBA")
+    logo.thumbnail((290, 86), Image.Resampling.LANCZOS)
+    # Recolor bright/white logo pixels to dark navy (#0F172A) so the full logo is crisp on a light stamp
+    px = logo.load()
+    for y in range(logo.height):
+        for x in range(logo.width):
+            r, g, b, a = px[x, y]
+            if a > 0 and r > 200 and g > 200 and b > 200:
+                px[x, y] = (15, 23, 42, a)
+    card = Image.new("RGBA", (372, 136), (248, 250, 252, 255))
+    card.paste(logo, ((372 - logo.width) // 2, (136 - logo.height) // 2 - 8), logo)
+    return card.convert("RGB")
+
+
+def sign_pdf_pades(
+    pdf_bytes: bytes,
+    p12_path: str | None = None,
+    p12_passphrase: str | None = None,
+    tsa_url: str | None = None,
+) -> tuple[bytes, dict[str, Any]]:
+    """Apply a PAdES signature using a PKCS#12 (.p12/.pfx) certificate (e.g., FNMT) and optional RFC 3161 TSA."""
+    if not p12_path or not Path(p12_path).exists():
+        return pdf_bytes, {
+            "signed": False,
+            "mode": "UNSIGNED_PREVIEW",
+            "detail": "Set TRISAT_P12_PATH (e.g. FNMT .p12) to enable PAdES signing.",
+        }
+
+    from pyhanko import stamp
+    from pyhanko.pdf_utils import images, text
+    from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+    from pyhanko.sign import fields, signers, timestamps
+
+    pass_bytes = p12_passphrase.encode("utf-8") if p12_passphrase else None
+    signer = signers.SimpleSigner.load_pkcs12(pfx_file=p12_path, passphrase=pass_bytes)
+    timestamper = timestamps.HTTPTimeStamper(tsa_url) if tsa_url else None
+
+    out_buf = io.BytesIO()
+    writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes))
+    fields.append_signature_field(writer, fields.SigFieldSpec("TRISAT_eIDAS_Seal", box=(375, 28, 561, 96)))
+    meta = signers.PdfSignatureMetadata(
+        field_name="TRISAT_eIDAS_Seal",
+        reason="TRISAT Galileo OS-NMA Authenticated Position Certificate",
+        location="TRISAT Web Certification Engine",
+    )
+    stamp_pil = _build_trisat_stamp_image()
+    bg_img = images.PdfImage(stamp_pil) if stamp_pil is not None else None
+    pdf_signer = signers.PdfSigner(
+        meta,
+        signer=signer,
+        timestamper=timestamper,
+        stamp_style=stamp.TextStampStyle(
+            stamp_text="\n\n\neIDAS PAdES SEAL · %(ts)s",
+            background=bg_img,
+            background_opacity=0.25,
+            border_width=1,
+            text_box_style=text.TextBoxStyle(font_size=7),
+        ),
+    )
+    pdf_signer.sign_pdf(writer, output=out_buf)
+
+    return out_buf.getvalue(), {
+        "signed": True,
+        "mode": "PADES_WITH_TSA" if timestamper else "PADES_BASIC",
+        "tsa_url": tsa_url or None,
+    }

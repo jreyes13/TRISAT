@@ -34,3 +34,9 @@ dist/
 
 # Public EUSPA/GSC Galileo documents (PDFs), local reference copies only
 /docs/EUSPA/
+
+# trisat_web certification server runtime artifacts
+/trisat_web/.venv/
+/trisat_web/issued_pdfs/
+/trisat_web/trisat_certs.db
+/cert/

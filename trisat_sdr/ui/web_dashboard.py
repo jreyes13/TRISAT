@@ -9,6 +9,7 @@ import json
 import threading
 from urllib.parse import parse_qs, urlsplit
 
+from ..certify_client import CertifierError, submit_certification
 from ..config import GNSS_BANDS
 from ..receiver import TrisatSdrReceiver
 from .web_pages import HARDWARE_HTML, OSNMA_KEYS_HTML
@@ -566,6 +567,28 @@ class TrisatWebDashboardServer:
 
             def do_POST(self):
                 parsed = urlsplit(self.path)
+                if parsed.path == "/api/certify":
+                    length = int(self.headers.get("Content-Length", "0") or "0")
+                    raw = self.rfile.read(length) if length > 0 else b"{}"
+                    try:
+                        body = json.loads(raw.decode("utf-8") or "{}")
+                    except json.JSONDecodeError:
+                        self.respond_json(400, {"error": "Invalid JSON body"}, cors=True)
+                        return
+                    try:
+                        result = submit_certification(
+                            receiver_ref.get_status_snapshot(),
+                            certifier_url=body.get("certifier_url"),
+                            session_id=body.get("session_id"),
+                            verify_base_url=body.get("verify_base_url"),
+                        )
+                        self.respond_json(201, result, cors=True)
+                    except ValueError as exc:
+                        self.respond_json(422, {"error": str(exc)}, cors=True)
+                    except CertifierError as exc:
+                        self.respond_json(exc.status_code or 502, {"error": str(exc)}, cors=True)
+                    return
+
                 if parsed.path != "/api/set_band":
                     self.respond_json(404, {"error": "Route not found"})
                     return
