@@ -4,8 +4,8 @@ This guide is for whoever maintains the public website: the maintainer, Claude C
 (Gemini). It is not the local SDR dashboard on port 8085; that one is in
 [`WEB_SERVER_GUIDE.md`](WEB_SERVER_GUIDE.md).
 
-> **State on 2026-12-09:** the live site matches `trisat_web/` at commit `9196cf2` plus the EUSPA mirror.
-> It was deployed by Claude Code on 2026-12-09; the open items are in §7.
+> **State on 2026-12-19:** the live site matches `trisat_web/` at commit `9e1b026` plus the corrected Android texts, the ADKD 12 texts (APK 2.5.2) and the log analyzer session playback.
+> It was last deployed by Claude Code on 2026-12-19; the open items are in §7.
 
 ## 1. What the site is
 
@@ -25,7 +25,7 @@ The site has six tabs (`ActiveTab` in `src/components/Navbar.tsx`):
 | `cockpit` | `SignalSpectrum.tsx`, `InavTerminal.tsx` | Signal and I/NAV demonstration views (simulated data, labelled as such) |
 | `threats` | `ThreatAnalysis.tsx` | Threat-analysis explainer |
 | `architecture` | `App.tsx` | Suite architecture |
-| `logs` | `LogAnalyzer.tsx`, `logAnalysis.ts` | **Client-side** session-log analyzer: the file never leaves the browser. It parses the `[RAWX]`, `[OSNMA]`, `[OSNMA-STATUS]` and `[AUTH-PVT]` lines written by every TRISAT client (Windows, Android, iPad/iPhone/Mac) and shows the time to KROOT, the first RAWX and the first authenticated position. |
+| `logs` | `LogAnalyzer.tsx`, `logAnalysis.ts` | **Client-side** session-log analyzer: the file never leaves the browser. It parses the `[RAWX]`, `[OSNMA]`, `[OSNMA-STATUS]` and `[AUTH-PVT]` lines written by every TRISAT client (Windows, Android, iPad/iPhone/Mac) and shows the time to KROOT, the first RAWX and the first authenticated position. `SessionPlayback.tsx` + `playbackData.ts` add a session playback (since 2026-12-18): a time slider and play button move a ball along the position track on an OpenStreetMap background (green authenticated, orange approximate or weak geometry, red inconsistent, blue receiver GGA), and a Galileo skyplot draws each satellite's track up to the current time. The satellite azimuth/elevation come from the broadcast ephemerides decoded in the browser from the log's own `[INAV]` pages (29-byte Android, 30-byte 240-bit and 32-byte UBX-RXM-SFRBX layouts); GPS and other constellations are not drawn because the log carries no ephemeris for them. The OSM tiles are the only network request and can be switched off. |
 | `downloads` | `Downloads.tsx` | Android APK, Windows ZIP, EUSPA trust-file mirror |
 
 ## 2. Downloads and the EUSPA mirror
@@ -34,8 +34,8 @@ Everything under `trisat_web/public/` is copied unchanged into `dist/` by the bu
 
 | Path on the site | Source in the repo | Used by |
 | :--- | :--- | :--- |
-| `/downloads/TRISAT-v2.5-debug.apk`, `/downloads/trisat-latest.apk` | `public/downloads/` | Android users |
-| `/downloads/release-info.json` | written by `scripts/stage-downloads.ps1` | Downloads page (sizes, SHA-256). **Not on the server yet** (§7) |
+| `/downloads/TRISAT-v2.5.2-debug.apk`, `/downloads/trisat-latest.apk` | `public/downloads/` | Android users |
+| `/downloads/release-info.json` | written by `scripts/stage-downloads.ps1` | Downloads page (sizes, SHA-256). On the server since 2026-12-17, Android only (§7) |
 | `/downloads/euspa/manifest.json` | `public/downloads/euspa/manifest.json` | the **"Download from trisat.jreyes13.net"** button on iPad/iPhone/Mac (`EuspaKeyDownloader.swift`) and the Downloads page |
 | `/downloads/euspa/OSNMA_PublicKey_20251210100000_newPKID_2.xml` | same folder | same |
 | `/downloads/euspa/OSNMA_MerkleTree_20251210100000_newPKID_2.xml` | same folder | same |
@@ -114,22 +114,24 @@ These are the same rules as the rest of the repository (AGENTS.md §1):
 - English only.
 - Simulated data is always labelled as simulated.
 - Nothing is called authenticated, verified or live unless it was cryptographically verified.
-- iPad/iPhone/Mac and Windows verify OSNMA live against the local EUSPA keys. So does the Android code since 2026-12-15, but the published v2.5.1 APK predates it (strongest status `BITWISE_VERIFIED`): update the Android texts (`Downloads.tsx`, `HardwareAndKeys.tsx`, `DocumentationHub.tsx`) only together with a new APK.
+- iPad/iPhone/Mac and Windows verify OSNMA live against the local EUSPA keys. So does the Android code since 2026-12-15, and the APK published on 2026-12-17 includes it. The Android texts say so since the site build of 2026-12-17. ADKD 12 (slow MAC) is verified on Android, iPad/iPhone/Mac and Windows/Linux since 2026-12-17 (the Windows/Linux code is not compiled or tested yet).
 
-## 6. Facts the site should reflect (from the 2026-12-09 iPad field test)
+## 6. Facts the site should reflect (from the 2026-12-09 and 2026-12-11 iPad field tests)
 
 - iPad (M-series) now takes a ZED-F9P directly on USB-C through TRISAT's DriverKit driver. It needs a paid Apple Developer account and an Xcode install; there is no App Store build. See [`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md).
 - On the iPad, live OSNMA verified the DSM-KROOT 5.5 min after start and authenticated 17 Galileo ephemerides (9 satellites).
   - The authenticated position needs 4 authenticated satellites with E1 ≥ 35 dB-Hz.
   - An optional weak-signal mode (30 dB-Hz) exists.
-  - A live authenticated fix on the iPad has **not** been observed yet. Do not claim it on the site.
+  - A live Galileo-only authenticated fix on the iPad **was** observed on 2026-12-11: first fix 31 s after the KROOT, 75 fixes with 4–5 SVs, median 3.9 m horizontal against the receiver's own fix (static, one short session). Say "first field test", not "validated". The 30 dB-Hz mode is still untested live.
 - The RTL-SDR interference monitor (rtl_tcp, e.g. RTLBridge on the iPad) is implemented. It has been tested only against a simulated server.
 
 ## 7. Open items for the website
 
-1. `release-info.json` is missing on the server (404). The Downloads page falls back to the built-in v2.5 APK entry and shows no Windows ZIP. Generate it (§3) and redeploy.
+1. `release-info.json` lists only the Android APK, so the page shows no Windows ZIP. Generate it with the ZIP (§3) and redeploy.
 2. `Downloads.tsx` points iPhone/iPad/Mac users to `docs/IPAD_IPHONE_GUIDE.md`. Add the USB-C driver path (`docs/USB_DRIVERKIT_IPADOS.md`) and the paid-account requirement.
 3. Log analyzer compatibility (checked 2026-12-09):
    - `logAnalysis.ts` detects the first fix with `startsWith('FIRST')`, so the iPad's longer first-fix line, which now states the C/N0 threshold, still parses.
    - The iPad's `[USB]` and `[RF]` lines are SYS lines. SYS lines containing "failed", "error" or "tamper" become alerts, and so do the E18 `TagFailed` events. Consider softening the E18 case (see `USB_DRIVERKIT_IPADOS.md` §6).
-4. Decide what to do with `trisat_web/portada/` (legacy landing page): keep it, deploy it, or remove it.
+4. The log analyzer counts Android fixes marked `approximate (weak signals)` together with the authenticated ones; show them apart. The session playback already colours them apart (2026-12-18); the summary statistics and `TrajectoryPlot` still mix them.
+6. Trajectory certificate: the certifier (`certifier.py`, `/api/v1/certify`) issues single-position certificates only. A trajectory certificate (map with the coloured track, skyplot with satellite tracks, share of the time with an authenticated position, SHA-256 of the log) is proposed; it touches Antigravity's certifier, so agree on it in `docs/agents/HANDOFF.md` first.
+5. Decide what to do with `trisat_web/portada/` (legacy landing page): keep it, deploy it, or remove it.

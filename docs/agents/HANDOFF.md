@@ -8,6 +8,269 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-19 · Claude Code · Android 2.5.3: session log replay
+- **Changed** (`trisat_android/`):
+  - New `data/gnss/osnma/SessionLogReplay.kt`: `SessionLogParser` reads `[INAV]` E1 pages (29-byte Android, 240-bit and 32-byte SFRBX layouts), `[RAWX]` epochs (phone `PHONE WN ... TOW ...` text and u-blox RAWX frames in hex) and `[RX]` NMEA; skips `[INAV-SIMULATED]`; result lines are not read. `SessionLogReplayer` plays them at 1/4/16/60× from a chosen start.
+  - `LiveOsnmaSession`: injectable clock and `forReplay()`, a separate session with the same EUSPA keys that starts cold, never restores or saves a DSM-KROOT and writes to `SessionLog.disabled()`. `LiveOsnmaUiState.replayClockMillis` carries the log clock. The live session is never fed replayed data.
+  - `GnssViewModel.liveOsnmaState` switches to the replay's state while a replay is on screen. `rememberAuthentication`, `AuthenticatedPositionCard` use the log clock; the live receiver position and the live C/N0 bar locks are not mixed with a replay. Top bar badge prefixed `REPLAY ·` and a purple `REPLAY · NOT LIVE DATA` strip under it.
+  - Settings → Session Log Replay card (`OsnmaCards.kt`, `SettingsScreen.kt`).
+  - Docs: `ANDROID_GUIDE.md` (status box, §6), `USER_MANUAL.md` (Settings).
+- **Verified:** `testDebugUnitTest` (68 tests, 0 failures; new `SessionLogReplayTest`: parser layouts, replay of the u-blox fixture on its own clock without touching the live session or the key store, and a local-only replay of `field_logs/S22/20261218_184211_TRISAT.log`: first authenticated fix 17:52:15 UTC, 697 fixes, 14 tags, 0 failed; skipped when the log is absent). `assembleDebug`; installed on the S22.
+- **Verified on the S22 (2026-12-19):** Settings → Session Log Replay loaded `20261218_184211_TRISAT.log` (33:37, 1542 pages, 2009 epochs), played at 60×; purple strip and `REPLAY` badge on every screen, lights and position card on the log clock; at the end of the log: key green, approximate position with 5 authenticated SVs. Stop returned to live (badge `NETWORK`, strip gone); the live session log got no replayed line and the saved DSM-KROOT was unchanged.
+- **Not verified:** replay of iPad, Mac or Windows logs on Android (only the parser test). APK not published.
+- **Fixed the same day:** the satellite lights, the bar locks and the "N of 4 satellites authenticated" count now use `OsnmaLiveSummary.usableSvids`: a tag verified in the last 5 min, or an authenticated ephemeris still valid (healthy, ≤ 4 h from toe, as the PVT solver). `status` and `authenticatedSvids` keep the 5 min rule. Test in `OsnmaLiveCaptureTest`; on the S22 the end of the 18:42 replay now shows Key + E02/E10/E11/E25 green next to "5 authenticated satellites".
+- **Aligned on all platforms (2026-12-19):** iOS/iPadOS/macOS (`OsnmaLiveSummary.ephemerisSvids`/`usableSvids` in `OsnmaLiveVerifier.swift`, lights and count in `PositionTrust.swift`) and Windows/Linux core (`OsnmaLiveSummary.EphemerisSvids`/`UsableSvids`, count in `PositionTrust.cs`; new assertions in `OsnmaLiveCaptureTests`). Verified: Android 68 tests; `xcodebuild` iOS Simulator and macOS builds succeed. **Not run:** the .NET tests (no .NET SDK on this Mac) and no Swift unit test target exists; the iPad and Mac were not checked on screen.
+
+### 2026-12-19 · Antigravity · Mandatory server-side OSNMA verification & alert reporting
+- **Changed:**
+  - New `trisat_web/osnma_verifier.py`: Python port of `EuspaTrustAnchors.kt` and `OsnmaLiveVerifier.kt` (`load_euspa_trust_anchors`, `parse_inav_page` for 29/30/32-byte layouts, `OsnmaLiveVerifier` verifying DSM-KROOT ECDSA P-256 + `P_DK`, TESLA chain, ADKD 0/4 tags, ADKD 12 slow MAC tags at `S + 330 s`, dummy tags COP=0, and per-SV authentication/failure windows).
+  - `trisat_web/trajectory.py`: `parse_trajectory_log()` now mandatorily re-verifies OSNMA from `[INAV]` pages against local EUSPA XML (`trisat_web/public/downloads/euspa/`), refuses logs with `INAV-SIMULATED`, no verified DSM-KROOT, or 0 server-verified authenticated fixes; recomputes every fix class (server wins on disagreement, invalidates SVs on `TagFailed` until re-verified, counts `server_overrides`); builds per-alert details (`kind`, `prn`, `adkd`, `utc`, `used_in_position`) and `prominent_warning`.
+  - `trisat_web/certifier.py`, `trisat_web/server.py`, `trisat_web/static/app.js`: updated wording ("Position computed only from Galileo satellites whose navigation data was authenticated by OSNMA. Pseudoranges are not cryptographically protected."), server-override note, and prominent alert banner.
+  - `trisat_web/tests/test_trajectory.py`: added tests against all three C# fixtures (`zedf9p_e1b_sfrbx_live.csv`, `s22_zedf9p_inav_e18_dummy_tags.csv`, `s22_zedf9p_e1b_inav_slowmac.csv`) and lying/unverified-KROOT refusal.
+- **Verified:**
+  - `trisat_web/.venv/bin/python -m unittest discover -s trisat_web/tests -v`: 6/6 passed (`zedf9p_e1b_sfrbx_live`: KROOT + >=7 keys + >=20 tags; `s22_zedf9p_inav_e18_dummy_tags`: 47 tags, 0 failed; `s22_zedf9p_e1b_inav_slowmac`: 70 tags, 11 slow MAC, 0 failed).
+  - `node --check trisat_web/static/app.js`: passed.
+  - Local PAdES-signed PDF from `field_logs/S22/20261218_184211_TRISAT.log`: server independently verified DSM-KROOT + 14 tags from `[INAV]` pages, overrode 163 early warm-start fixes before over-the-air KROOT, confirmed 25 green fixes, 1-page PDF (`463 852 B`).
+- **Not verified:**
+  - Not deployed to `trisat.jreyes13.net` (deploy only when maintainer asks).
+  - Note for deployment: `trisat_web/public/downloads/euspa/` XMLs must also be present on the VPS (or pointed to by `DEFAULT_EUSPA_DIR`) when deploying.
+
+### 2026-12-19 · Claude Code · Decisions by the maintainer: trajectory certificate
+Agreed with the maintainer on 2026-12-19 for the trajectory certificate (`trajectory.py`, `certifier.py`, `server.py`, `/verify`):
+
+1. **Server-side OSNMA verification, always.** The server re-verifies OSNMA from the log's `[INAV]` pages with the local EUSPA Public Key and Merkle root (AGENTS.md §1 rule 3): DSM-KROOT signature, TESLA chain, ADKD 0/4 tags and ADKD 12 tags (key S + 330 s). The app's `[OSNMA]` and `[AUTH-PVT]` lines are only cross-checked, never trusted; the server recomputes every fix class, and where the app disagrees the server wins and the certificate says so. Reference: `trisat_android/.../osnma/OsnmaLiveVerifier.kt` (or `trisat_sdr` if it already verifies), tested against `trisat_win/Trisat.Core.Tests/Fixtures/`.
+2. **Alerts are reported, not a reason to reject.** A log is refused only when there is nothing to certify: `INAV-SIMULATED` data, no verified DSM-KROOT, or no authenticated fix.
+   - A failed tag removes that satellite's authentication from that subframe until it verifies again with new data (new IODnav). Any fix that used it in that window is red, not green.
+   - Each alert is listed with satellite, ADKD, time and whether the satellite was used in any position. Example from the S22 log of 2026-12-15: "4 tags failed, all from E18, not used in any position" (E18 is likely outside the OSNMA service, `USB_DRIVERKIT_IPADOS.md` §6).
+   - A prominent warning box when: failed tags on a satellite used in a position, failed tags on several satellites, DSM-KROOT rejected, or TESLA keys rejected.
+
+**Gap against the Antigravity entry below (same date):** `trajectory.py` takes the fix classes and tag counts from the log, so point 1 is not met yet, and failed tags only raise a global banner instead of downgrading the affected satellite and fixes (point 2). Wording stays as before: "position computed only from Galileo satellites whose navigation data was authenticated by OSNMA"; never "authenticated measurement".
+
+**API contract:** accepted as written below (`POST /api/v1/certify-trajectory`, multipart `file`, `lang`, `verify_base_url`). Claude Code will add the "Request trajectory certificate" button in the React log analyzer (`trisat_web/src/`) once server-side verification is in; not started.
+
+### 2026-12-19 · Antigravity · Trajectory certificate (PDF, /api/v1/certify-trajectory, /verify UI)
+- **Changed:**
+  - New `trisat_web/trajectory.py`: ports `playbackData.ts` & `logAnalysis.ts` to Python — parses raw TRISAT logs (Android, iOS/macOS, Windows/Linux), computes `log_sha256`, decodes `[INAV]` words 1–5 (29-, 30-, and 32-byte layouts), computes Galileo ECEF & az/el sky tracks from broadcast ephemerides, classifies fixes per `PositionTrust.kt` (`authenticated`, `approximate`, `weak-geometry`, `inconsistent`), refuses `INAV-SIMULATED` or logs with 0 green authenticated fixes.
+  - `trisat_web/certifier.py`: added `build_trajectory_pdf()` (1-page A4: coloured track map with `>15 s` gap breaks, Start/End markers, scale bar, OSM attribution; Galileo skyplot with broadcast tracks marking authenticated SVs; 2-row PVT/OSNMA timeline bar; summary with durations, first fix, KROOT PKID, tag/rejection counts, platform/version, `log_sha256`; honest provenance & PAdES seal).
+  - `trisat_web/server.py`: added `POST /api/v1/certify-trajectory` (`multipart/form-data`) and extended `GET /api/v1/verify/{csv_code}` for `kind: "TRAJECTORY"`.
+  - `trisat_web/static/` (`index.html`, `app.js`, `styles.css`): added trajectory track rendering (coloured + `>15 s` gap breaks), skyplot tracks, alert banner, honest provenance note, and upload form with privacy notice.
+  - New `trisat_web/tests/test_trajectory.py`: 5 unit tests covering 29/30/32-byte `[INAV]` layouts, Galileo nominal (~29,600 km) & eccentric E14/E18 orbits, fix classes, refusal of simulated/unauthenticated logs, and 1-page PDF generation.
+- **API Contract for Claude Code (`trisat_web/src/` "Request trajectory certificate" button):**
+  - Endpoint: `POST /api/v1/certify-trajectory` (`multipart/form-data` with `file` = raw `.log` bytes, optional `lang` = `en|es|fr|it|cs`, optional `verify_base_url`).
+  - Response `201`: `{ csv_code, kind: "TRAJECTORY", verify_url, pdf_url, log_sha256, evidence_sha256, pdf_sha256, signature, issued_at_utc }`.
+  - Errors: `422` `{ detail }` if `INAV-SIMULATED` is present, no green `authenticated` fix exists, or log has no timestamped records.
+  - Rejection policy (`TagFailed` / `KrootRejected` / `TeslaKeyRejected`): allowed if >= 1 green `authenticated` fix exists, and displayed prominently in an alert banner on both the PDF and `/verify/{csv}`.
+  - Privacy: the UI must warn the user before uploading that the certificate embeds the full route and is public to anyone with the QR/CSV.
+- **Verified:**
+  - `trisat_web/.venv/bin/python -m unittest discover -s trisat_web/tests -v`: 5/5 passed.
+  - `node --check trisat_web/static/app.js`: passed.
+  - Generated a 1-page PAdES-signed trajectory PDF locally from `field_logs/S22/20261218_184211_TRISAT.log` (17 broadcast ephemerides decoded, 188 green fixes, 8 Galileo sky tracks) and checked the rendered PNG visually (nothing committed/uploaded from `field_logs/`).
+- **Not verified:**
+  - Not deployed to `trisat.jreyes13.net` (per task: deploy only when maintainer asks).
+  - Live browser click-through of `/verify/{csv}` for a trajectory certificate against a running server.
+
+### 2026-12-19 · Claude Code · Android 2.5.3: C/N0 slider in Receiver Configuration
+- **Changed:** `OsnmaCards.kt`: the 20/25/30/35 chips become `MinCnoSlider` (20-35 dB-Hz, 1 dB steps, saved when the finger is lifted; red at 20, orange towards `strongCnoDbHz`, green from it: 35 with a u-blox, 30 with the phone). `LiveOsnmaSession`: `DEFAULT_MIN_CNO` 25 -> 20, `MIN_CNO_OPTIONS` -> `MIN_CNO_RANGE = 20..35`. `LiveOsnmaSessionTest` uses the constant. Version 2.5.3 (versionCode 6). `ANDROID_GUIDE.md`, `USER_MANUAL.md` and the web `DocumentationHub.tsx` text updated.
+- **Verified:** `testDebugUnitTest` (65 tests, 0 failures) and `assembleDebug`; `aapt2` shows 2.5.3 / 6; installed on the S22 over Wi-Fi.
+- **Not verified:** the slider not looked at on screen yet. A phone that already saved a limit keeps it (the new default applies only to new installs or after clearing data). APK 2.5.3 and the web text not published.
+
+### 2026-12-18 (night) · Claude Code · trisat_web: session playback in the log analyzer
+- **Changed:**
+  - New `trisat_web/src/components/playbackData.ts`: decodes Galileo I/NAV words 1-5 from the log's `[INAV]` pages (29-byte Android, 30-byte, 32-byte SFRBX layouts), computes satellite ECEF positions (OS SIS ICD Keplerian model) and azimuth/elevation from the median fix; fix classes follow `PositionTrust.kt` (approximate / PDOP > 10 / residual check FAILED are not green).
+  - New `trisat_web/src/components/SessionPlayback.tsx`: play/pause, x1/x10/x30/x60, time slider and clickable timeline (rows: OSNMA position, OSNMA status, receiver GGA); map with the coloured track and a moving ball on OpenStreetMap tiles (toggle "Map"); Galileo skyplot with tracks, a lock for satellites with an OSNMA-authenticated ephemeris (filled when used in the fix at that moment), cyan when I/NAV is received, grey when only predicted.
+  - `logAnalysis.ts`: collects `playback` (fixes with SV lists and class, no-fix reasons, EphemerisAuthenticated events, I/NAV times, sky tracks). `LogAnalyzer.tsx`: shows the playback above the trajectory plot.
+  - `.claude/launch.json` (new, local preview config for `trisat_web` on port 4174).
+- **Verified:** `tsc --noEmit` and `npm run build`. In the browser pane with the S22 log of 2026-12-18 18:42 (34 min, field log, not in git): playback runs, status and skyplot follow the time, no console errors. Ephemeris check in Node: 17 sets decoded, orbit radii about 29 600 km; azimuth/elevation agree with the Mission Planner TLE skyplot of the same log; an iPad SFRBX log decodes too (E14, eccentric orbit, 26 800 km, unhealthy). The Android code confirms the authenticated position uses Galileo only (`GalileoAuthenticatedPvt.kt`: `gnssId == GALILEO` and an OSNMA-authenticated ephemeris).
+- **Published 2026-12-19:** `dist/` to trisat.jreyes13.net (`downloads/` excluded; rollback `index.html.bak-20261219`). Live checks: `index.html` identical to dist, assets, APK, EUSPA manifest and `/verify` return 200; the 18:42 log plays on the live site with no console errors and no request carrying the log.
+- **Not verified / not done:** Logs from Windows/Linux not tried with the playback. Trajectory certificate PDF not started (see `WEBSITE_GUIDE.md` §7 item 6; it touches Antigravity's `certifier.py`).
+
+### 2026-12-18 · Claude Code · Android and Windows/Linux: DSM-KROOT collection fix (port from iOS)
+
+**Changed:**
+- `trisat_android/.../osnma/OsnmaLiveVerifier.kt` and `trisat_win/Trisat.Core/Engines/OsnmaLiveVerifier.cs` (also used by Linux): same fix as iOS on 2026-12-18. `DsmBytes.put`/`Put` no longer drops every collected byte when one byte differs; a different byte replaces only that byte (the ECDSA signature still decides). DSM-KROOT bytes are taken from a subframe only once it is settled (complete, or the satellite has moved on to a later subframe), not page by page. A slot that received two different pages, the later one without a time word, is marked conflicted and skipped. The NMA header update moved from the collection function into ingest.
+- New tests: `OsnmaLiveCaptureTests.LatePagesInUsbBurst_DoNotDropTheCollectedDsmKroot` (C#) and `OsnmaLiveCaptureTest.latePagesInUsbBurst_doNotDropTheCollectedDsmKroot` (Android): the real ZED-F9P capture with two pages per satellite delivered 5.1 s late at 120 s must still verify the KROOT with the real EUSPA key. Checked that both fail with the old collection logic (C#: the committed verifier; Android: old `put` and page-by-page collection restored temporarily).
+
+**Verified:** `dotnet test trisat_win/TrisatWin.sln` 48/48, `dotnet test trisat_linux/TrisatLinux.sln` 48/48 + 9/9, `./gradlew :trisat_android:testDebugUnitTest :trisat_android:assembleDebug` 65 tests, 0 failures, APK built.
+
+**Not verified:** on a phone or on Windows with live signals. Phone chips that lose many pages: an incomplete subframe now gives its bytes when the next subframe of that satellite starts (up to 30 s later), and not at all if the satellite is not seen again within 300 s (pruning).
+
+### 2026-12-18 · Claude Code · iOS/macOS: session log replay mode
+
+**Changed** (`trisat_ios/TRISAT/`):
+- New `SessionLogReplayer.swift`: parses a TRISAT session log (`[RX]` NMEA, `[INAV]` SFRBX pages, `[RAWX]` epochs; `[INAV-SIMULATED]` skipped) off the main actor and plays it at 1×/4×/16×/60× from a chosen start time, with pause and stop.
+- New `SessionReplayViews.swift`: *Settings > Session Log Replay* card (file importer, list of logs saved on the device, start slider, speed) and a purple `REPLAY · NOT LIVE DATA` strip above every tab.
+- `GnssViewModel.swift`: `currentTime` (the log clock during a replay, else `Date()`) now drives the OSNMA, RAWX, GSV and staleness time checks; `beginReplay`/`endReplay` reset the OSNMA session, select mode 2, zero the network clock offset and restore it afterwards. During a replay CoreLocation, BLE/USB callbacks, the UDP listener, the simulator and the Assisted OSNMA bitwise check are ignored.
+- `SessionLogWriter.swift`: `isSuspended`; nothing replayed is written to the session log (only `[SYS] [REPLAY]` start and stop lines).
+- `PositionTrust.swift`, `OsnmaLiveViews.swift`: lights and badge use the replay clock; badge and failure banner prefixed `REPLAY ·`.
+- Docs: `USER_MANUAL.md` (Settings tab), `MAC_GUIDE.md` (status and §7), `IPAD_IPHONE_GUIDE.md` (§1).
+
+**Verified:**
+- macOS and generic iOS builds succeed; signed build installed on the iPad Air M4.
+- In the Mac app, replaying the 2026-12-11 iPad log at 16×: key light green, first authenticated fix at 15:32:14 UTC (same as in the field log; KROOT verified there at 15:31:43). Stop returns to live UDP; the live session log only got the two `[SYS] [REPLAY]` lines.
+
+**Not verified:**
+- Not tried on the iPad or iPhone itself (installed, launch failed because the iPad was locked).
+- Replay of a Windows or Android log, and of a log with BLE-paced `$GALINAV` only.
+- No unit tests for the parser (the app target has no test target).
+
+**Follow-ups:** port the same replay to Android and Windows if wanted; `field_logs/` stays git-ignored (real positions).
+
+### 2026-12-18 · Claude Code · iOS/macOS: start lights instead of the position strip, DSM-KROOT collection fix
+- **Changed (`trisat_ios`):**
+  - The grey "POSITION NOT AUTHENTICATED" strip above every tab is gone (maintainer's request). `PositionTrust.swift` now has `AuthenticationLights` (same six lights and rules as Android `AuthenticationLights.kt`, without the approximate weak-signal fix), `AuthenticationLightsCard` (in *Signal Proc.*, also in its standby screen; hidden in mode 0), `PositionFixBadge` (FIX / NO FIX / DEVICE / SIMULATED / AUTH FIX / OSNMA FAILED, in the Dashboard header pills) and `OsnmaFailureBanner` (red strip above every tab, only while `PositionTrust` is ALERT). `PositionTrust.evaluate` is unchanged.
+  - `OsnmaLiveSummary`: `receivingSvids` (OSNMA field in the last 30 s, `OsnmaLiveVerifier.signalTimeout`) and `krootPercent`. `GnssViewModel`: `firstOsnmaPageAt`, `lastOsnmaPageAt`, `lastReceiverFixAt` (GGA with fix) and `receiverGalileoSvidsInFix` (GSA with NMEA 4.11 system ID 3).
+  - **Bug fix, `OsnmaLiveVerifier.swift`:** the byte-level DSM-KROOT collection added on 2026-12-16 dropped every collected byte when one byte differed. Over iPad USB, pages delivered late (two pages 5 s late in one burst) are placed by arrival time in the wrong page slot, so the KROOT was reset again and again. Replaying the iPad field log of 2026-12-11 (`field_logs/ipad_air_m4/20261211_161342_TRISAT.log`), the current code never verified the KROOT, while the build used that day verified it at 15:31:43. Now: a different byte replaces only that byte; bytes are taken from a subframe once it is settled (complete, or the satellite has moved on to a later subframe); slots that received two different pages, the later one without a time word, are skipped. The replay now verifies the KROOT at 15:31:43 with no rejections, and the percentage climbs 60, 75, 87, 94 %.
+- **Verified:** `xcodebuild` of `TRISAT` for generic iOS and macOS. Swift replays: the iPad log above (KROOT 15:31:43, satellites E02, E10, E11, E25, E32 authenticated, 0 failed); `s22_zedf9p_inav_e18_dummy_tags.csv` (47 tags, 0 failed, no false failures with 20/45/60 s background bursts, as before); `s22_zedf9p_e1b_inav_slowmac.csv` (70 tags, 11 ADKD 12, 0 failed, 0 keys rejected, as before). Mac app with the iPad log sent over UDP (`$GALINAV` + NMEA): lights red, then key orange with percentage, satellites orange, position blue; with the simulator the lights hide and the caption says simulated data is never authenticated; no strip above the tabs; Dashboard badge DEVICE in mode 0.
+- **Not verified:** on the iPad itself; the green position light and AUTH FIX on a device (the UDP replay has no RAWX, and old tags fail the time check). Stopping the simulator switches to mode 0 and stops the UDP listener, and `isSimulatedTelemetry` stays true after switching back to UDP (existing behaviour, not changed).
+- **Follow-ups:** ~~port the fix to Android and Windows/Linux~~ done 2026-12-18 (entry above). Apple has no saved KROOT (warm start) yet.
+
+### 2026-12-18 · Antigravity · Interactive Leaflet map on /verify + centered skyplot & full satellite table
+- **Changed:**
+  - `trisat_web/certifier.py`: vertically centered skyplot when C/N0 bars are absent and increased satellite table height (`68 + n*15 pt`) so all rows render without clipping.
+  - `trisat_web/server.py`: `/api/v1/verify/{csv_code}` now returns `hdop`, `pdop`, and `horizontal_error_m`.
+  - `trisat_web/static/index.html`, `styles.css`, `app.js`: added an interactive Leaflet + OpenStreetMap map (`#verifyMap`) with zoom/pan, marker, and estimated error circle to the `/verify/{csv}` portal.
+  - Uploaded to VPS and cleared `issued_pdfs/*.pdf`.
+- **Verified:**
+  - `node --check trisat_web/static/app.js` and local 1-page PDF generation passed.
+- **Open:**
+  - Restart `trisat-certifier` on the VPS (`systemctl restart trisat-certifier`) to activate the updated `server.py` and `certifier.py`.
+
+### 2026-12-18 · Antigravity · Production PAdES + RFC 3161 + logo aspect ratio verified on trisat.jreyes13.net
+- **Changed:**
+  - `trisat_web/certifier.py`: fixed `trisat_logo.png` (1600×500, 3.2:1) drawing with `preserveAspectRatio=True` (`112×35 pt`) and shifted header text right (`x=158`); uploaded to VPS.
+- **Verified (live HTTPS on `https://trisat.jreyes13.net`):**
+  - `H9G27D84XXZPT8AF` PDFs in `es`, `it`, and `cs` all returned `200`, `pages=1`, `sig_intact=True`, `sig_valid=True`, embedded RFC 3161 timestamp (`2026-12-18 10:46:15–20 UTC`), and exact SHA-256 match with `/api/v1/verify/H9G27D84XXZPT8AF?lang=...`.
+
+### 2026-12-18 · Antigravity · trisat_web: independent /pricing/ page in all 24 EU languages
+- **Changed:**
+  - `trisat_web/server.py`: mounted `/pricing/assets` and added `GET /pricing` and `GET /pricing/` serving `trisat_web/static/pricing.html`.
+  - `trisat_web/static/pricing.html`, `trisat_web/static/pricing.js`, `trisat_web/static/pricing-i18n.js`: added independent Commercial & Partner Pricing Guide page in all 24 official EU languages, explaining that TRISAT is a free open-source demo/reference platform while companies/partners handle eIDAS certificates, pay-per-use/user-tiered hosting, self-hosted dedicated servers, support, terminal/GNSS hardware rental or donation (Android, iOS, u-blox, SXblue, Septentrio, SDR), and non-binding European reference price ranges (€).
+  - `trisat_web/static/styles.css`: added layout styles for `.topbar-actions`, `.nav-link`, `.theme-toggle`, `.grid-3`, `.tier-card`, `.notice-box`, and `html[data-theme="light"]` theme variables.
+  - `trisat_web/static/pricing.html` & `trisat_web/static/pricing.js`: added dark/light theme toggle (`#themeToggle`) persisted in `localStorage` (`trisat_theme`) with `prefers-color-scheme` fallback.
+- **Verified:**
+  - `node --check` on `pricing.js` and `pricing-i18n.js` passed; verified all 24 EU languages × 86 `data-i18n` keys present.
+  - Deployed to `trisat.jreyes13.net` (`/var/www/vhosts/jreyes13.net/trisat_certifier/`) with Plesk nginx `location ^~ /pricing` proxy to `127.0.0.1:8096`.
+  - Live HTTPS check confirmed `200` for `/pricing/` (including `#reference-prices`), `/pricing/assets/{styles.css,pricing.js,pricing-i18n.js}`, and `/verify`.
+
+### 2026-12-18 · Antigravity · Full-page A4 PDF (logo, OSM map + error circle, skyplot, C/N0, EN/ES/FR/IT/CS)
+- **Changed:**
+  - `trisat_web/static/trisat_logo.png`: copied from `trisat_web/public/trisat_logo.png` so the certifier always has the official TRISAT logo.
+  - `trisat_web/certifier.py`: redesigned `build_certificate_pdf()` as a full 1-page A4 certificate with TRISAT logo, status badge, QR (CSV), OSM map tile crop + estimated error circle + scale bar (with vector-grid offline fallback), polar Galileo skyplot + C/N0 mini-bars, satellite evidence table, and **EN/ES/FR/IT/CS** translations (`PDF_I18N`) using UTF-8 TrueType fonts (`DejaVuSans` on Linux / `Arial` on macOS) for Czech diacritics.
+  - `trisat_web/server.py` & `trisat_web/static/app.js`: added `?lang=en|es|fr|it|cs` support on `/api/v1/verify/{csv_code}` and `/api/v1/certificates/{csv_code}/pdf` with per-language PDF caching and matching `pdf_sha256`.
+  - Uploaded updated files to `deploy-gemini:/var/www/vhosts/jreyes13.net/trisat_certifier/`.
+- **Verified:**
+  - `node --check trisat_web/static/app.js` passed.
+  - Local `http://127.0.0.1:8096`: `POST /api/v1/demo-certify` + `GET /api/v1/verify/{csv}?lang=en|es|fr` + `GET /api/v1/certificates/{csv}/pdf?lang=en|es|fr` returned 1-page PAdES-signed (`PADES_WITH_TSA`) PDFs; `build_certificate_pdf()` also verified for `it` and `cs` (1 page each, UTF-8 TrueType fonts).
+- **Open:**
+  - Restart `trisat-certifier` on the VPS (`systemctl restart trisat-certifier`) so production picks up the new PDF layout, and configure `TRISAT_P12_PATH` / `TRISAT_P12_PASS` in `/etc/trisat-certifier.env` for PAdES signing in production.
+
+### 2026-12-18 · Antigravity · Deployed trisat_web certifier to https://trisat.jreyes13.net/verify
+- **Changed:**
+  - `trisat_web/server.py` & `trisat_web/static/index.html`: mounted static portal assets at `/verify/assets/` so `/verify` and `/api/v1/` coexist cleanly behind nginx on `trisat.jreyes13.net` without colliding with the main React app at `/`.
+- **Deployed:**
+  - Uploaded `server.py`, `certifier.py`, `requirements.txt`, and `static/` to `/var/www/vhosts/jreyes13.net/trisat_certifier/` via `deploy-gemini` (systemd service `trisat-certifier.service` on `127.0.0.1:8096` + nginx proxy for `/verify` and `/api/v1/`).
+- **Verified (live HTTPS):**
+  - `GET /`, `GET /verify`, `GET /verify/assets/{styles.css,i18n.js,app.js}` -> `200`.
+  - `POST /api/v1/demo-certify` -> `201` (`UHWVPR9Y6SF5G3EZ`, `verify_url = https://trisat.jreyes13.net/verify/UHWVPR9Y6SF5G3EZ`).
+  - `GET /api/v1/verify/UHWVPR9Y6SF5G3EZ` -> `200` (`VALID`).
+  - `GET /api/v1/certificates/UHWVPR9Y6SF5G3EZ/pdf` -> `200` (8359 bytes, SHA-256 verified).
+- **Open:**
+  - Production service currently runs in `UNSIGNED_PREVIEW` mode until `TRISAT_P12_PATH` and `TRISAT_P12_PASS` are configured in `/etc/trisat-certifier.env`.
+
+### 2026-12-18 · Antigravity · trisat_web: FNMT PAdES + RFC 3161 signing verified
+- **Changed:**
+  - `.gitignore`: added `/cert/` so local `.p12` files are never tracked.
+- **Verified:**
+  - Started `trisat_web` locally with `TRISAT_P12_PATH` (FNMT `.p12`, outside git), `TRISAT_P12_PASS`, and `TRISAT_TSA_URL=http://timestamp.digicert.com`.
+  - `POST /api/v1/demo-certify` issued CSV `G7BLVJL9DE92S95L` with `signature.mode = "PADES_WITH_TSA"`.
+  - Verified downloaded PDF SHA-256 matches `pdf_sha256` and `pyhanko` confirmed `Signature intact: True`, `Signature valid: True`, and embedded RFC 3161 timestamp.
+
+### 2026-12-18 · Antigravity · trisat_web/static: About the Certificate & EU QTSPs (24 EU languages)
+- **Changed:**
+  - `trisat_web/static/index.html`: added `#about-cert` section explaining demo/personal FNMT certificate vs. user/organization-owned eIDAS Electronic Seals in production, a table of official EU QTSPs (ES, CZ, IT, BE, FR, DE, PT, NL, PL, AT), and a link to the official EU Trusted List (EUTL) browser.
+  - `trisat_web/static/i18n.js`: added translations for all 10 new keys across all 24 official EU languages.
+  - `trisat_web/static/styles.css`: added styles for `.qtsp-box`, `.qtsp-table`, and `.eutl-link`.
+- **Verified:**
+  - `node --check trisat_web/static/i18n.js` passed.
+  - Verified served HTML and `i18n.js` on `http://127.0.0.1:8096`.
+
+### 2026-12-18 · Antigravity · trisat_web certification server & trisat_sdr /api/v1/certify integration
+- **Changed:**
+  - `trisat_web/requirements.txt`: pinned `reportlab>=4.2.0,<5.0` and added `eval_type_backport>=0.2.0` for Python < 3.10 so `trisat_web` runs on macOS system Python 3.9.6 as well as 3.10+.
+  - `.gitignore`: ignored `trisat_web/.venv/`, `trisat_web/issued_pdfs/`, and `trisat_web/trisat_certs.db`.
+  - `trisat_sdr/certify_client.py`: added stdlib-only client (`build_certify_payload`, `submit_certification`, `utc_to_gst`, `CertifierError`) that maps `TrisatSdrReceiver.get_status_snapshot()` to `trisat_web` `POST /api/v1/certify` while preserving honest provenance (`SIMULATED` snapshots keep `authenticated_sv_count=0` and are rejected with 422).
+  - `trisat_sdr/ui/web_dashboard.py`: added `POST /api/certify` endpoint delegating to `submit_certification()`.
+  - `trisat_sdr/tests/test_certify_client.py`: added 4 unit tests covering simulated provenance, live authenticated mapping, invalid-fix rejection, and mocked `POST /api/v1/certify`.
+- **Verified:**
+  - `trisat_web` venv created and `uvicorn server:app --host 127.0.0.1 --port 8096` running locally.
+  - Tested `POST /api/v1/demo-certify` (201), `GET /api/v1/verify/{csv_code}` (200), `GET /api/v1/certificates/{csv_code}/pdf` (matching SHA-256), `GET /verify/{csv_code}` (200), and `POST /api/v1/certify` (< 4 SVs -> 422; live 4-SV payload -> 201).
+  - `python3 -m unittest discover -s trisat_sdr/tests -v`: 21/21 passed.
+- **Not verified:**
+  - PAdES + RFC 3161 signing with a real `.p12` FNMT/QTSP certificate (`TRISAT_P12_PATH` not set; currently runs in `UNSIGNED_PREVIEW` mode).
+  - Browser UI click-through on `http://127.0.0.1:8096` (verified via HTTP/API; ready for user inspection in browser).
+
+### 2026-12-18 · Claude Code · Docs: one guide per platform
+- **Changed (docs only):**
+  - New `docs/ANDROID_GUIDE.md`, `docs/MAC_GUIDE.md`, `docs/WINDOWS_GUIDE.md`, `docs/LINUX_GUIDE.md`. Same structure as the iPad guide: status box (what is verified on hardware, with dates and logs), requirements, install or build, connect the receiver, EUSPA keys, authenticated position, logs, troubleshooting, limitations.
+  - `IPAD_IPHONE_GUIDE.md`: §4 no longer says the iPad USB-C driver is "planned" and points to `USB_DRIVERKIT_IPADOS.md`; Option C now says the app decodes `f9p_bridge.py` `RAW:` datagrams (it does since the RAW: port); the Mac part points to `MAC_GUIDE.md`.
+  - `USER_MANUAL.md` §5 links every guide; its iOS/macOS paragraph now says to use `trisat_ios`, not `trisat_mac/`.
+  - Links from `README.md`, `CLAUDE.md`, `trisat_win/README.md`, `trisat_linux/README.md`. `AGENTS.md` §2: update a platform guide's status box when a change or a field test changes what users do or what is verified.
+- **Verified:** UI labels, file paths and settings named in the guides were checked against the code (`GnssReceiverMode.kt`, `PositionTrust.kt`, `LocationGnssManager.kt` → `no_backup/Logs`, `SettingsView.swift`, `SessionLogWriter.swift` → `~/Documents/TRISAT/Logs`, `MainWindow.xaml`, `MainWindow.axaml`, `EuspaKeyPathStore.cs`, `99-trisat-gnss.rules`). All relative links resolve.
+- **Not verified:** nothing was run on Windows, Linux or a Mac with a receiver. The Windows and Linux guides describe the code, and their status boxes say the .NET changes since 2026-12-15 are not compiled. The Mac guide says no Mac session log with a KROOT exists.
+- **Findings for the maintainer:** Linux has no session log and does not remember the EUSPA files; Windows and Linux have no built-in Merkle root; `trisat_mac/` is an outdated copy (decide whether to delete it).
+
+### 2026-12-18 · Claude Code · Docs: the iPad reached a Galileo-only authenticated fix (2026-12-11)
+- **Found:** `field_logs/ipad_air_m4/20261211_161342_TRISAT.log` (git-ignored) shows the first live Galileo-only authenticated fix on the iPad Air M4, ZED-F9P on USB-C through the DriverKit driver. DSM-KROOT verified at 15:31:43 UTC; first fix 31 s later (E02, E10, E11, E25, 35 dB-Hz floor, weak-signal mode off); 75 fixes with 4–5 SVs until 15:33:29; median 3.9 m horizontal against the receiver's own fix (max 8.9 m); 0 failed tags. The first I/NAV page came 12 min after plug-in. The S22 log `field_logs/S22/20261217_202113_TRISAT.log` (same receiver, USB) has 256 fixes, median 2.5 m.
+- **Changed (docs only):** status block of `USB_DRIVERKIT_IPADOS.md`, §6 of `WEBSITE_GUIDE.md` (the site may now say the iPad reached an authenticated fix, as a first field test), `IPAD_IPHONE_GUIDE.md` (intro, capability table, port note) and the iPadOS row of `CLAUDE.md`. Item 5 of the 2026-12-09 evening entry ("look for the FIRST fix line") is done.
+- **Verified:** the numbers above, counted from the two logs with `grep`.
+- **Not verified:** no code changed, no tests run. The 30 dB-Hz mode and the RTL-SDR on the iPad are still untested live. The site texts were not changed or deployed.
+
+### 2026-12-18 · Claude Code · iPad USB driver: no reads while TRISAT is in the background, backoff after read errors
+- **Changed (`trisat_ios`):**
+  - `TRISATUbloxDriver`: reads the bulk IN endpoint only while a connected app asks for data (new selector `kTrisatUbloxMethodSetStreaming` = 2 in `TrisatUbloxShared.h`). No read starts at driver start any more; a user client that closes (app terminated) stops its request. Pausing aborts the pending read. Request changes from the user client run on the driver's default queue (`DispatchSync`).
+  - `TRISATUbloxDriver`: after a read error (or a failed `AsyncIO`) the next read waits 10 ms, doubling up to 1 s while the errors continue (`IOTimerDispatchSource`), instead of re-arming at once. Unplug statuses still stop reading.
+  - Ring header: the former `reserved0` byte is now `streaming` (layout unchanged). The `[USB] driver:` log line says `reading` or `paused`.
+  - `IpadUsbGnssManager`: starts the driver's reads on connection, pauses them in `suspendForBackground`, and on resume skips the bytes stored before the pause. This also fixes the stale-data problem found on 2026-12-16: after a pause, old RAWX epochs and pages were processed with the current time. With an older driver the start/pause call returns "unsupported" and is only logged.
+  - Driver target `CURRENT_PROJECT_VERSION` 1 → 2, so iPadOS replaces the installed driver.
+- **Verified:** `xcodebuild` of the `TRISAT` scheme for generic iOS (the driver compiles with no warnings and is embedded as `CFBundleVersion` 2) and macOS. The `TRISATUbloxDriver` scheme alone has no valid generic destination (existing; build it through the app).
+- **Not verified:** nothing on the iPad. To check: the receiver still streams after plugging in; `[USB] driver: paused` after the app goes to the background and `reading` on return; battery with the cover closed and the receiver plugged in; that iPadOS loads driver build 2 (a new approval in *Settings › Apps › TRISAT › Drivers* may be needed). The retry backoff was not exercised: it needs a read error.
+- **Follow-ups:** the Apple USB transport entitlement request (`docs/APPLE_DRIVERKIT_REQUEST.md`) is still a draft.
+
+### 2026-12-17 (late night) · Claude Code · OSNMA ADKD 12 (slow MAC) on Android, iOS/macOS and Windows/Linux
+- **Changed (`android`, `trisat_ios`, `trisat_win/Trisat.Core`, docs, web texts):**
+  - `OsnmaLiveVerifier` (.kt, .swift, .cs): ADKD 12 tags of subframe S are verified over the ADKD 0 data with the TESLA key of S + 330 s (`SLOW_MAC_KEY_DELAY_SECONDS` / `slowMacKeyDelaySeconds` / `SlowMacKeyDelaySeconds`). Navigation words are kept for 15 min (at most 40 per word type) and tags and keys for 13 subframes. A verified ADKD 12 tag counts in `verifiedTags`, `verifiedSlowMacTags` and `slowMacSvids`, but never marks a satellite or ephemeris as authenticated (that stays ADKD 0).
+  - A new DSM-KROOT of the same chain (same CIDKR and alpha) keeps the verified keys, and keys older than the KROOT are no longer re-checked against it. Before this, a second KROOT in one session produced false "TESLA key REJECTED" events.
+  - UI: the Live OSNMA card on Android and iOS shows "(n delayed ADKD 12)" in the tag line.
+  - Docs: `AGENTS.md` rule 4, `USER_MANUAL.md` (delayed tags), `OSNMA_KEYS_GUIDE.md` §3, `WEBSITE_GUIDE.md` §5, `README.md`, `USB_DRIVERKIT_IPADOS.md`; web `DocumentationHub.tsx` and `HardwareAndKeys.tsx`.
+  - New fixture `trisat_win/Trisat.Core.Tests/Fixtures/s22_zedf9p_e1b_inav_slowmac.csv`: 13 minutes of S22 + ZED-F9P Galileo pages (29-byte Android layout), navigation broadcast only, no position.
+- **Verified:** the 330 s delay on five S22 field logs: 304 ADKD 12 tags authenticated, none failed (delays of 270, 300 and 360 s fail). Android `testDebugUnitTest` (new `slowMacTags_verifyWithTheKeyTenSubframesLater`) and `assembleDebug`. Swift: the same fixture through the iOS verifier gives 11 ADKD 12 tags authenticated, 0 failed, 0 keys rejected; `xcodebuild` for generic iOS and macOS (`trisat_ios`). The iOS simulator build fails because DriverKit cannot build for the simulator (not related).
+- **Not verified:** the C# code was **not compiled or tested** (no .NET on this Mac): run `dotnet test trisat_win/TrisatWin.sln` and add a C# test with the new fixture. `trisat_mac` does not contain the live verifier. `trisat_sdr/nav/osnma_engine.py` still lists ADKD 12 without the key delay (informational only).
+- **Published (2026-12-18, at the maintainer's request):** Android `versionName` 2.5.2 (`versionCode` 5) as `TRISAT-v2.5.2-debug.apk` and `trisat-latest.apk` (SHA-256 `5bbc7b0b…e248e`, same signer), with a new `release-info.json`; v2.4, v2.5 and v2.5.1 kept. The site was rebuilt and deployed with the ADKD 12 texts. Rollback: `index.html.bak-20261218`. Not installed on the S22 yet (not connected).
+- **Web key texts (2026-12-18, deployed at the maintainer's request):** Downloads now explains how each version gets the EUSPA files: Android and Apple apps (download button or file picker, checked against the built-in Merkle root), Windows and Linux (files from the GSC portal, leaf-of-the-Merkle-tree check, no built-in root), SDR replay, and key renewal. Also fixed: the Windows step that pointed to files "below", the log analyzer text (Android and iPhone logs too) and the checksum hint (macOS/Linux `shasum`). `docs/EUSPA/` (the public GSC PDFs, moved from the tracked `EUSPA/PDFs/`) is now git-ignored. Rollback: `index.html.bak-20261218b`.
+- **Open:** Windows and Linux have no built-in Merkle root and no download button; adding both would make key loading the same on every platform.
+
+### 2026-12-17 (night) · Claude Code · Android: six start lights, weak signals, lock and frequencies in the bars, u-blox configuration
+- **Changed (`android` only):**
+  - Start lights: key, four satellites, position (`AuthenticationLights.kt`). Blue position = not authenticated; orange = uses an authenticated satellite, or approximate; green = `PositionTrust` AUTHENTICATED.
+  - `WeakSignalPvtSolver`: strong signals first; otherwise signals down to the user's limit (default 25 dB-Hz), with the fix flagged `approximate`, which is CAUTION in `PositionTrust` and never green. Fixes with PDOP above 20 are discarded. This replaces the "Accept weaker signals" switch. **`PositionTrust.swift` and `PositionTrust.cs` do not have this yet.**
+  - `NmeaGnssParser` keeps one entry per signal (NMEA 4.11 signal ID). Satellite counts and trust scores use `GnssStatusData.strongestSignals`, one entry per satellite.
+  - Signal bars: lock on OSNMA-authenticated Galileo satellites; the BeiDou label at 1207 MHz is B2.
+  - Settings, Receiver Configuration: C/N0 limit, Galileo only (`CFG-SIGNAL-*_ENA`, RAM layer, with `CFG-VALGET` readback) and cold start (`UBX-CFG-RST`). USB only.
+  - Warm start: the verified DSM-KROOT is saved and its signature is verified again with the local EUSPA key at start (at most 40 h old). It is not a trust anchor.
+- **Verified:** `testDebugUnitTest` (new tests for all of the above) and `assembleDebug`. Two field sessions replayed at the four limits: at 25 dB-Hz the first position of the terrace session comes after 4 min 19 s instead of 22 min 51 s, 1611 s with an approximate position (median offset 30 m, 95 % 150 m, maximum 539 m); the green positions do not change (55 s, maximum 31 m). In the other session green stays at 2.4 m median, 6.1 m maximum. The terrace session was also sent to the emulator over UDP: lights, locks, E1/E5b bars and warm start seen on screen.
+- **Published (2026-12-17, at the maintainer's request):** this build as `TRISAT-v2.5.1-debug.apk` and `trisat-latest.apk`, with a `release-info.json` written by hand (Android only). The site was then rebuilt and deployed: Android texts corrected (on-device OSNMA), the ADKD 12 claim removed, and the log charts and ESP32 SPI pinout of 2026-12-16 are now public. Rollback: `index.html.bak-20261217`.
+- **Not verified:** Galileo only and cold start on a real receiver; the green position light on a device (the UDP replay has no pseudoranges).
+
+
+### 2026-12-17 · Claude Code · Android: Signal Monitor block order, and analysis of the S22 field logs
+- **Changed:**
+  - `android`: Signal Monitor order is now position, signal strength, OSNMA authentication, raw signal monitor, reception per constellation, OSNMA reception, I/NAV receiver test. All card titles have the same style, and their badges are no longer cut off.
+  - `.gitignore`: `/field_logs/` holds the session logs of the field tests. They contain real positions: never commit them.
+- **Verified:** `testDebugUnitTest` and `assembleDebug`; order and titles seen on the Pixel 9 emulator (dark theme). First authenticated positions outdoors with the external receiver on the S22.
+- **Not verified:** the new order on a tablet.
+- **Field result:** beside a building, six satellites were authenticated within 6 minutes but only two stayed above 35 dB-Hz, so there was no position. Fixes with extreme PDOP (up to 400) were kilometres off; they are never green, but they are still shown as "weak geometry".
+- **Open idea, undecided:** position from three satellites plus height.
+
 ### 2026-12-16 · Google Antigravity (Gemini) · ESP32 hybrid bridge SPI transport, Galileo RAWX (`$PTRSRAWX`), unicast UDP & live flash
 - **Changed:**
   - `trisat_hw/esp32/esp32_hybrid_bridge/esp32_hybrid_bridge.ino`:

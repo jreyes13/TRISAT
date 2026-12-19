@@ -28,3 +28,9 @@ dist/
 *.apk
 /trisat_web/public/downloads/*.apk
 
+
+# Session logs from field tests: they contain real positions, never commit them
+/field_logs/
+
+# Public EUSPA/GSC Galileo documents (PDFs), local reference copies only
+/docs/EUSPA/

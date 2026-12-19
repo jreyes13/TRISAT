@@ -3,7 +3,8 @@
 This guide covers the SwiftUI app in `trisat_ios/` (one target for iPhone, iPad and macOS).
 It explains how to build and install it from Xcode, and the three ways to feed it a
 u-blox ZED-F9P: Wi-Fi UDP (works today), direct USB on a Mac (works today) and direct USB
-on an M-series iPad (planned, needs DriverKit).
+on an M-series iPad (works today with TRISAT's DriverKit driver and a paid developer account; see
+[`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md)).
 
 ## 1. What the iOS/iPadOS app verifies today
 
@@ -12,13 +13,19 @@ Be clear about this before a field test (AGENTS.md rule 2):
 | Capability | Windows (`trisat_win`) | iOS / iPadOS / macOS (`trisat_ios`) |
 | :--- | :--- | :--- |
 | Receive Galileo I/NAV pages, CRC-24Q check, GST | Yes | Yes |
-| OSNMA cryptography (ECDSA DSM-KROOT, TESLA chain, MAC tags) | Yes (`OsnmaLiveVerifier`) | Yes (`OsnmaLiveVerifier.swift`, CryptoKit) — **not yet tested on a device** |
+| OSNMA cryptography (ECDSA DSM-KROOT, TESLA chain, MAC tags) | Yes (`OsnmaLiveVerifier`) | Yes (`OsnmaLiveVerifier.swift`, CryptoKit) — verified live on an iPad Air M4 (2026-12-09 and 2026-12-11) |
 | Bitwise 40-bit cross-check against the Assisted OSNMA reference | Yes | Yes (needs internet) |
 | Position from OSNMA-authenticated ephemerides (`GalileoPvtSolver`) | Yes (needs UBX-RXM-RAWX) | Yes (`GalileoAuthenticatedPvt.swift`) — needs RAWX: iPad USB DriverKit, Mac USB, ESP32 Wi-Fi UDP (`$PTRSRAWX`), or the Windows/Python relay |
 
 The Swift code is a line-by-line port of the Windows engine, which was verified against
-live ZED-F9P captures. The Swift port itself was written without a Swift compiler and has
-not been run yet: the first Xcode build and the first outdoor session are its first test.
+live ZED-F9P captures. On 2026-12-11 the iPad (ZED-F9P on USB-C) verified the DSM-KROOT live
+and computed 75 Galileo-only authenticated fixes (median 3.9 m horizontal against the
+receiver's own fix); see the status block of [`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md).
+
+Since 2026-12-18 a saved session can be played back in the app (*Settings > Session Log Replay*): OSNMA, the start
+lights and the authenticated position run again on the log, with its own clock, labelled REPLAY. Checked on the Mac
+with the 2026-12-11 iPad log (same KROOT and first-fix times as in the field); installed on the iPad Air M4 but not
+yet tried there.
 
 How to arm it, in **Settings > OSNMA Trust Anchors (EUSPA XML)**:
 
@@ -119,9 +126,9 @@ arrives, try a phone hotspot or another router.
 
 ### Option C — `f9p_bridge.py` on a Mac/Linux/Windows computer
 
-`trisat_hw/zed_f9p/f9p_bridge.py` broadcasts NMEA as text but UBX frames as binary
-`RAW:` datagrams, which the iOS app does not decode. Only NMEA (position, satellites)
-reaches iOS this way; there is no OSNMA data. Use Option A or B for OSNMA.
+`trisat_hw/zed_f9p/f9p_bridge.py` enables SFRBX and RAWX on the receiver and broadcasts NMEA as text and each UBX frame
+as a binary `RAW:` datagram on UDP `:9090`. The app decodes those datagrams (`GnssTelemetryBridge.swift`), so live OSNMA
+and the authenticated position work over this path too.
 
 ### Do I need internet?
 
@@ -137,38 +144,15 @@ reaches iOS this way; there is no OSNMA data. Use Option A or B for OSNMA.
 
 ### Mac (Apple Silicon M-series or Intel)
 
-The macOS build of the same project already reads the receiver directly:
-`MacSerialPortManager.swift` opens `/dev/cu.usbmodem*` (ZED-F9P USB CDC) or
-`/dev/cu.usbserial*`, enables and decodes UBX-RXM-SFRBX pages and UBX-RXM-RAWX
-pseudoranges, so both live OSNMA and the authenticated position work. No driver is needed. Build with the
-**My Mac** destination, or use the dedicated `trisat_mac/` project:
+The macOS build of `trisat_ios` reads the receiver directly (`/dev/cu.usbmodem*`), with live OSNMA and the
+authenticated position. No driver is needed. See [MAC_GUIDE.md](MAC_GUIDE.md); use `trisat_ios`, not the older
+`trisat_mac/` copy.
 
-```sh
-xcodebuild -project trisat_mac/TRISAT.xcodeproj -scheme TRISAT -destination 'platform=macOS,arch=arm64' build
-```
+### iPad with an M-series chip (M1, M2, M4 or later)
 
-The M-series chip is not required on the Mac. It matters only for the iPad (below).
-
-### iPad with an M-series chip (M1, M2, M4 or later) — planned
-
-iPadOS gives apps no access to USB serial devices. The only route is a **DriverKit**
-extension (`.dext`) bundled with the app, which Apple supports only on M-series iPads.
-iPhones and A-series iPads cannot do this; use Wi-Fi.
-
-What is needed (details in [USB_DRIVERKIT_IPADOS.md](USB_DRIVERKIT_IPADOS.md)):
-
-1. A paid Apple Developer Program membership.
-2. A new DriverKit target in `TRISAT.xcodeproj` that matches the u-blox VID `0x1546` and
-   opens the CDC-ACM bulk endpoints, plus an `IOUserClient` that passes bytes to the app.
-3. The entitlements `com.apple.developer.driverkit`,
-   `com.apple.developer.driverkit.transport.usb` (with the VID) and, in the app,
-   `com.apple.developer.driverkit.communicates-with-drivers`. Development signing works on
-   your own iPad; App Store or TestFlight distribution needs Apple to grant the USB
-   transport entitlement.
-4. On the iPad, enable the driver once after installing (iPadOS lists app drivers in the
-   Settings app; see the activation section of the DriverKit guide).
-
-None of this is in the repository yet. Until it is, use Option A or B over Wi-Fi.
+TRISAT includes a DriverKit driver for u-blox receivers on USB-C. It needs a paid Apple Developer Program account and
+an install from Xcode, and it reached a Galileo-only authenticated fix on an iPad Air M4 on 2026-12-11. iPhones and
+A-series iPads cannot load DriverKit drivers; use Wi-Fi. Full guide: [USB_DRIVERKIT_IPADOS.md](USB_DRIVERKIT_IPADOS.md).
 
 ## 5. Field checklist for an iPhone/iPad test
 

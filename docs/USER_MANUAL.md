@@ -41,7 +41,9 @@ TRISAT is a **multiplatform GNSS intelligence solution** designed for **Galileo 
 
 On Android, the badge at the top right of every screen answers this: a neutral **FIX** is an ordinary position, a green **AUTH FIX** is an authenticated one, and a red **OSNMA FAILED** means that a tag did not match the navigation data: do not trust the position.
 
-On iPad, iPhone, Mac, Windows and Linux, a strip at the top of every screen answers it:
+On iPad, iPhone and Mac (since 2026-12-18) the same badge is at the top right of the *Dashboard* (**FIX**, **NO FIX**, **DEVICE** for the device location, **SIMULATED**, **AUTH FIX** or **OSNMA FAILED**). A red strip appears above every tab only when an OSNMA check has failed.
+
+On Windows and Linux, a strip at the top of every screen answers it:
 
 | Strip | Meaning |
 | :--- | :--- |
@@ -50,11 +52,12 @@ On iPad, iPhone, Mac, Windows and Linux, a strip at the top of every screen answ
 | Amber: POSITION AUTHENTICATION LOST | There was one, but not now. The second line gives the reason. Amber is also used for weak satellite geometry and inconsistent ranges. |
 | Red: OSNMA CHECK FAILED | A tag did not match the navigation data. Do not trust the position. |
 
-* **Start lights (Android).** The first authenticated position takes several minutes. In *Signal Monitor*, under *Galileo OSNMA Authentication*, a row of five lights, like the start of a Formula 1 race, shows the progress. The line below says what is missing and counts the time since the first Galileo page:
-  * **Five red:** nothing to authenticate. There is no Galileo OSNMA signal, or the EUSPA keys are not loaded; the text says which.
-  * **First light blinking orange:** there is a signal and the signed OSNMA root key is being received, with its percentage.
-  * **One to four orange:** one light per authenticated satellite, with its name (for example E05). The next one blinks.
-  * **Five green:** the position is authenticated. With four satellites it can still take a little longer, because good pseudoranges are needed too. The badge at the top right changes to **AUTH FIX**. The authenticated coordinates are on the Dashboard.
+* **Start lights (Android, iPad, iPhone, Mac).** The first authenticated position takes several minutes. In *Signal Monitor* (Android) or *Signal Proc.* (Apple), under *Galileo OSNMA Authentication*, six lights show the progress, with a timer and a line that says what is missing:
+  * **Key:** red without the signed OSNMA root key, blinking orange while it is received (with its percentage), green once it is verified. On Android a verified key is saved and its signature is checked again at the next start, so for up to 40 hours the app does not have to wait for it (not yet on Apple). On Apple the percentage advances in steps of up to 30 seconds.
+  * **Four satellites:** red without OSNMA, orange while OSNMA is received, green when authenticated: a tag verified in the last 5 minutes, or an OSNMA-authenticated ephemeris still valid (up to 4 h from its reference time), the same satellites the authenticated position may use. The "N of 4 satellites authenticated" line counts the same set, on every platform. Each shows the name of its satellite (for example E05).
+  * **Position:** red without a position; blue when there is one but it is not authenticated; orange when it uses at least one authenticated satellite, or is authenticated but only approximate; green when it is authenticated. Only then does the badge at the top right change to **AUTH FIX**.
+  * The lights are hidden for the device location and for simulated data, which are never authenticated.
+* **Signal bars (Android).** Each satellite has one bar per frequency (for example E1 and E5b). A lock in the first bar means that OSNMA authenticated the navigation data of that Galileo satellite.
 * **The trust percentage is not this answer.** On Android, the OSNMA score goes from 75 to 100 % when the navigation data of at least one satellite is authenticated. A position also needs at least four authenticated satellites with good pseudoranges, so it can come later, or not at all.
 * **Two positions.** *Position & Telemetry* and the map show the receiver's own position. The authenticated one is in the *OSNMA-Authenticated Position* card; the distance between both is shown with it.
 * **Limit.** OSNMA protects the navigation data, not the pseudoranges.
@@ -122,6 +125,10 @@ All hardware, telemetry, and constellation orbital controls are centralized in t
 3. **Bluetooth GNSS Receivers & Hardware USB Serial Ports:**
    * Dedicated BLE scanner listing discovered devices with RSSI metrics and single-tap connection.
    * On macOS: Direct POSIX `/dev/cu.usbserial*` (CH340 ESP32 bridge) and `/dev/cu.usbmodem*` (u-blox CDC) port selectors.
+4. **Session log replay (iPad, iPhone, Mac, since 2026-12-18).** *Settings > Session Log Replay* plays a TRISAT session log back through the live OSNMA verifier, the start lights and the authenticated position, at 1×, 4×, 16× or 60×, from a chosen start time. Pick a log saved on this device, or any TRISAT log (also from Windows or another iPad) with *Choose log file…*.
+   * The log's own clock drives every time check, so tags and the TESLA chain are verified again with the EUSPA keys on this device, as in the field. Without EUSPA keys nothing is authenticated.
+   * Replayed: `[RX]` NMEA sentences, `[INAV]` Galileo pages and `[RAWX]` epochs. Not replayed: simulated pages (`[INAV-SIMULATED]`) and the results written in the log (they are computed again).
+   * While it runs, a purple **REPLAY · NOT LIVE DATA** strip is shown above every tab with pause and stop, the badge reads **REPLAY · FIX** or **REPLAY · AUTH FIX**, live receivers, the UDP listener and the simulator are paused, and nothing is written to the session log (only two `[SYS] [REPLAY]` lines mark its start and end). Stop returns to live data with a fresh OSNMA session.
 
 ---
 
@@ -199,6 +206,8 @@ For configuration and monitoring on macOS without Windows, the open-source PyGPS
 
 ## 5. How to Test OSNMA on a Physical Device
 
+Step-by-step setup per platform: [Android](ANDROID_GUIDE.md), [iPad USB-C](USB_DRIVERKIT_IPADOS.md), [iPhone/iPad over Wi-Fi](IPAD_IPHONE_GUIDE.md), [Mac](MAC_GUIDE.md), [Windows](WINDOWS_GUIDE.md), [Linux](LINUX_GUIDE.md). This section is the detailed reference.
+
 ### Android Device (`trisat_android`):
 1. Build and install the APK:
    ```bash
@@ -274,15 +283,16 @@ The same external mode also listens to the ESP32 hybrid bridge on UDP port `9090
 
 * **What is protected:** OSNMA authenticates the navigation data (orbits, clocks, health). The pseudoranges are receiver measurements and are not cryptographically protected.
 * **The phone's clock matters:** the TESLA check compares the signal with the phone's time. Keep automatic date and time on. A recording replayed late does not authenticate.
-* **Accept weaker signals** lowers the minimum E1 C/N0 by 5 dB-Hz (from 35 with an external receiver, or 30 with the phone's antenna), at the cost of accuracy.
+* **Session Log Replay** (Android 2.5.3, iPad/iPhone/Mac): plays a recorded session log back and verifies its Galileo pages and pseudoranges again with the local EUSPA keys, on the log's clock. Everything replayed is marked **REPLAY · NOT LIVE DATA** and nothing replayed is written to the session log. On Android the replay starts cold and runs beside the live session; see `ANDROID_GUIDE.md` §6.
+* **Receiver Configuration → Weakest signal for the authenticated position** (Android): a slider from 20 (default) to 35 dB-Hz on E1, red at 20, orange in between and green from the strong threshold. Strong signals (from 35 with an external receiver, or 30 with the phone's antenna) can give a green position. If they are not enough, weaker ones down to this limit are used as well; that position is orange, marked as approximate. In a difficult place it was usually 20 to 30 m off and at worst more than 500 m. A position with very poor geometry (PDOP above 20) is discarded.
+* **Galileo only** and **Restart position (cold start)** (Android, u-blox on the USB-C port): the first makes the receiver track only Galileo, the second makes it forget its satellites and position and start again. They are not written to the receiver's permanent memory, so unplugging it restores its own configuration. They are not available through the ESP32, whose link is one-way.
 * **Session logs:** every run is saved in the app's private storage and contains your position. **Settings → Session Logs** saves a copy for the website's Log Analyzer.
 * **Dummy tags:** a satellite that is out of service can send tags that cover zeros instead of its data (COP = 0). TRISAT lists them as *Dummy tag*; they are neither an authentication nor an alarm.
+* **Delayed tags (ADKD 12, slow MAC):** besides the normal tags (ADKD 0 and 4, checked 30 seconds later with the next TESLA key), some satellites send tags over the same orbit and clock data that can only be checked with the key disclosed 5.5 minutes later (330 s). By then an attacker who replays the real signal a few minutes late could already know the normal keys and forge the normal tags, but not these ones. *Threat Analysis → Live OSNMA Verification* lists them as `ADKD=12` and counts them as "delayed ADKD 12" in the tag line. They appear about 6 minutes after the first authenticated tag. A failed one is an alarm like any other failed tag. They do not make the position green sooner: the lights and the authenticated position still use the normal tags. All platforms (Android, iPad/iPhone/Mac and Windows/Linux) check them.
 * **Status:** confirmed live on a Galaxy S22 with a ZED-F9P over USB-C (2026-12-15): 5 satellites, dual frequency, about 5 m from the receiver's own position horizontally. The S22's own chip delivers OSNMA data and raw measurements, but has not completed a DSM-KROOT yet.
 
-### iOS / macOS Target (`trisat_ios` / `trisat_mac`):
-1. Open `trisat_mac/TRISAT.xcodeproj` or `trisat_ios/TRISAT.xcodeproj` in Xcode.
-2. Build and run the app (`Cmd + R`).
-3. Connect the SXblue or u-blox ZED-F9P receiver over USB daemon or Bluetooth LE to stream raw Galileo I/NAV frames into the app.
+### iOS / iPadOS / macOS (`trisat_ios`):
+Use `trisat_ios/TRISAT.xcodeproj` for iPhone, iPad and Mac (`trisat_mac/` is an older copy without live OSNMA). See [MAC_GUIDE.md](MAC_GUIDE.md), [IPAD_IPHONE_GUIDE.md](IPAD_IPHONE_GUIDE.md) and [USB_DRIVERKIT_IPADOS.md](USB_DRIVERKIT_IPADOS.md).
 
 ---
 

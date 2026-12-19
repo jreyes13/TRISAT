@@ -23,6 +23,7 @@ This file provides high-level context for **TRISAT (Tri-band Real-time Integrity
 - `trisat_sdr/` — Python Dual-HackRF SDR engine (`E1 OSNMA`, `E6 HAS-UA`, Web UI `:8085`).
 - `docs/` — Technical manuals and architecture guides:
   - `docs/USER_MANUAL.md`
+  - Platform guides (one per platform, same structure: status, install, receiver, keys, authenticated fix, logs, troubleshooting): `docs/ANDROID_GUIDE.md`, `docs/MAC_GUIDE.md`, `docs/WINDOWS_GUIDE.md`, `docs/LINUX_GUIDE.md`, `docs/IPAD_IPHONE_GUIDE.md`
   - `docs/WEB_SERVER_GUIDE.md`
   - `docs/MULTIPLATFORM_USB_ARCHITECTURE.md`
   - `docs/USB_DRIVERKIT_IPADOS.md` (iPad USB-C driver, field-test status, troubleshooting)
@@ -38,7 +39,7 @@ This file provides high-level context for **TRISAT (Tri-band Real-time Integrity
 | **Windows** | Yes (via bridge) | `trisat_hw/zed_f9p/f9p_bridge.py` (`COM*` via `pyserial`) -> UDP `:9090` + `trisat_sdr` Web UI `:8085` |
 | **Linux** | Yes (via bridge) | `trisat_hw/zed_f9p/f9p_bridge.py` (`/dev/ttyACM*`, `/dev/ttyUSB*`) -> UDP `:9090` + `trisat_sdr` Web UI `:8085` |
 | **Android** | Yes (native USB-C OTG) | Android USB Host API (`UsbManager` + CDC-ACM bulk endpoints) in `trisat_android/` |
-| **iPadOS (M1/M2/M4+)** | Yes (DriverKit, development signing; not yet tested on hardware) | `TRISATUbloxDriver.dext` (USBDriverKit, CDC data interface, VID `0x1546`) + `IpadUsbGnssManager.swift` (IOKit user client, shared ring buffer). RTL-SDR via the third-party RTLBridge rtl_tcp server for the RF interference monitor (`RtlSdrInterferenceMonitor.swift`). M-series iPad only; **not supported on iPhone** |
+| **iPadOS (M1/M2/M4+)** | Yes (DriverKit, development signing; Galileo-only authenticated fix reached on an iPad Air M4, 2026-12-11) | `TRISATUbloxDriver.dext` (USBDriverKit, CDC data interface, VID `0x1546`) + `IpadUsbGnssManager.swift` (IOKit user client, shared ring buffer). RTL-SDR via the third-party RTLBridge rtl_tcp server for the RF interference monitor (`RtlSdrInterferenceMonitor.swift`). M-series iPad only; **not supported on iPhone** |
 | **iPhone (iOS)** | No (Apple restriction) | Wireless via ESP32 BLE (`TRISAT-GNSS-BLE`) or Wi-Fi UDP (`:9090`) |
 
 ---

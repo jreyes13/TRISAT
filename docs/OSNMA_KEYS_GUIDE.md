@@ -33,7 +33,9 @@ Galileo OSNMA authenticates E1-B I/NAV navigation data against spoofing using a 
 2. **ECDSA Public Key (`PKID`):** Verifies the signature on `DSM-KROOT` broadcast in Galileo I/NAV `HKROOT` bits.
 3. **TESLA Root Key ($K_{\text{ROOT}}$):** Extracted from the verified `DSM-KROOT`.
 4. **TESLA Key Chain ($K_i \to K_0$):** Each subframe discloses $K_i$, whose truncated hash must match the previously verified key $K_{i-1}$.
-5. **40-bit MACK Tags (`ADKD=0, 4, 12`):** Once $K_i$ is disclosed 30 seconds later, the receiver recomputes the HMAC-SHA-256 tag over the satellite's ephemeris, clock, and timing bits and compares it with the stored `MACK` tag.
+5. **40-bit MACK Tags (`ADKD=0, 4, 12`):** Once the key is disclosed, the receiver recomputes the HMAC-SHA-256 tag over the navigation bits received before the tag's subframe and compares it with the stored `MACK` tag:
+   * `ADKD=0` (ephemeris, clock and health, words 1-5) and `ADKD=4` (GST-UTC and GST-GPS time, words 6 and 10): the key of the next subframe, 30 seconds later.
+   * `ADKD=12` (slow MAC): the same data as `ADKD=0`, with the key disclosed ten subframes later (330 seconds after the tag's subframe starts). That key was still secret when the data was broadcast, so a replay of the signal delayed by up to about five minutes cannot produce valid tags: a delayed signal fails or never completes this check. TRISAT confirmed the 330-second delay on field recordings (304 tags authenticated, none failed).
 
 ---
 
