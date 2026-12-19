@@ -89,8 +89,9 @@ export const Downloads: React.FC = () => {
         <div className="relative z-10 space-y-2 max-w-3xl">
           <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">Downloads</h2>
           <p className="text-sm text-slate-300 leading-relaxed">
-            TRISAT for Android and Windows, plus a mirror of the EUSPA OSNMA trust files. iPhone, iPad and Mac builds are
-            compiled from source in Xcode (see <code>docs/IPAD_IPHONE_GUIDE.md</code>).
+            TRISAT for Android and Windows. iPhone, iPad and Mac builds are compiled from source in Xcode (see{' '}
+            <code>docs/IPAD_IPHONE_GUIDE.md</code>) and Linux with .NET (<code>trisat_linux/</code>). Every version
+            verifies OSNMA with the EUSPA trust files explained below.
           </p>
         </div>
       </div>
@@ -103,8 +104,9 @@ export const Downloads: React.FC = () => {
             <span>Android APK · v{android.version}</span>
           </h3>
           <p className="text-xs text-slate-300">
-            Android 9 to 15 (API 28+), debug sideload build{sizeText(android)}. Galileo I/NAV reception through the GNSS HAL, USB-C
-            OTG for u-blox receivers and the Assisted OSNMA bitwise cross-check (Android performs no OSNMA cryptography).
+            Android 9 to 15 (API 28+), debug sideload build{sizeText(android)}. With the EUSPA keys
+            loaded it verifies OSNMA on the device and computes a Galileo position from authenticated navigation data. Use a
+            u-blox ZED-F9P over USB-C OTG; with the phone&apos;s own chip it depends on the model.
           </p>
           <div className="flex flex-wrap gap-3">
             <a href={android.url} download={android.fileName} className={primaryButton}>
@@ -159,7 +161,8 @@ export const Downloads: React.FC = () => {
               The build is not code-signed, so SmartScreen may warn: choose More info, then Run anyway.
             </Step>
             <Step n={3} title="Load the EUSPA keys">
-              In the OSNMA panel load the two XML files below; the app checks the public key against the Merkle tree.
+              Download the two EUSPA XML files from the GSC portal (see below) and load them in the OSNMA panel; the app
+              checks the public key against the Merkle tree.
             </Step>
           </ol>
         </div>
@@ -172,51 +175,61 @@ export const Downloads: React.FC = () => {
           <span>EUSPA OSNMA trust files (PKID 2, applicable from 2025-12-10)</span>
         </h3>
         <p className="text-xs text-slate-300 leading-relaxed">
-          EUSPA OSNMA cryptographic files are <strong>not</strong> published as open downloads on this web page.
-          Human users should obtain the official <code>OSNMA_PublicKey_*.xml</code> and <code>OSNMA_MerkleTree_*.xml</code>{' '}
-          files directly from the{' '}
+          OSNMA needs two public files from EUSPA: the <code>OSNMA_PublicKey_*.xml</code> and the{' '}
+          <code>OSNMA_MerkleTree_*.xml</code>. The originals are on the{' '}
           <a
             className="text-cyan-400 underline"
             href="https://www.gsc-europa.eu/galileo/services/galileo-open-service-navigation-message-authentication-osnma/galileo-osnma-idd"
             target="_blank"
             rel="noopener noreferrer"
           >
-            official EUSPA / GSC Galileo OSNMA Portal
+            official EUSPA / GSC Galileo OSNMA portal
           </a>
-          .
+          . This page does not offer them as downloads; how each TRISAT version gets them:
         </p>
-        <div className="text-[11px] text-slate-400 font-mono break-all">Pinned Merkle root {euspa.merkleRoot}</div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-300">
           <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
-            <strong className="text-white flex items-center gap-2"><Apple className="w-4 h-4" /> In-App Fetch (iPhone / iPad / Mac)</strong>
+            <strong className="text-white flex items-center gap-2">
+              <Smartphone className="w-4 h-4" /> <Apple className="w-4 h-4" /> Android, iPhone, iPad and Mac
+            </strong>
             <p>
-              The TRISAT app can fetch the pinned trust files automatically via{' '}
-              <em>Settings → OSNMA Trust Anchors → Download from trisat.jreyes13.net</em>. The app recomputes the
-              Merkle root from the public key and only accepts files matching the root compiled into the app.
+              <em>Settings → OSNMA Trust Anchors → Download from trisat.jreyes13.net</em> fetches them in one tap, or{' '}
+              <em>Select EUSPA XML files</em> loads the files from the GSC portal. Either way the app recomputes the
+              Merkle root from the public key and accepts the files only if it matches the root built into the app,
+              so a tampered server cannot slip in a false key.
             </p>
           </div>
           <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
-            <strong className="text-white flex items-center gap-2"><ShieldCheck className="w-4 h-4" /> Manual Load &amp; Key Renewal</strong>
+            <strong className="text-white flex items-center gap-2"><Monitor className="w-4 h-4" /> Windows and Linux</strong>
             <p>
-              When EUSPA renews the keys or for Windows/Linux/SDR offline replay, download the official XMLs from the{' '}
-              <a
-                className="text-cyan-400 underline"
-                href="https://www.gsc-europa.eu/galileo/services/galileo-open-service-navigation-message-authentication-osnma/galileo-osnma-idd"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                GSC OSNMA portal
-              </a>{' '}
-              and load them manually in TRISAT.
+              Download both files from the GSC portal and load them in the OSNMA panel with{' '}
+              <em>Load EUSPA XML Keys</em>. The app checks that the public key is a leaf of the Merkle tree in the
+              file; it has no root built in, so use only the files from the GSC portal.
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
+            <strong className="text-white flex items-center gap-2"><FileCode className="w-4 h-4" /> SDR engine (offline replay)</strong>
+            <p>
+              Pass the GSC files on the command line:{' '}
+              <code>--merkle-tree OSNMA_MerkleTree.xml --public-key OSNMA_PublicKey.xml</code>.
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
+            <strong className="text-white flex items-center gap-2"><ShieldCheck className="w-4 h-4" /> When EUSPA renews the keys</strong>
+            <p>
+              A new public key under the same Merkle root is accepted by every version as soon as its files are
+              loaded (on Android and Apple, the button fetches it once this site is updated). A new Merkle root needs
+              a new app build on Android and Apple.
             </p>
           </div>
         </div>
+        <div className="text-[11px] text-slate-400 font-mono break-all">Merkle root built into the Android and Apple apps: {euspa.merkleRoot}</div>
       </div>
 
       <div className="text-[11px] text-slate-500 flex items-center gap-2">
         <CheckCircle2 className="w-3.5 h-3.5" />
         <FileCode className="w-3.5 h-3.5" />
-        <span>Check a download in PowerShell with <code>Get-FileHash &lt;file&gt;</code> and compare it with the SHA-256 shown.</span>
+        <span>Check a download with <code>Get-FileHash &lt;file&gt;</code> (Windows PowerShell) or <code>shasum -a 256 &lt;file&gt;</code> (macOS, Linux) and compare it with the SHA-256 shown.</span>
       </div>
     </div>
   );

@@ -1,9 +1,16 @@
-// Parser for TRISAT session logs (Windows / Linux / iPad / Mac apps).
+// Parser for TRISAT session logs (Android, iPhone / iPad / Mac, Windows and Linux apps).
 // Line format: `2026-12-08T08:05:08.123Z [CATEGORY] message`; lines starting with `#` are headers.
 // Everything runs in the browser: the log is never uploaded.
 
 import { calculateSatellitesAtTime } from '../core/orbitMath';
 import { ConstellationType } from '../types/gnss';
+import {
+  EphemerisCollector,
+  PlaybackData,
+  PlaybackFix,
+  classifyFix,
+  computeSkyTracks,
+} from './playbackData';
 
 export const CONSTELLATION_ORDER: ConstellationType[] = ['galileo', 'gps', 'beidou', 'glonass'];
 
@@ -135,6 +142,8 @@ export interface LogAnalysis {
   };
   milestones: Milestone[];
   alerts: { utc: number | null; text: string }[];
+  /** Time-tagged track and Galileo sky tracks for the session playback (null without any position). */
+  playback: PlaybackData | null;
 }
 
 const LINE_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s+\[([A-Z0-9_-]+)\]\s?(.*)$/;
@@ -208,6 +217,11 @@ export class LogAnalyzer {
   private osnmaBySvMap: Record<string, SvOsnmaSummary> = {};
   private lastStatus = '';
   private first: Record<string, { utc: number; detail?: string }> = {};
+  private ephemerides = new EphemerisCollector();
+  private inavTimes: Record<string, number[]> = {};
+  private playbackFixes: PlaybackFix[] = [];
+  private noFixEvents: { utc: number; text: string }[] = [];
+  private ephAuthEvents: { utc: number; prn: string; toe: number }[] = [];
 
   constructor(fileName: string) {
     this.a = {
@@ -257,6 +271,7 @@ export class LogAnalyzer {
       },
       milestones: [],
       alerts: [],
+      playback: null,
     };
   }
 
@@ -429,6 +444,11 @@ export class LogAnalyzer {
     }
     if (m[4] === 'OK') {
       io.crcOk++;
+      if (!simulated) {
+        (this.inavTimes[prn] ??= []).push(utc);
+        const hex = msg.trim().split(/\s+/).pop() ?? '';
+        this.ephemerides.addPage(Number(m[1]), hex);
+      }
       if (!simulated && m[2].toUpperCase() === 'GAL_E1') this.mark('inav', utc, `${prn} WT${m[3]}`);
     } else io.crcFail++;
   }
@@ -472,6 +492,8 @@ export class LogAnalyzer {
       }
       case 'EphemerisAuthenticated': {
         this.mark('eph', utc, msg.split(' · ')[1]);
+        const em = /\b(E\d{2}) IODnav \d+ toe (\d+)/.exec(msg);
+        if (em) this.ephAuthEvents.push({ utc, prn: em[1], toe: Number(em[2]) });
         const sv = /\b(E\d{2})\b/.exec(msg);
         if (sv) {
           this.constelSets.galileo.add(sv[1]);
@@ -503,6 +525,7 @@ export class LogAnalyzer {
     if (msg.startsWith('NO FIX')) {
       const reason = msg.split(' · ')[1] ?? 'unknown';
       inc(p.noFixReasons, reason);
+      this.noFixEvents.push({ utc, text: reason });
       return;
     }
     if (msg.startsWith('FIRST')) {
@@ -537,6 +560,17 @@ export class LogAnalyzer {
     const mode = parts.find((x) => /^E1[ +]/.test(x)) ?? '';
     if (mode) inc(p.modes, mode);
     this.authFixList.push({ utc, lat, lon, h, svs: svCount, mode, hOff: hOffVal });
+    const svList = /^\d+ SVs ([E\d,]+)/.exec(parts.find((x) => /^\d+ SVs/.test(x)) ?? '');
+    const pdopMatch = /PDOP ([\d.]+)/.exec(msg);
+    this.playbackFixes.push({
+      utc,
+      lat,
+      lon,
+      h,
+      svids: svList ? svList[1].split(',') : [],
+      cls: classifyFix(msg, pdopMatch ? Number(pdopMatch[1]) : null),
+      hOff: hOffVal,
+    });
     const b = this.ensureSec(utc);
     b.hasAuthFix = true;
     if (svCount > b.galAuthSvs) b.galAuthSvs = svCount;
@@ -545,6 +579,32 @@ export class LogAnalyzer {
       inc(p.consistency, cons);
       if (/FAILED/.test(cons)) this.alert(utc, `AUTH-PVT residual check FAILED · ${parts[0]}`);
     }
+  }
+
+  private buildPlayback(): PlaybackData | null {
+    const a = this.a;
+    if (a.firstUtc === null || a.lastUtc === null) return null;
+    if (this.playbackFixes.length === 0 && this.ggaTrack.length === 0) return null;
+    // One reference position is enough for azimuth/elevation: a few km of movement changes them by
+    // less than a tenth of a degree for satellites 23 000 km away.
+    const src = this.playbackFixes.length > 0
+      ? this.playbackFixes.map((f) => ({ lat: f.lat, lon: f.lon, h: f.h }))
+      : this.ggaTrack.map((g) => ({ lat: g.lat, lon: g.lon, h: g.alt }));
+    const med = (v: number[]) => [...v].sort((x, y) => x - y)[Math.floor(v.length / 2)];
+    const ref = { lat: med(src.map((x) => x.lat)), lon: med(src.map((x) => x.lon)), h: med(src.map((x) => x.h)) };
+    return {
+      startUtc: a.firstUtc,
+      endUtc: a.lastUtc,
+      fixes: this.playbackFixes,
+      receiver: this.ggaTrack.map((g) => ({ utc: g.utc, lat: g.lat, lon: g.lon })),
+      noFix: this.noFixEvents,
+      osnmaStatus: a.statusTransitions.map((t) => ({ utc: t.utc, text: t.status })),
+      ephAuth: this.ephAuthEvents,
+      inavTimes: this.inavTimes,
+      skyTracks: computeSkyTracks(this.ephemerides, ref, a.firstUtc, a.lastUtc, 10),
+      skyReference: ref,
+      ephemerisCount: this.ephemerides.count,
+    };
   }
 
   finish(): LogAnalysis {
@@ -643,6 +703,7 @@ export class LogAnalyzer {
       a.ggaPoints = this.ggaTrack.filter((_, i) => i % step === 0 || i === this.ggaTrack.length - 1);
     }
     a.authFixPoints = this.authFixList;
+    a.playback = this.buildPlayback();
 
     // Session durations
     const totalMs = a.firstUtc !== null && a.lastUtc !== null ? Math.max(0, a.lastUtc - a.firstUtc) : 0;

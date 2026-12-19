@@ -93,8 +93,9 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
             </div>
             <p className="text-slate-400">
               <code>trisat_android/</code> reads internal GNSS HAL (<code>TYPE_GAL_I</code>, AGC, RINEX) and external
-              u-blox receivers over USB-C OTG (<code>UsbManager</code>). Strongest OSNMA status:{' '}
-              <code>BITWISE_VERIFIED</code> (no local ECDSA/TESLA cryptography yet).
+              u-blox receivers over USB-C OTG (<code>UsbManager</code>). With the EUSPA keys loaded it
+              verifies OSNMA on the device (ECDSA, TESLA chain, ADKD 0/4/12 tags); otherwise the strongest status is{' '}
+              <code>BITWISE_VERIFIED</code>.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <a
@@ -309,12 +310,13 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
             </li>
             <li>
               Download both the <strong>Public Key XML</strong> and <strong>Merkle Tree XML</strong> matching your
-              observation date (on iPhone/iPad/Mac, the TRISAT app can also fetch its pinned copy internally from{' '}
-              <em>Settings → OSNMA Trust Anchors</em>; they are not exposed as open web downloads).
+              observation date (on Android, iPhone, iPad and Mac, the TRISAT app can also fetch them from{' '}
+              <em>Settings → OSNMA Trust Anchors</em> and accepts them only if they match the Merkle root built into the
+              app; they are not offered as open web downloads).
             </li>
             <li>
-              In TRISAT (Windows, Linux, macOS, iPadOS), local EUSPA XML files are the sole trust anchor. Offline
-              replay command:
+              In every TRISAT version (Android, iPhone, iPad, Mac, Windows, Linux), the local EUSPA XML files are the
+              sole trust anchor. Offline replay with the SDR engine:
             </li>
           </ol>
           <pre className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-emerald-300 overflow-x-auto">

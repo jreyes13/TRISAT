@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { FileSearch, Upload, ShieldCheck, ShieldAlert, ShieldQuestion, Clock, Lock, Satellite, MapPin, AlertTriangle, Compass, EyeOff } from 'lucide-react';
 import { analyzeFile, CONSTELLATION_ORDER, LogAnalysis, Stats } from './logAnalysis';
 import { LogSkyplot, SessionTimelineChart, TrajectoryPlot } from './LogCharts';
+import { SessionPlayback } from './SessionPlayback';
 
 const fmtUtc = (ms: number | null) => (ms === null ? '--' : new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z'));
 
@@ -256,6 +257,9 @@ export const LogAnalyzerPanel: React.FC = () => {
 
           {/* Interactive Horizontally-Scrollable Timeline */}
           <SessionTimelineChart series={a.timelineSeries} startUtc={a.firstUtc} />
+
+          {/* Session playback: track over time and Galileo sky tracks from the log's own ephemerides */}
+          {a.playback && <SessionPlayback pb={a.playback} />}
 
           {/* Trajectory Plot & Skyplot */}
           {(a.ggaPoints.length > 0 || a.authFixPoints.length > 0 || (a.skyComparison && a.skyComparison.expectedSvs.length > 0)) && (

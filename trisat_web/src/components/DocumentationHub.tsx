@@ -68,7 +68,8 @@ export const DocumentationHub: React.FC<DocumentationHubProps> = ({ onOpenDownlo
             <strong>DSM-KROOT</strong> is verified with <strong>ECDSA P-256</strong> against the local EUSPA
             Public Key XML (itself checked against the pinned Merkle Root). Each subsequent{' '}
             <strong>TESLA key</strong> is verified by SHA-256 hash chaining back to KROOT before any
-            navigation tag (ADKD 0 / 4 / 12) is accepted.
+            navigation tag is accepted: ADKD 0 / 4 with the next key, and the delayed ADKD 12 tags with the key
+            disclosed 330 s later, which a replay delayed by a few minutes cannot forge.
           </p>
         </div>
 
@@ -81,7 +82,8 @@ export const DocumentationHub: React.FC<DocumentationHubProps> = ({ onOpenDownlo
             Uses only <strong>OSNMA-authenticated Galileo ephemerides</strong> combined with{' '}
             <strong>UBX-RXM-RAWX</strong> pseudoranges (E1+E5b iono-free when dual-band is available,
             or E1 single-frequency). Requires at least 4 authenticated satellites with C/N0 ≥ 35 dB-Hz
-            (or optional 30 dB-Hz weak-signal mode on iPad/iOS) and runs residual consistency checks.
+            and runs residual consistency checks. Weaker signals are optional on iPad/iOS (30 dB-Hz); Android uses them
+            by default (from 20 dB-Hz, adjustable up to 35) but marks that position as approximate.
           </p>
         </div>
 
@@ -91,10 +93,10 @@ export const DocumentationHub: React.FC<DocumentationHubProps> = ({ onOpenDownlo
             <span>3. Honest Provenance &amp; Android</span>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Windows, Linux, macOS, and iPadOS/iOS perform full local OSNMA cryptography.{' '}
-            <strong>Android</strong> currently parses 29-byte <code>TYPE_GAL_I</code> pages and performs
-            only a 40-bit bitwise cross-check against Assisted OSNMA (<code>BITWISE_VERIFIED</code>),
-            not full cryptographic verification.
+            Windows, Linux, macOS, iPadOS/iOS and <strong>Android</strong> verify OSNMA locally with the EUSPA
+            keys. Without them, Android only compares 40 bits with Assisted OSNMA (<code>BITWISE_VERIFIED</code>).
+            OSNMA protects the navigation data, not the pseudoranges: the position is computed from authenticated
+            data, it is not an authenticated measurement.
           </p>
         </div>
       </div>

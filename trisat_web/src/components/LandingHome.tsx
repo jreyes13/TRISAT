@@ -72,7 +72,7 @@ export const LandingHome: React.FC<LandingHomeProps> = ({ onSelectTab }) => {
             Upload &amp; Analyze Session Log
           </h3>
           <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-            Drop a Windows, Linux, iPad or Mac session log to inspect startup, fix timing,
+            Drop an Android, iPhone, iPad, Mac, Windows or Linux session log to inspect startup, fix timing,
             constellation counts (Galileo first), Mission Planner sky comparison, and per-SV OSNMA
             authentication.
           </p>
@@ -236,7 +236,7 @@ export const LandingHome: React.FC<LandingHomeProps> = ({ onSelectTab }) => {
             <h3 className="text-base font-bold text-white">Multiplatform Clients</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
               Native clients for Windows, Linux, macOS, iPadOS (USB-C DriverKit + RTL-SDR monitor),
-              iOS, and Android (29-byte I/NAV bitwise cross-check).
+              iOS, and Android (on-device OSNMA verification, u-blox over USB-C).
             </p>
           </div>
         </div>
