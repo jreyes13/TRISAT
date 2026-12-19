@@ -1,5 +1,7 @@
 # TRISAT Linux Native Desktop Cockpit (`trisat_linux`)
 
+> **User guide:** install, receiver, EUSPA keys, authenticated position and troubleshooting are in [`docs/LINUX_GUIDE.md`](../docs/LINUX_GUIDE.md). This README covers the architecture.
+
 Native **Ubuntu / Linux** desktop application for **TRISAT** built with **.NET 8, Avalonia UI 11 (X11 / Wayland), Linux TTY Serial, BlueZ D-Bus, and `gpsd` / GeoClue2** — sharing the bit-exact GNSS/OSNMA/Assisted-OSNMA core (`Trisat.Core`) with `trisat_win` and providing full native access to Linux hardware and integrated launchers for **TRISAT-SDR** and **Septentrio SBF Replay**.
 
 ---

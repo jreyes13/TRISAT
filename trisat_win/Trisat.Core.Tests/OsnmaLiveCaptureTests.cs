@@ -61,6 +61,10 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         // Authentication expires when no fresh tag arrives for 5 minutes
         var later = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: lastArrival.AddMinutes(10));
         Assert.Empty(later.AuthenticatedSvids);
+        // ...but the authenticated ephemerides stay usable for the position, up to 4 h from toe
+        Assert.Equal(verifier.GetAuthenticatedEphemerides().Keys.OrderBy(k => k), later.UsableSvids);
+        Assert.NotEmpty(later.UsableSvids);
+        Assert.Empty(verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: lastArrival.AddHours(5)).UsableSvids);
     }
 
     [Fact]
@@ -187,6 +191,40 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         Assert.True(err < 0.05, $"position error {err:F3} m");
         Assert.Equal(AuthenticatedPvtMode.DualFrequencyIonoFree, fix.Mode);
         Assert.InRange(fix.ReceiverClockBiasM, clockBiasM - 0.05, clockBiasM + 0.05);
+    }
+
+    [Fact]
+    public void LatePagesInUsbBurst_DoNotDropTheCollectedDsmKroot()
+    {
+        // USB burst, as seen on the iPad on 2026-12-11: two pages without a time word arrive 5 s late and are placed by
+        // their arrival time in a later slot. The DSM-KROOT bytes collected so far must survive it: before 2026-12-18
+        // one wrong byte dropped them all, and this capture then ended without a verified KROOT.
+        var clock = new GstClockService();
+        clock.ApplyExternalNetworkUtc(DateTimeOffset.UtcNow.AddSeconds(-CapturePcClockAheadSeconds), "test (capture PC offset)");
+        var verifier = new OsnmaLiveVerifier(clock);
+        verifier.LoadEuspaXmlKeys(FixturePath(EuspaMerkleXml), FixturePath(EuspaPublicKeyXml));
+
+        var capture = LoadCapture().ToList();
+        const int burstAt = 120;
+        var start = capture[0].Arrival;
+        // One burst per satellite: its first two pages after 120 s arrive 5 s late (if neither carries a time word)
+        var moved = new HashSet<int>();
+        foreach (var svid in capture.Select(c => c.Page.Svid).Distinct())
+        {
+            var idx = capture.Select((c, i) => (c, i))
+                .Where(x => x.c.Page.Svid == svid && (x.c.Arrival - start).TotalSeconds >= burstAt)
+                .Select(x => x.i).Take(2).ToList();
+            if (idx.Count == 2 && idx.All(i => capture[i].Page.DecodedGst is null && capture[i].Page.DecodedTowOnly is null))
+                moved.UnionWith(idx);
+        }
+        var delivered = capture.Select((c, i) => moved.Contains(i) ? (Arrival: c.Arrival.AddSeconds(5.1), c.Page) : c)
+            .OrderBy(c => c.Arrival).ToList();
+        Assert.True(moved.Count >= 4, $"{moved.Count} pages moved");
+        foreach (var (arrival, page) in delivered)
+            verifier.IngestPage(page, nowUtcOverride: arrival);
+
+        var summary = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: delivered[^1].Arrival);
+        Assert.True(summary.HasVerifiedKroot, summary.DetailText);
     }
 
     [Fact]

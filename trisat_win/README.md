@@ -1,5 +1,7 @@
 # TRISAT Windows Native Desktop Cockpit (`trisat_win`)
 
+> **User guide:** install, receiver, EUSPA keys, authenticated position and troubleshooting are in [`docs/WINDOWS_GUIDE.md`](../docs/WINDOWS_GUIDE.md). This README covers the architecture.
+
 Native **Windows 10 / 11** desktop application for **TRISAT** built with **.NET 8, WPF, and Windows Runtime (WinRT)** — providing full native access to Windows hardware (`COM*` serial ports, WinRT Bluetooth Low Energy, Windows Location API, UDP/TCP telemetry sockets) and integrated launchers for **TRISAT-SDR** and **Septentrio SBF Replay**.
 
 ---

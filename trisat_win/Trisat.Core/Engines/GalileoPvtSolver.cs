@@ -25,7 +25,7 @@ public sealed class GalileoPvtSolver
     private const double RelativisticF = -4.442807309e-10;
     private const double FreqE1 = 1575.42e6;
     private const double FreqE5b = 1207.14e6;
-    private const double MaxEphemerisAgeSeconds = 4 * 3600;
+    internal const double MaxEphemerisAgeSeconds = 4 * 3600;
     private const int GpsToGstWeekOffset = 1024;
 
     public double ElevationMaskDeg { get; init; } = 10.0;
@@ -304,7 +304,7 @@ public sealed class GalileoPvtSolver
         ];
     }
 
-    private static double WrapWeek(double dt)
+    internal static double WrapWeek(double dt)
     {
         if (dt > 302_400) dt -= 604_800;
         else if (dt < -302_400) dt += 604_800;

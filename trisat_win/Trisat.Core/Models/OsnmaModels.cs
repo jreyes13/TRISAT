@@ -217,7 +217,18 @@ public sealed record OsnmaLiveSummary(
     int InconclusiveTags = 0,
     int ConsistentUnauthenticatedTags = 0,
     int InconsistentUnauthenticatedTags = 0,
-    int RejectedTeslaKeys = 0);
+    int RejectedTeslaKeys = 0,
+    // ADKD=12 (slow MAC) tags verified with the verified TESLA chain, and the satellites with one in the last 10 min
+    int VerifiedSlowMacTags = 0,
+    IReadOnlyList<int>? SlowMacSvids = null,
+    // Satellites whose OSNMA-authenticated ephemeris is still valid (healthy, within 4 h of toe): the authenticated
+    // position may use them even when their last verified tag is older than the 5 minutes of AuthenticatedSvids
+    IReadOnlyList<int>? EphemerisSvids = null)
+{
+    /// <summary>Satellites whose navigation data the authenticated position may use: counts use this set.</summary>
+    public IReadOnlyList<int> UsableSvids =>
+        AuthenticatedSvids.Concat(EphemerisSvids ?? []).Distinct().OrderBy(s => s).ToList();
+}
 
 public enum OsnmaLiveEventKind
 {

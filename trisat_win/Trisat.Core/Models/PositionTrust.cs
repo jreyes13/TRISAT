@@ -50,7 +50,7 @@ public sealed record PositionTrust(PositionTrustLevel Level, string Title, strin
             return new(PositionTrustLevel.Authenticated, AuthenticatedTitle, detail);
         }
 
-        int count = summary.AuthenticatedSvids.Count;
+        int count = summary.UsableSvids.Count;
         string reason =
             !summary.HasTrustedPublicKey ? "Load the EUSPA keys in Settings" :
             !summary.HasVerifiedKroot ? "Waiting for the signed OSNMA root key" :
