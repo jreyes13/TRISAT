@@ -11,6 +11,7 @@ struct MainTabView: View {
     #endif
     @StateObject private var rfMonitor = RtlSdrInterferenceMonitor()
     @State private var selectedTab: Int = 0
+    @AppStorage(ThemeMode.storageKey) private var themeRaw = ThemeMode.auto.rawValue
     #if os(iOS)
     @Environment(\.scenePhase) private var scenePhase
     #endif
@@ -31,11 +32,11 @@ struct MainTabView: View {
             OsnmaFailureBanner(viewModel: viewModel)
 
             TabView(selection: $selectedTab) {
-                // Tab 1: Dashboard
+                // Tab 1: Cockpit
                 DashboardView(viewModel: viewModel)
                     .tabItem {
                         Image(systemName: "gauge.with.needle.fill")
-                        Text("Dashboard")
+                        Text("Cockpit")
                     }
                     .tag(0)
 
@@ -43,7 +44,7 @@ struct MainTabView: View {
                 SignalProcessingView(viewModel: viewModel, telemetryBridge: telemetryBridge, bluetoothManager: bluetoothManager)
                     .tabItem {
                         Image(systemName: "waveform.path.ecg")
-                        Text("Signal Proc.")
+                        Text("Signal")
                     }
                     .tag(1)
 
@@ -51,7 +52,7 @@ struct MainTabView: View {
                 ThreatAnalysisView(viewModel: viewModel, telemetryBridge: telemetryBridge, rfMonitor: rfMonitor)
                     .tabItem {
                         Image(systemName: "exclamationmark.shield.fill")
-                        Text("Threat Analysis")
+                        Text("Threats")
                     }
                     .tag(2)
 
@@ -74,6 +75,8 @@ struct MainTabView: View {
             }
         }
         .accentColor(.cyan)
+        .preferredColorScheme((ThemeMode(rawValue: themeRaw) ?? .auto).colorScheme)
+        .modifier(NightFilter(active: themeRaw == ThemeMode.night.rawValue))
         #if os(iOS)
         .onChange(of: scenePhase) { _, phase in
             switch phase {

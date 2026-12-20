@@ -116,7 +116,7 @@ struct SessionReplayCard: View {
                     .cornerRadius(6)
             }
 
-            Text("Plays a TRISAT session log back through OSNMA, the start lights and the authenticated position, with the log's own clock. Signatures and tags are verified again with the EUSPA keys on this device. Replayed data is labelled REPLAY, live receivers are ignored meanwhile, and nothing is written to the session log.")
+            Text("Plays a TRISAT session log back through OSNMA, the start lights and the authenticated position, with the log's own clock. Signatures and tags are verified again with the public key on this device. Replayed data is labelled REPLAY, live receivers are ignored meanwhile, and nothing is written to the session log.")
                 .font(.tCaption2)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -203,7 +203,7 @@ struct SessionReplayCard: View {
                 warning("\(log.skippedSimulated) simulated pages are left out: simulated data is never replayed.")
             }
             if viewModel.euspaAnchors == nil {
-                warning("No EUSPA keys loaded: nothing can be authenticated. Load them in OSNMA Trust Anchors.")
+                warning("No public key loaded: nothing can be authenticated. Load them in OSNMA Trust Anchors.")
             }
 
             if replayer.isRunning {

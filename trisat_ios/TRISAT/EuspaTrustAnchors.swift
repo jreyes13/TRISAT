@@ -41,7 +41,7 @@ enum EuspaOsnmaXmlLoader {
         }
         if pk == nil { pk = tree?.embeddedPublicKey }
         guard let key = pk else {
-            throw EuspaXmlError(message: "No EUSPA public key found: load the Public Key XML (or a Merkle Tree XML that embeds it).")
+            throw EuspaXmlError(message: "No public key found: load the Public Key XML (or a Merkle Tree XML that embeds it).")
         }
 
         var verified = false
@@ -153,7 +153,7 @@ enum EuspaOsnmaXmlLoader {
         let pkType = all.first(where: { $0.named("PKType") || $0.named("PublicKeyType") })?
             .text.trimmingCharacters(in: .whitespacesAndNewlines) ?? "ECDSA P-256/SHA-256"
         guard let point = all.first(where: { $0.named("point") || $0.named("NPK") || $0.named("PublicKeyValue") || $0.named("Key") }) else {
-            throw EuspaXmlError(message: "No public key material (<point> or <NPK>) in the EUSPA XML file.")
+            throw EuspaXmlError(message: "No public key material (<point> or <NPK>) in the key file.")
         }
         let compressed = try normalizeToCompressedP256Hex(point.text.trimmingCharacters(in: .whitespacesAndNewlines))
         return PublicKeyInfo(publicKeyId: pkid, publicKeyType: pkType.isEmpty ? "ECDSA P-256/SHA-256" : pkType,
@@ -190,7 +190,7 @@ enum EuspaOsnmaXmlLoader {
                 return OsnmaHex.encode(key.compressedRepresentation)
             }
         }
-        throw EuspaXmlError(message: "Unsupported EUSPA public key encoding (only NIST P-256 is supported).")
+        throw EuspaXmlError(message: "Unsupported public key encoding (only NIST P-256 is supported).")
     }
 
     /// Confirms that the compressed point is on the P-256 curve.

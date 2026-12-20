@@ -47,7 +47,7 @@ struct PositionTrust: Equatable {
         let count = summary.usableSvids.count
         let reason: String
         if !summary.hasTrustedPublicKey {
-            reason = "Load the EUSPA keys in Settings"
+            reason = "Load the public key in Settings"
         } else if !summary.hasVerifiedKroot {
             reason = "Waiting for the signed OSNMA root key"
         } else if count < minSatellites {
@@ -109,7 +109,7 @@ struct AuthenticationLights: Equatable {
         if trust.level == .authenticated {
             hint = trust.detail
         } else if !summary.hasTrustedPublicKey {
-            hint = "Load the EUSPA keys in Settings"
+            hint = "Load the public key in Settings"
         } else if !hasSignal {
             hint = "No Galileo OSNMA signal: go outdoors, with a clear view of the sky"
         } else if !summary.hasVerifiedKroot {

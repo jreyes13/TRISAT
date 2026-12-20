@@ -5,6 +5,13 @@ struct SignalProcessingView: View {
     @ObservedObject var telemetryBridge: GnssTelemetryBridge
     @ObservedObject var bluetoothManager: BluetoothManager
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
+    /// One filter for the skyplot, the C/N0 bars and the position card (nil = all constellations).
+    @State private var selectedConstellation: GnssConstellation? = nil
+
+    private var filteredSatellites: [SatelliteInfo] {
+        guard let c = selectedConstellation else { return viewModel.displayedSatellites }
+        return viewModel.displayedSatellites.filter { $0.constellation == c }
+    }
 
     init(viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), bluetoothManager: BluetoothManager? = nil) {
         self.viewModel = viewModel
@@ -31,44 +38,43 @@ struct SignalProcessingView: View {
         } else {
             GeometryReader { geometry in
             let availableHeight = geometry.size.height
-            // Header (~110) + OSNMA lights (~95) + Row 1 (~255) + Spacing & padding (~45) = ~505
-            let dynamicCardHeight = isWideLayout ? max(260, availableHeight - 505) : 260
+            let dynamicCardHeight = isWideLayout ? max(260, availableHeight - 560) : 260
 
-            ScrollView(isWideLayout ? [] : .vertical) {
+            ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
                     // MARK: - Clean Read-Only Telemetry Header & Metrics
                     topMetricsHeader
 
-                    AuthenticationLightsCard(viewModel: viewModel)
-                        .padding(.horizontal, 16)
-
+                    // Order used most: skyplot, C/N0 bars, OSNMA start lights, position for the chosen constellation
                     if isWideLayout {
-                        // macOS & iPad: Clean 2x2 Grid Fitted to Desktop Screen
                         VStack(spacing: 12) {
-                            // ROW 1: Compact Open Skyplot + C/N0 SNR Bar Chart
                             HStack(alignment: .top, spacing: 14) {
                                 openSkyplotCard
                                     .frame(width: 260)
-
                                 snrBarChartCard
                                     .frame(maxWidth: .infinity)
                             }
-
-                            // ROW 2: NMEA Live Terminal + Galileo I/NAV Subframe Cards (Fills all remaining height)
+                            HStack(alignment: .top, spacing: 14) {
+                                AuthenticationLightsCard(viewModel: viewModel)
+                                    .frame(maxWidth: .infinity)
+                                FilteredPositionCard(viewModel: viewModel, selected: selectedConstellation)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            // NMEA Live Terminal + Galileo I/NAV Subframe Cards
                             HStack(alignment: .top, spacing: 14) {
                                 nmeaStreamCard(contentHeight: dynamicCardHeight)
                                     .frame(maxWidth: .infinity)
-
                                 galileoInavCard(contentHeight: dynamicCardHeight)
                                     .frame(maxWidth: .infinity)
                             }
                         }
                         .padding(.horizontal, 16)
                     } else {
-                        // Compact Vertical Flow
                         VStack(spacing: 14) {
                             openSkyplotCard
                             snrBarChartCard
+                            AuthenticationLightsCard(viewModel: viewModel)
+                            FilteredPositionCard(viewModel: viewModel, selected: selectedConstellation)
                             nmeaStreamCard(contentHeight: 260)
                             galileoInavCard(contentHeight: 260)
                         }
@@ -266,12 +272,12 @@ struct SignalProcessingView: View {
                     .fontWeight(.bold)
                     .foregroundColor(.secondary)
                 Spacer()
-                Text("\(viewModel.displayedSatellites.count) Sats")
+                Text("\(filteredSatellites.count) Sats")
                     .font(.scaled(size: 9, weight: .bold))
                     .foregroundColor(.cyan)
             }
 
-            SkyPlotView(satellites: viewModel.displayedSatellites, height: 195)
+            SkyPlotView(satellites: filteredSatellites, height: 195)
                 .padding(4)
         }
         .padding(12)
@@ -298,6 +304,7 @@ struct SignalProcessingView: View {
                     legendDot(label: "GPS", color: .orange)
                 }
             }
+            ConstellationFilterBar(satellites: viewModel.displayedSatellites, selected: $selectedConstellation)
 
             if viewModel.displayedSatellites.isEmpty {
                 VStack(spacing: 12) {
@@ -325,7 +332,7 @@ struct SignalProcessingView: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: true) {
                     HStack(alignment: .bottom, spacing: 10) {
-                        ForEach(viewModel.displayedSatellites) { sat in
+                        ForEach(filteredSatellites) { sat in
                             VStack(spacing: 4) {
                                 if sat.isDualFrequency {
                                     HStack(spacing: 2) {

@@ -16,7 +16,7 @@ struct OsnmaTrustAnchorsCard: View {
             HStack {
                 Image(systemName: viewModel.euspaAnchors == nil ? "key.slash" : "checkmark.seal.fill")
                     .foregroundColor(viewModel.euspaAnchors == nil ? .orange : .green)
-                Text("OSNMA Trust Anchors (EUSPA XML)")
+                Text("OSNMA Trust Anchors (public key)")
                     .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
@@ -29,7 +29,7 @@ struct OsnmaTrustAnchorsCard: View {
                     .cornerRadius(6)
             }
 
-            Text("Live authentication uses only the EUSPA Public Key and Merkle Tree files stored on this device. Download them from the TRISAT mirror (accepted only if they match the Merkle root built into this app), or get them from the Galileo Service Centre (GSC) and select both files at once.")
+            Text("Live authentication uses only the Public Key and Merkle Tree files stored on this device. Download them from the TRISAT mirror (accepted only if they match the Merkle root built into this app), or get them from the Galileo Service Centre (GSC) and select both files at once.")
                 .font(.tCaption2)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -40,8 +40,8 @@ struct OsnmaTrustAnchorsCard: View {
                     .font(.caption)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(viewModel.euspaAnchors == nil
-                         ? "No EUSPA keys loaded — live OSNMA is inactive"
-                         : "EUSPA keys active & saved on this device (auto-restored on launch)")
+                         ? "No public key loaded — live OSNMA is inactive"
+                         : "Public key active & saved on this device (auto-restored on launch)")
                         .font(.tCaption)
                         .fontWeight(.semibold)
                         .foregroundColor(viewModel.euspaAnchors == nil ? .orange : .green)
@@ -101,7 +101,7 @@ struct OsnmaTrustAnchorsCard: View {
             }
 
             HStack(spacing: 10) {
-                Button("Select EUSPA XML files") { showImporter = true }
+                Button("Select key files (XML)") { showImporter = true }
                     .buttonStyle(.bordered)
                     .tint(.cyan)
                 if viewModel.euspaAnchors != nil {
@@ -136,7 +136,7 @@ struct OsnmaTrustAnchorsCard: View {
 
     private func downloadFromMirror() async {
         isDownloading = true
-        importMessage = "Downloading EUSPA files..."
+        importMessage = "Downloading the key files..."
         defer { isDownloading = false }
         do {
             let files = try await EuspaKeyDownloader.fetch()
@@ -184,7 +184,7 @@ struct AuthenticatedPositionCard: View {
 
     private var badge: (text: String, color: Color) {
         guard let fix = viewModel.authenticatedFix else {
-            return viewModel.euspaAnchors == nil ? ("NO EUSPA KEYS", .gray) : ("NO AUTHENTICATED FIX", .gray)
+            return viewModel.euspaAnchors == nil ? ("NO PUBLIC KEY", .gray) : ("NO AUTHENTICATED FIX", .gray)
         }
         if fix.consistency == .failed { return ("RESIDUAL CHECK FAILED", .orange) }
         if viewModel.currentTime.timeIntervalSince(fix.receivedAt) > 10 { return ("STALE", .orange) }
@@ -223,7 +223,7 @@ struct AuthenticatedPositionCard: View {
                 HStack(spacing: 4) {
                     Image(systemName: "checkmark.seal.fill")
                         .foregroundColor(.green)
-                    Text("EUSPA keys loaded (PKID \(anchors.publicKeyId)\(anchors.merkleVerified ? ", Merkle verified" : ""))")
+                    Text("Public key loaded (PKID \(anchors.publicKeyId)\(anchors.merkleVerified ? ", Merkle verified" : ""))")
                         .foregroundColor(.green)
                 }
                 .font(.tCaption2)
@@ -298,7 +298,7 @@ struct OsnmaLiveEventsCard: View {
             if recent.isEmpty {
                 Text(summary.hasTrustedPublicKey
                      ? "No verification events yet (a DSM-KROOT takes a few minutes to assemble)."
-                     : "No EUSPA keys loaded: load them in Settings to authenticate on this device.")
+                     : "No public key loaded: load them in Settings to authenticate on this device.")
                     .font(.tCaption2)
                     .foregroundColor(.secondary)
             } else {

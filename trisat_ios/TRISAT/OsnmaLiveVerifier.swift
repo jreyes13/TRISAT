@@ -411,16 +411,16 @@ final class OsnmaLiveVerifier {
         } else if verifiedTags > 0 && !authSvids.isEmpty {
             s.status = .authenticated
             let list = authSvids.map { String(format: "E%02d", $0) }.joined(separator: ",")
-            s.detailText = "Live OSNMA authenticated (ECDSA P-256 + TESLA, local EUSPA key): \(verifiedTags) tag(s) and \(verifiedTeslaKeys) TESLA key(s) verified · authenticated SVs \(list)."
+            s.detailText = "Live OSNMA authenticated (ECDSA P-256 + TESLA, local public key): \(verifiedTags) tag(s) and \(verifiedTeslaKeys) TESLA key(s) verified · authenticated SVs \(list)."
         } else if hasAnyInavMessages || active > 0 {
             s.status = .unverified
             let anchor: String
             if hasVerifiedKroot {
                 anchor = "KROOT verified · \(verifiedTeslaKeys) TESLA key(s) verified · awaiting tags with complete navigation data"
             } else if publicKeyCompressedHex != nil {
-                anchor = "EUSPA public key loaded · assembling DSM-KROOT"
+                anchor = "Public key loaded · assembling DSM-KROOT"
             } else {
-                anchor = "Load the EUSPA XML files in Settings for live authentication"
+                anchor = "Load the public key files in Settings for live authentication"
             }
             let total = consistentUnauthenticatedTags + inconsistentUnauthenticatedTags
             let consistency = total > 0
@@ -895,7 +895,7 @@ final class OsnmaLiveVerifier {
             }
         }
         guard sigOk else {
-            recordKrootRejection(dsm, "ECDSA P-256 signature does not verify with the local EUSPA public key", now)
+            recordKrootRejection(dsm, "ECDSA P-256 signature does not verify with the local public key", now)
             return false
         }
 
@@ -923,7 +923,7 @@ final class OsnmaLiveVerifier {
         macFunction = mf
         hasVerifiedKroot = true
         record(.krootVerified,
-               "DSM-KROOT verified (ECDSA P-256 with local EUSPA PKID \(publicKeyId.map { String($0) } ?? "--")) · KROOT \(OsnmaHex.encode(kroot)) · WN_K \(wnK) TOWH_K \(towhK) · key \(keyBits) b · tag \(tagBits) b",
+               "DSM-KROOT verified (ECDSA P-256 with local public key PKID \(publicKeyId.map { String($0) } ?? "--")) · KROOT \(OsnmaHex.encode(kroot)) · WN_K \(wnK) TOWH_K \(towhK) · key \(keyBits) b · tag \(tagBits) b",
                now)
         onKrootActivated(sameChain: sameChain, now)
         return true

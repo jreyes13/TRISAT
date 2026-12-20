@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1000000000000000000C0004 /* FilteredPositionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000C0004 /* FilteredPositionCard.swift */; };
+		1000000000000000000C0003 /* CockpitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000C0003 /* CockpitView.swift */; };
+		1000000000000000000C0002 /* NavigationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000C0002 /* NavigationController.swift */; };
+		1000000000000000000C0001 /* NavModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000C0001 /* NavModel.swift */; };
+		1000000000000000000C0005 /* TrisatTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000C0005 /* TrisatTheme.swift */; };
 		100000000000000000000001 /* BluetoothManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000001 /* BluetoothManager.swift */; };
 		100000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* ContentView.swift */; };
 		100000000000000000000003 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000003 /* DashboardView.swift */; };
@@ -75,6 +80,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		2000000000000000000C0004 /* FilteredPositionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilteredPositionCard.swift; sourceTree = "<group>"; };
+		2000000000000000000C0003 /* CockpitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CockpitView.swift; sourceTree = "<group>"; };
+		2000000000000000000C0002 /* NavigationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationController.swift; sourceTree = "<group>"; };
+		2000000000000000000C0001 /* NavModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavModel.swift; sourceTree = "<group>"; };
+		2000000000000000000C0005 /* TrisatTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrisatTheme.swift; sourceTree = "<group>"; };
 		000000000000000000000120 /* TRISAT.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TRISAT.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000001 /* BluetoothManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothManager.swift; sourceTree = "<group>"; };
 		200000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -174,6 +184,11 @@
 				200000000000000000000017 /* Assets.xcassets */,
 				200000000000000000000035 /* Settings.bundle */,
 				200000000000000000000018 /* MiniMapView.swift */,
+				2000000000000000000C0004 /* FilteredPositionCard.swift */,
+				2000000000000000000C0003 /* CockpitView.swift */,
+				2000000000000000000C0002 /* NavigationController.swift */,
+				2000000000000000000C0001 /* NavModel.swift */,
+				2000000000000000000C0005 /* TrisatTheme.swift */,
 				200000000000000000000019 /* BuildInfo.swift */,
 				200000000000000000000020 /* BleDevicePickerSheet.swift */,
 				200000000000000000000021 /* MacSerialPortManager.swift */,
@@ -336,6 +351,11 @@
 				100000000000000000000015 /* TleDownloader.swift in Sources */,
 				100000000000000000000016 /* TRISATApp.swift in Sources */,
 				100000000000000000000018 /* MiniMapView.swift in Sources */,
+				1000000000000000000C0004 /* FilteredPositionCard.swift in Sources */,
+				1000000000000000000C0003 /* CockpitView.swift in Sources */,
+				1000000000000000000C0002 /* NavigationController.swift in Sources */,
+				1000000000000000000C0001 /* NavModel.swift in Sources */,
+				1000000000000000000C0005 /* TrisatTheme.swift in Sources */,
 				100000000000000000000019 /* BuildInfo.swift in Sources */,
 				100000000000000000000020 /* BleDevicePickerSheet.swift in Sources */,
 				100000000000000000000021 /* MacSerialPortManager.swift in Sources */,
@@ -512,6 +532,7 @@
 				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "TRISAT requires Bluetooth access to connect to external GNSS receivers.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "TRISAT requires location access to stream satellite telemetry and calculate position fixes.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TRISAT requires location access to stream satellite telemetry and calculate position fixes.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "TRISAT reads the phone tilt and barometer for the cockpit instruments. They are phone sensors, never authenticated.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "TRISAT requires local network access to receive UDP telemetry streams from external GNSS receivers and SDR engines.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -583,6 +604,7 @@
 				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "TRISAT requires Bluetooth access to connect to external GNSS receivers.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "TRISAT requires location access to stream satellite telemetry and calculate position fixes.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TRISAT requires location access to stream satellite telemetry and calculate position fixes.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "TRISAT reads the phone tilt and barometer for the cockpit instruments. They are phone sensors, never authenticated.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "TRISAT requires local network access to receive UDP telemetry streams from external GNSS receivers and SDR engines.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;

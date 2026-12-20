@@ -38,7 +38,7 @@ enum EuspaKeyDownloader {
             case .notVerified:
                 return "The Public Key does not verify against the downloaded Merkle tree. Files refused."
             case .rootMismatch(let root):
-                return "The mirror's Merkle root (\(root.prefix(12))...) differs from the root built into this app. EUSPA may have renewed the tree: load the new XML files by hand from the GSC website."
+                return "The mirror's Merkle root (\(root.prefix(12))...) differs from the root built into this app. The Merkle tree may have been renewed: load the new XML files by hand from the GSC website."
             }
         }
     }

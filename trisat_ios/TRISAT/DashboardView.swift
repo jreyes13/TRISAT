@@ -18,15 +18,9 @@ struct DashboardView: View {
         #endif
     }
 
-    /// Height given to the two dashboard columns so they fill the window, like the Windows
-    /// AdaptiveScrollViewer (star-sized rows, MinContentHeight). Below the minimum the page scrolls.
-    private func columnsHeight(for size: CGSize) -> CGFloat? {
-        #if os(macOS)
-        let headerAndPadding: CGFloat = 110
-        return max(size.height - headerAndPadding, 640)
-        #else
-        return nil
-        #endif
+    /// Square skyplot: as tall as its half of the window is wide (iPad portrait ≈ 400 pt, landscape and Mac larger).
+    private func skyPlotHeight(for width: CGFloat) -> CGFloat {
+        min(max((width - 32 - 14) / 2 - 24, 320), 640)
     }
 
     var body: some View {
@@ -36,41 +30,45 @@ struct DashboardView: View {
                     // Compact Desktop Header Banner
                     topHeaderBanner
 
+                    // Cockpit first (speed, track, altitude, accuracy, compass, map, GPX route, go-to).
+                    // The skyplot and the authenticated position live in Signal Processing; with device
+                    // location (mode 0) Signal Processing is in standby, so the TLE skyplot stays here.
                     if isWideLayout {
-                        let fillHeight = columnsHeight(for: geometry.size)
-                        // macOS & iPad 2-Column Side-by-Side Layout Fitted to Screen
-                        HStack(alignment: .top, spacing: 14) {
-                            // Left Column: Skyplot (fills the free height), Constellation Matrix
-                            VStack(spacing: 12) {
-                                skyPlotSection(height: fillHeight == nil ? 250 : nil)
-                                constellationSummaryGridSection
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: fillHeight == nil ? nil : .infinity, alignment: .top)
-
-                            // Right Column: Position Telemetry, DOP Geometry, Map (fills the free height)
-                            VStack(spacing: 12) {
-                                positionTelemetrySection
-                                if viewModel.selectedMode != 0 {
-                                    AuthenticatedPositionCard(viewModel: viewModel)
+                        // Full-width cockpit in rows, then the sky and position blocks side by side.
+                        // The page scrolls vertically; no block is squeezed into a narrow column.
+                        VStack(spacing: 14) {
+                            CockpitView(viewModel: viewModel, wide: true)
+                            HStack(alignment: .top, spacing: 14) {
+                                if viewModel.selectedMode == 0 {
+                                    skyPlotSection(height: skyPlotHeight(for: geometry.size.width))
+                                        .frame(maxWidth: .infinity, alignment: .top)
+                                    VStack(spacing: 12) {
+                                        positionTelemetrySection
+                                        constellationSummaryGridSection
+                                        dopGeometrySection
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .top)
+                                } else {
+                                    positionTelemetrySection
+                                        .frame(maxWidth: .infinity, alignment: .top)
+                                    VStack(spacing: 12) {
+                                        constellationSummaryGridSection
+                                        dopGeometrySection
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .top)
                                 }
-                                dopGeometrySection
-                                MiniMapView(coordinate: viewModel.currentCoordinate, mapHeight: fillHeight == nil ? 160 : nil)
                             }
-                            .frame(maxWidth: .infinity, maxHeight: fillHeight == nil ? nil : .infinity, alignment: .top)
                         }
-                        .frame(height: fillHeight)
                         .padding(.horizontal, 16)
                     } else {
-                        // Compact 1-Column Vertical Layout
                         VStack(spacing: 14) {
-                            skyPlotSection(height: 220)
+                            CockpitView(viewModel: viewModel)
                             positionTelemetrySection
-                            if viewModel.selectedMode != 0 {
-                                AuthenticatedPositionCard(viewModel: viewModel)
+                            if viewModel.selectedMode == 0 {
+                                skyPlotSection(height: 220)
                             }
                             constellationSummaryGridSection
                             dopGeometrySection
-                            MiniMapView(coordinate: viewModel.currentCoordinate)
                         }
                         .padding(.horizontal)
                     }
@@ -108,6 +106,7 @@ struct DashboardView: View {
 
                     // Quick Mode & Threat Status Pills
                     headerPills
+                    ThemeCycleButton()
                 }
             } else {
                 // iPhone: Clean 2-Row Vertical Layout (Prevents title squishing)
@@ -122,6 +121,7 @@ struct DashboardView: View {
                         Spacer()
 
                         headerPills
+                        ThemeCycleButton()
                     }
 
                     // Line 2: Full-width Title & Subtitle

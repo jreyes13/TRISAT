@@ -117,7 +117,7 @@ class GnssViewModel: ObservableObject {
     @Published var osnmaLiveSummary = OsnmaLiveSummary()
     @Published var osnmaLiveEvents: [OsnmaLiveEvent] = []
     @Published var euspaAnchors: EuspaTrustAnchors? = nil
-    @Published var euspaKeyStatusText: String = "No EUSPA keys loaded: live OSNMA authentication is off."
+    @Published var euspaKeyStatusText: String = "No public key loaded: live OSNMA authentication is off."
     // Galileo position computed only from OSNMA-authenticated ephemerides (pseudoranges from UBX-RXM-RAWX)
     @Published var authenticatedFix: AuthenticatedPositionFix? = nil
     @Published var authPvtStatusText: String = "Waiting for OSNMA-authenticated ephemerides and UBX-RXM-RAWX pseudoranges."
@@ -153,6 +153,17 @@ class GnssViewModel: ObservableObject {
     // Live Unfiltered Satellites from External Bridge / Hardware
     var liveBridgeSatellites: [SatelliteInfo] = []
     @Published var isSimulatedTelemetry = false
+
+    /// Cockpit position from the active source (device location in mode 0, receiver NMEA in modes 1-2).
+    @Published private(set) var navFix: NavFix? = nil
+    let navigation = NavigationController()
+    private var lastRmc: (speedMps: Double, courseDeg: Double?, at: Date)?
+    private var lastGstAccuracy: (h: Double, v: Double?, at: Date)?
+
+    private func publishNavFix(_ fix: NavFix) {
+        navFix = fix
+        navigation.onFix(fix, trust: positionTrust(now: currentTime), authFix: authenticatedFix, now: currentTime)
+    }
 
     // MARK: Session log replay state
 
@@ -255,7 +266,7 @@ class GnssViewModel: ObservableObject {
         EuspaKeyFileStore.clear()
         osnmaVerifier = OsnmaLiveVerifier()
         euspaAnchors = nil
-        euspaKeyStatusText = "No EUSPA keys loaded: live OSNMA authentication is off."
+        euspaKeyStatusText = "No public key loaded: live OSNMA authentication is off."
         authenticatedFix = nil
         firstAuthenticatedFixAt = nil
         firstOsnmaPageAt = nil
@@ -301,7 +312,7 @@ class GnssViewModel: ObservableObject {
         let authenticated = osnmaVerifier.currentAuthenticatedEphemerides()
         guard !authenticated.isEmpty else {
             authPvtStatusText = euspaAnchors == nil
-                ? "Load the EUSPA XML files in Settings: without them no ephemeris can be authenticated."
+                ? "Load the public key files in Settings: without them no ephemeris can be authenticated."
                 : "Pseudoranges received; no OSNMA-authenticated ephemeris yet (needs a verified DSM-KROOT and ADKD=0 tags)."
             logAuthPvtNoFix("no OSNMA-authenticated ephemeris", ephemerides: 0, at: epoch.receivedAt)
             return
@@ -615,6 +626,19 @@ class GnssViewModel: ObservableObject {
                 self.currentCoordinate = loc.coordinate
                 self.locationText = String(format: "%.6f° %@, %.6f° %@", abs(lat), latDir, abs(lon), lonDir)
                 self.accuracyText = String(format: "Acc: ±%.1f m | Alt: %.1f m (Live Location)", loc.horizontalAccuracy, loc.altitude)
+                if self.selectedMode == 0 {
+                    // CoreLocation: altitude is above mean sea level, ellipsoidalAltitude above WGS-84
+                    let hasAlt = loc.verticalAccuracy >= 0
+                    self.publishNavFix(NavFix(
+                        time: loc.timestamp, latitude: lat, longitude: lon,
+                        mslAltitudeM: hasAlt ? loc.altitude : nil,
+                        ellipsoidAltitudeM: hasAlt ? loc.ellipsoidalAltitude : nil,
+                        speedMps: loc.speed >= 0 ? loc.speed : nil,
+                        courseDeg: loc.course >= 0 ? loc.course : nil,
+                        horizontalAccuracyM: loc.horizontalAccuracy >= 0 ? loc.horizontalAccuracy : nil,
+                        verticalAccuracyM: hasAlt ? loc.verticalAccuracy : nil,
+                        satellitesInFix: nil, sourceLabel: "Device location", isSimulated: false))
+                }
                 self.updateSatellites()
             }
             .store(in: &cancellables)
@@ -711,6 +735,9 @@ class GnssViewModel: ObservableObject {
         if trimmed.contains("$GPGGA") || trimmed.contains("$GNGGA") {
             parseGgaSentence(trimmed)
         }
+        if trimmed.hasPrefix("$") && trimmed.count > 6 && trimmed.dropFirst(3).hasPrefix("RMC") {
+            parseRmcSentence(trimmed)
+        }
         if trimmed.contains("$GPGST") || trimmed.contains("$GNGST") {
             parseGstSentence(trimmed)
         }
@@ -774,6 +801,22 @@ class GnssViewModel: ObservableObject {
                 if selectedMode == 1 || !self.accuracyText.contains("DUAL-SDR") {
                     self.accuracyText = "Fix: \(fixTypeDesc) | Sats: \(numSats) | HDOP: \(hdopValue) | Alt: \(alt)m"
                 }
+                if fixQuality != "0" && !fixQuality.isEmpty {
+                    // NMEA GGA altitude is above mean sea level; + geoid separation = ellipsoidal height
+                    let msl = Double(alt)
+                    let sep = parts.count > 11 ? Double(parts[11]) : nil
+                    let now = currentTime
+                    let rmc = lastRmc.flatMap { now.timeIntervalSince($0.at) <= 3 ? $0 : nil }
+                    let gst = lastGstAccuracy.flatMap { now.timeIntervalSince($0.at) <= 3 ? $0 : nil }
+                    publishNavFix(NavFix(
+                        time: now, latitude: lat, longitude: lon, mslAltitudeM: msl,
+                        ellipsoidAltitudeM: msl.flatMap { m in sep.map { m + $0 } },
+                        speedMps: rmc?.speedMps, courseDeg: rmc?.courseDeg,
+                        horizontalAccuracyM: gst?.h, verticalAccuracyM: gst?.v,
+                        satellitesInFix: numSats > 0 ? numSats : nil,
+                        sourceLabel: selectedMode == 1 ? "External receiver" : "UDP receiver",
+                        isSimulated: isSimulatedTelemetry))
+                }
             }
         }
     }
@@ -791,8 +834,20 @@ class GnssViewModel: ObservableObject {
             }
             if let latE = Double(latErr), let lonE = Double(lonErr) {
                 self.gstLatLonErr = String(format: "Lat ±%.2fm, Lon ±%.2fm", latE, lonE)
+                let altE = parts.count > 8 ? Double(parts[8].components(separatedBy: "*")[0]) : nil
+                lastGstAccuracy = ((latE * latE + lonE * lonE).squareRoot(), altE, currentTime)
             }
         }
+    }
+
+    /// RMC: status A = valid; speed over ground in knots (field 7), true course (field 8).
+    func parseRmcSentence(_ line: String) {
+        let parts = line.components(separatedBy: "*")[0].components(separatedBy: ",")
+        guard parts.count >= 9, parts[2] == "A", let knots = Double(parts[7]) else {
+            lastRmc = nil
+            return
+        }
+        lastRmc = (knots * 0.514444, Double(parts[8]), currentTime)
     }
 
     func parseGsaSentence(_ line: String) {

@@ -47,7 +47,7 @@ struct SettingsView: View {
                 // Top Header Banner
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Settings & Hardware Configuration")
+                        Text("Settings")
                             .font(.tHeadline)
                             .bold()
                         Text("Select an operating mode to configure telemetry and constellation tracking")
@@ -55,9 +55,13 @@ struct SettingsView: View {
                             .foregroundColor(.secondary)
                     }
                     Spacer()
+                    ThemeCycleButton()
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
+
+                AppearanceSettingsCard(nav: viewModel.navigation)
+                    .padding(.horizontal, 16)
 
                 // MARK: - Central 3-Mode Primary Selector
                 modeSelectorHeader
@@ -836,6 +840,37 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
+        .background(Color.gray.opacity(0.08))
+        .cornerRadius(14)
+    }
+}
+
+
+/// Theme and units, shared by every screen. Same options as Android Settings › Appearance.
+struct AppearanceSettingsCard: View {
+    @ObservedObject var nav: NavigationController
+    @AppStorage(ThemeMode.storageKey) private var themeRaw = ThemeMode.auto.rawValue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Appearance").font(.headline)
+            Picker("Theme", selection: $themeRaw) {
+                ForEach(ThemeMode.allCases) { Text($0.rawValue).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            Text("Auto follows the system. Night is red on black, to keep night vision. The theme button in the header also changes it.")
+                .font(.caption).foregroundColor(.secondary)
+            Picker("Speed unit", selection: $nav.preferences.speedUnit) {
+                ForEach(SpeedUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Picker("Altitude unit", selection: $nav.preferences.altitudeUnit) {
+                ForEach(AltitudeUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.gray.opacity(0.08))
         .cornerRadius(14)
     }
