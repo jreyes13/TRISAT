@@ -5,8 +5,16 @@ enum class OsnmaStatus(
     val description: String
 ) {
     VERIFIED(
-        label = "VERIFIED",
-        description = "Galileo E1B cryptographic navigation message signature authenticated via Root Key."
+        label = "AUTHENTICATED (LIVE)",
+        description = "Galileo navigation data authenticated on this device: DSM-KROOT signature checked with the local EUSPA key, TESLA keys and tags verified."
+    ),
+    ASSISTED_AUTHENTICATED(
+        label = "AUTHENTICATED (ASSISTED)",
+        description = "Galileo E1B navigation data authenticated via Assisted OSNMA cryptographic material."
+    ),
+    BITWISE_VERIFIED(
+        label = "BITWISE VERIFIED (2s)",
+        description = "Live 40-bit Galileo OSNMA fields matched Assisted OSNMA reference station."
     ),
     UNAUTHENTICATED(
         label = "I/NAV RECEIVED - UNVERIFIED",
@@ -14,7 +22,7 @@ enum class OsnmaStatus(
     ),
     FAILED(
         label = "AUTH FAILED",
-        description = "Galileo cryptographic signature verification failed - potential message tampering."
+        description = "An OSNMA tag did not match the received navigation data, the bits disagreed with the Assisted OSNMA reference, or GST time spoofing was detected - potential spoofing or meaconing."
     ),
     SIMULATED(
         label = "SIMULATED",

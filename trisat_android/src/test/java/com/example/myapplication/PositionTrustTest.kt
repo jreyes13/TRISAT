@@ -1,0 +1,96 @@
+package com.example.myapplication
+
+import com.example.myapplication.data.gnss.osnma.AuthenticatedPositionFix
+import com.example.myapplication.data.gnss.osnma.AuthenticatedPvtMode
+import com.example.myapplication.data.gnss.osnma.AuthenticationLights
+import com.example.myapplication.data.gnss.engine.GstTime
+import com.example.myapplication.data.gnss.osnma.LiveOsnmaUiState
+import com.example.myapplication.data.gnss.osnma.OsnmaLiveSummary
+import com.example.myapplication.data.gnss.osnma.PositionTrust
+import com.example.myapplication.data.gnss.osnma.PositionTrustLevel
+import com.example.myapplication.data.gnss.osnma.PvtConsistency
+import com.example.myapplication.data.gnss.osnma.ReceiverFix
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PositionTrustTest {
+    private val authenticated = OsnmaLiveSummary(
+        hasTrustedPublicKey = true, hasVerifiedKroot = true, verifiedTags = 20, authenticatedSvids = listOf(5, 12, 16, 25)
+    )
+
+    private fun fix(at: Long, pdop: Double = 3.2, consistency: PvtConsistency = PvtConsistency.PASSED) = AuthenticatedPositionFix(
+        at, GstTime(1425, 228210), 0.0, 0.0, 0.0, 0.0, listOf(5, 12, 16, 25), AuthenticatedPvtMode.entries.first(),
+        pdop, 1.0, 1.0, 1.0, 4.7, 1.0, emptyList(), consistency
+    )
+
+    private fun level(state: LiveOsnmaUiState, now: Long = 0L, simulated: Boolean = false) =
+        PositionTrust.evaluate(state, simulated, now).level
+
+    @Test
+    fun authenticatedSatellitesAloneAreNotAnAuthenticatedPosition() {
+        val trust = PositionTrust.evaluate(LiveOsnmaUiState(summary = authenticated), false, 0L)
+        assertEquals(PositionTrustLevel.NOT_AUTHENTICATED, trust.level)
+        assertTrue(trust.detail.startsWith("4 satellites authenticated, no position"))
+    }
+
+    @Test
+    fun onlyARecentFixIsAuthenticated() {
+        val state = LiveOsnmaUiState(summary = authenticated, fix = fix(1_000L), firstFixAtMillis = 1_000L)
+        assertEquals(PositionTrustLevel.AUTHENTICATED, level(state, 11_000L))
+        assertEquals(PositionTrustLevel.CAUTION, level(state, 11_001L))
+        assertEquals("POSITION AUTHENTICATION LOST", PositionTrust.evaluate(state, false, 60_000L).title)
+        assertEquals(PositionTrustLevel.NOT_AUTHENTICATED, level(state, 1_000L, simulated = true))
+    }
+
+    @Test
+    fun failedChecksAreNeverGreen() {
+        assertEquals(PositionTrustLevel.CAUTION, level(LiveOsnmaUiState(summary = authenticated, fix = fix(0L, consistency = PvtConsistency.FAILED))))
+        assertEquals(PositionTrustLevel.CAUTION, level(LiveOsnmaUiState(summary = authenticated, fix = fix(0L, pdop = 20.0))))
+        assertEquals(PositionTrustLevel.ALERT, level(LiveOsnmaUiState(summary = authenticated.copy(failedTags = 1), fix = fix(0L))))
+    }
+
+    private fun lights(
+        state: LiveOsnmaUiState, now: Long = 0L, simulated: Boolean = false, receiver: ReceiverFix = ReceiverFix()
+    ) = AuthenticationLights.evaluate(state, PositionTrust.evaluate(state, simulated, now), receiver, simulated, now)
+
+    /** R, O, G or B for the key, the four satellites and the position. */
+    private fun colors(state: LiveOsnmaUiState, now: Long = 0L, receiver: ReceiverFix = ReceiverFix()) =
+        lights(state, now, receiver = receiver)!!.all.joinToString("") { it.color.name.take(1) }
+
+    @Test
+    fun startLightsFollowKeySatellitesAndPosition() {
+        assertEquals("RRRRRR", colors(LiveOsnmaUiState()))
+        val keys = LiveOsnmaUiState(summary = OsnmaLiveSummary(hasTrustedPublicKey = true))
+        assertEquals("RRRRRR", colors(keys))
+        val signal = keys.copy(
+            summary = keys.summary.copy(activeOsnmaSatellites = 2, receivingSvids = listOf(5, 12), krootPercent = 62),
+            firstPageAtMillis = 0L, lastPageAtMillis = 90_000L
+        )
+        assertEquals("OOORRR", colors(signal, 95_000L))
+        assertEquals("Key 62%", lights(signal, 95_000L)!!.key.label)
+        assertEquals(95L, lights(signal, 95_000L)!!.waitedSeconds)
+        val verified = signal.copy(summary = signal.summary.copy(hasVerifiedKroot = true, authenticatedSvids = listOf(12)))
+        assertEquals("GGORRR", colors(verified, 95_000L))
+        assertEquals(listOf("E12", "E05", "Sat 3", "Sat 4"), lights(verified, 95_000L)!!.satellites.map { it.label })
+        // No pages for more than one subframe: the key is kept
+        assertEquals("GRRRRR", colors(verified, 120_001L))
+        // The receiver's own position: blue, or orange when it uses an authenticated satellite
+        assertEquals("GGORRB", colors(verified, 95_000L, ReceiverFix(true, setOf(5))))
+        assertEquals("GGORRO", colors(verified, 95_000L, ReceiverFix(true, setOf(5, 12))))
+    }
+
+    @Test
+    fun greenPositionLightNeedsAnAuthenticatedPosition() {
+        val state = LiveOsnmaUiState(summary = authenticated.copy(activeOsnmaSatellites = 4), firstPageAtMillis = 0L, lastPageAtMillis = 0L)
+        assertEquals("GGGGGR", colors(state))
+        assertEquals("GGGGGG", colors(state.copy(fix = fix(0L))))
+        assertEquals("GGGGGO", colors(state.copy(fix = fix(0L, pdop = 15.0))))
+        assertEquals("GGGGGO", colors(state.copy(fix = fix(0L).copy(approximate = true))))
+        assertEquals("GGGGGR", colors(state.copy(fix = fix(0L, consistency = PvtConsistency.FAILED))))
+        assertEquals(PositionTrustLevel.CAUTION, level(state.copy(fix = fix(0L).copy(approximate = true))))
+        assertNull(lights(state.copy(fix = fix(0L)), simulated = true))
+        assertNull(lights(state.copy(summary = state.summary.copy(failedTags = 1), fix = fix(0L))))
+    }
+}

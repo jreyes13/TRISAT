@@ -227,6 +227,16 @@ class TrustScoringEngineTest {
         assertTrue(report.intelligenceLogs.any { it.tag == "DOP_EVAL" && it.severity == "WARNING" })
     }
 
+    @Test
+    fun testUnusedStrongerSignalDoesNotReplaceUsedSignalForGeometry() {
+        val horizon = cardinalRing(0f)
+        val zenith = horizon.first().copy(constellation = ConstellationType.GALILEO, elevationDegrees = 90f)
+        val stronger = zenith.copy(usedInFix = false, cn0DbHz = 58f, elevationDegrees = 0f)
+        val report = evaluateGeometry(horizon + stronger + zenith)
+        assertEquals(1f, requireNotNull(report.estimatedHdop), 1e-6f)
+        assertEquals(1.118034f, requireNotNull(report.estimatedVdop), 1e-5f)
+    }
+
     private fun cardinalRing(elevation: Float, firstSvid: Int = 1): List<SatelliteDetail> =
         listOf(0f, 90f, 180f, 270f).mapIndexed { index, azimuth ->
             SatelliteDetail(

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB GNSS receivers TRISAT opens through USB Host (CDC-ACM). 5446 = 0x1546, u-blox AG. -->
+<resources>
+    <usb-device vendor-id="5446" />
+</resources>

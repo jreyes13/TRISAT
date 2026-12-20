@@ -1,0 +1,260 @@
+import Foundation
+import Combine
+
+/// One line of a TRISAT session log that a replay feeds back into the app.
+nonisolated struct ReplayEntry: Sendable {
+    enum Payload: Sendable {
+        case nmea(String)
+        case inav(svid: Int, band: String, wordType: Int, hex: String)
+        case rawx(hex: String)
+    }
+    let time: Date
+    let payload: Payload
+}
+
+/// A session log read for replay: the lines the app can feed back, in time order, and what was left out.
+nonisolated struct ParsedSessionLog: Sendable {
+    var entries: [ReplayEntry] = []
+    var header: String?
+    var nmeaLines = 0
+    var galileoPages = 0
+    var rawxEpochs = 0
+    /// Simulated I/NAV pages (`[INAV-SIMULATED]`): never replayed, so simulated data can never look authenticated.
+    var skippedSimulated = 0
+
+    var start: Date? { entries.first?.time }
+    var end: Date? { entries.last?.time }
+    var duration: TimeInterval {
+        guard let s = start, let e = end else { return 0 }
+        return e.timeIntervalSince(s)
+    }
+}
+
+/// Reads the session logs written by `SessionLogWriter` (and by TRISAT for Windows, same format):
+/// `UTC timestamp [CATEGORY] message`. Replayed: `[RX]` NMEA sentences, `[INAV]` Galileo pages
+/// (`E25 GAL_E1 WT1 CRC OK <hex>`) and `[RAWX]` epochs in hex. Results (`[OSNMA]`, `[AUTH-PVT]`...) are not
+/// replayed: the app computes them again.
+nonisolated enum SessionLogParser {
+    static func parse(_ text: String) -> ParsedSessionLog {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let isoNoFraction = ISO8601DateFormatter()
+        isoNoFraction.formatOptions = [.withInternetDateTime]
+
+        var log = ParsedSessionLog()
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            var line = Substring(rawLine)
+            if line.first == "\u{FEFF}" { line = line.dropFirst() }
+            if line.hasPrefix("#") {
+                if log.header == nil { log.header = String(line.dropFirst().trimmingCharacters(in: .whitespaces)) }
+                continue
+            }
+            // "<timestamp> [<category>] <message>"
+            guard let firstSpace = line.firstIndex(of: " ") else { continue }
+            let stamp = String(line[..<firstSpace])
+            let rest = line[line.index(after: firstSpace)...]
+            guard rest.hasPrefix("["), let close = rest.firstIndex(of: "]") else { continue }
+            let category = rest[rest.index(after: rest.startIndex)..<close]
+            let message = rest[rest.index(after: close)...].trimmingCharacters(in: .whitespaces)
+            guard let time = iso.date(from: stamp) ?? isoNoFraction.date(from: stamp) else { continue }
+
+            switch category {
+            case "RX":
+                guard message.hasPrefix("$") else { continue }
+                log.entries.append(ReplayEntry(time: time, payload: .nmea(message)))
+                log.nmeaLines += 1
+            case "INAV":
+                // E25 GAL_E1 WT1 CRC OK <hex>
+                let f = message.split(separator: " ")
+                guard f.count >= 6, f[0].hasPrefix("E"), let svid = Int(f[0].dropFirst()), (1...36).contains(svid),
+                      f[2].hasPrefix("WT"), let wt = Int(f[2].dropFirst(2)) else { continue }
+                let band: String
+                switch f[1] {
+                case "GAL_E1": band = "E1-B"
+                case "GAL_E5B": band = "E5b-I"
+                default: continue
+                }
+                log.entries.append(ReplayEntry(time: time, payload: .inav(svid: svid, band: band, wordType: wt, hex: String(f[f.count - 1]))))
+                log.galileoPages += 1
+            case "INAV-SIMULATED":
+                log.skippedSimulated += 1
+            case "RAWX":
+                // Hex only; summary lines ("WN 1424 TOW ...") cannot be replayed
+                guard !message.isEmpty, message.count.isMultiple(of: 2),
+                      message.allSatisfy({ $0.isHexDigit }) else { continue }
+                log.entries.append(ReplayEntry(time: time, payload: .rawx(hex: message)))
+                log.rawxEpochs += 1
+            default:
+                continue
+            }
+        }
+        // Lines are written from several queues: keep the log's own time order (stable)
+        log.entries = log.entries.enumerated()
+            .sorted { $0.element.time != $1.element.time ? $0.element.time < $1.element.time : $0.offset < $1.offset }
+            .map(\.element)
+        return log
+    }
+}
+
+/// Plays a session log back through the live pipeline (OSNMA verifier, start lights, authenticated position)
+/// at 1x to 60x, with the log's own clock. While it runs, `GnssViewModel.isReplayActive` is true: live inputs are
+/// ignored, the UI is labelled REPLAY and nothing is written to the session log.
+final class SessionLogReplayer: ObservableObject {
+    enum State: Equatable {
+        case idle, loading, ready, playing, paused, finished
+    }
+
+    static let speeds: [Double] = [1, 4, 16, 60]
+
+    @Published private(set) var state: State = .idle
+    @Published private(set) var fileName: String?
+    @Published private(set) var log: ParsedSessionLog?
+    @Published private(set) var errorText: String?
+    /// Where playback starts, in seconds after the first line of the log.
+    @Published var startOffset: TimeInterval = 0
+    @Published var speed: Double = 1
+    /// Log time reached by the replay.
+    @Published private(set) var logTime: Date?
+
+    /// Called when a replay starts and when it stops (the UDP listener and the simulator are paused meanwhile).
+    var onBegin: (() -> Void)?
+    var onEnd: (() -> Void)?
+
+    private weak var viewModel: GnssViewModel?
+    private var timer: Timer?
+    private var index = 0
+    private var lastTick: Date?
+
+    init(viewModel: GnssViewModel) {
+        self.viewModel = viewModel
+    }
+
+    /// A replay is on screen (playing, paused or at its end).
+    var isRunning: Bool { state == .playing || state == .paused || state == .finished }
+
+    var progress: Double {
+        guard let log, let start = log.start, let t = logTime, log.duration > 0 else { return 0 }
+        return min(1, max(0, t.timeIntervalSince(start) / log.duration))
+    }
+
+    // MARK: Loading
+
+    func load(url: URL) {
+        guard !isRunning else { return }
+        state = .loading
+        errorText = nil
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            state = log == nil ? .idle : .ready
+            errorText = "Could not read \(url.lastPathComponent)."
+            return
+        }
+        let name = url.lastPathComponent
+        Task {
+            let parsed = await Task.detached(priority: .userInitiated) {
+                SessionLogParser.parse(String(decoding: data, as: UTF8.self))
+            }.value
+            if parsed.entries.isEmpty {
+                self.state = self.log == nil ? .idle : .ready
+                self.errorText = "\(name) has no NMEA, Galileo I/NAV or RAWX lines to replay."
+                return
+            }
+            self.log = parsed
+            self.fileName = name
+            self.startOffset = 0
+            self.logTime = nil
+            self.state = .ready
+        }
+    }
+
+    /// Session logs in the app's own log folder, newest first, without the one being written now.
+    static func savedLogs(excluding current: URL?) -> [URL] {
+        let dir = SessionLogWriter.defaultDirectory
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files
+            .filter { $0.pathExtension == "log" && $0.lastPathComponent != current?.lastPathComponent }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    // MARK: Playback
+
+    func play() {
+        switch state {
+        case .ready, .finished:
+            begin()
+        case .paused:
+            lastTick = Date()
+            state = .playing
+            startTimer()
+        default:
+            break
+        }
+    }
+
+    func pause() {
+        guard state == .playing else { return }
+        timer?.invalidate()
+        timer = nil
+        state = .paused
+    }
+
+    func stop() {
+        guard isRunning else { return }
+        timer?.invalidate()
+        timer = nil
+        state = log == nil ? .idle : .ready
+        logTime = nil
+        viewModel?.endReplay()
+        onEnd?()
+    }
+
+    private func begin() {
+        guard let log, let first = log.start, let viewModel else { return }
+        let start = first.addingTimeInterval(min(max(0, startOffset), log.duration))
+        index = log.entries.firstIndex { $0.time >= start } ?? log.entries.count
+        logTime = start
+        lastTick = Date()
+        onBegin?()
+        viewModel.beginReplay(fileName: fileName ?? "session log", at: start)
+        state = .playing
+        startTimer()
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+    }
+
+    private func tick() {
+        guard state == .playing, let log, let viewModel, let now = logTime else { return }
+        let wall = Date()
+        let elapsed = wall.timeIntervalSince(lastTick ?? wall)
+        lastTick = wall
+        let target = now.addingTimeInterval(elapsed * speed)
+        while index < log.entries.count, log.entries[index].time <= target {
+            let entry = log.entries[index]
+            index += 1
+            switch entry.payload {
+            case .nmea(let line):
+                viewModel.replayNmea(line, at: entry.time)
+            case .inav(let svid, let band, let wordType, let hex):
+                viewModel.replayInavPage(svid: svid, band: band, wordType: wordType, hex: hex, at: entry.time)
+            case .rawx(let hex):
+                viewModel.replayRawx(hex: hex, at: entry.time)
+            }
+        }
+        if index >= log.entries.count {
+            logTime = log.end
+            viewModel.advanceReplayClock(to: log.end ?? target)
+            timer?.invalidate()
+            timer = nil
+            state = .finished
+            return
+        }
+        logTime = target
+        viewModel.advanceReplayClock(to: target)
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "description": "Mirror of the EUSPA Galileo OSNMA trust files. Clients must verify the public key against the Merkle root they pin locally; this mirror is not a trust anchor.",
+  "issueDate": "2025-12-10T09:59:59Z",
+  "merkleTree": "OSNMA_MerkleTree_20251210100000_newPKID_2.xml",
+  "publicKey": "OSNMA_PublicKey_20251210100000_newPKID_2.xml",
+  "merkleRoot": "832E15EDE55655EAC6E399A539477B7C034CCE24C3C93FFC904ACD9BF842F04E",
+  "pkid": 2,
+  "sha256": {
+    "OSNMA_MerkleTree_20251210100000_newPKID_2.xml": "ED6092F600058CA382ECAC4FA92047BC96500235E3318D617EBF40C4E5B0638F",
+    "OSNMA_PublicKey_20251210100000_newPKID_2.xml": "A6FE581C01BC4C825353EAE517E21F1595A30B4931944F659586726857CDE59A"
+  }
+}

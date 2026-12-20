@@ -1,0 +1,195 @@
+"""Unit tests for TRISAT trajectory log parsing, server-side OSNMA verification, I/NAV ephemeris decoding, and fix classes."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import math
+import sys
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+WEB_DIR = Path(__file__).resolve().parents[1]
+ROOT_DIR = WEB_DIR.parent
+FIXTURES_DIR = ROOT_DIR / "trisat_win" / "Trisat.Core.Tests" / "Fixtures"
+
+if str(WEB_DIR) not in sys.path:
+    sys.path.insert(0, str(WEB_DIR))
+
+from pyhanko.pdf_utils.reader import PdfFileReader  # noqa: E402
+
+import certifier  # noqa: E402
+import osnma_verifier as ov  # noqa: E402
+import trajectory  # noqa: E402
+
+
+def _build_page_bytes_29_30_32(word_bytes: bytes) -> tuple[str, str, str]:
+    assert len(word_bytes) == 16
+
+    def put_bit(buf: bytearray, idx: int, val: int) -> None:
+        if val:
+            buf[idx >> 3] |= 1 << (7 - (idx & 7))
+
+    def get_bit(buf: bytes, idx: int) -> int:
+        return (buf[idx >> 3] >> (7 - (idx & 7))) & 1
+
+    b29 = bytearray(29)
+    put_bit(b29, 0, 0)
+    put_bit(b29, 1, 0)
+    for i in range(112):
+        put_bit(b29, 2 + i, get_bit(word_bytes, i))
+    put_bit(b29, 114, 1)
+    put_bit(b29, 115, 0)
+    for i in range(16):
+        put_bit(b29, 116 + i, get_bit(word_bytes, 112 + i))
+
+    b30 = bytearray(30)
+    put_bit(b30, 0, 0)
+    put_bit(b30, 1, 0)
+    for i in range(112):
+        put_bit(b30, 2 + i, get_bit(word_bytes, i))
+    put_bit(b30, 120, 1)
+    put_bit(b30, 121, 0)
+    for i in range(16):
+        put_bit(b30, 122 + i, get_bit(word_bytes, 112 + i))
+
+    b32_msb = bytearray(32)
+    put_bit(b32_msb, 0, 0)
+    put_bit(b32_msb, 1, 0)
+    for i in range(112):
+        put_bit(b32_msb, 2 + i, get_bit(word_bytes, i))
+    put_bit(b32_msb, 128, 1)
+    put_bit(b32_msb, 129, 0)
+    for i in range(16):
+        put_bit(b32_msb, 130 + i, get_bit(word_bytes, 112 + i))
+    b32 = bytearray(32)
+    for w in range(8):
+        for k in range(4):
+            b32[w * 4 + k] = b32_msb[w * 4 + 3 - k]
+
+    return b29.hex().upper(), b30.hex().upper(), b32.hex().upper()
+
+
+def _replay_fixture(csv_path: Path, clock_offset_s: float = 0.0) -> ov.OsnmaLiveVerifier:
+    anchors = ov.load_euspa_trust_anchors()
+    verifier = ov.OsnmaLiveVerifier(anchors, clock_offset_s=clock_offset_s)
+    for line in csv_path.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        ts_s, sv_s, hx = line.split(",")[:3]
+        utc_s = datetime.fromisoformat(ts_s.replace("Z", "+00:00")).timestamp() if ts_s.endswith("Z") else int(ts_s) / 1000.0
+        page = ov.parse_inav_page(int(sv_s), hx)
+        if page is not None:
+            verifier.ingest(page, utc_s)
+    return verifier
+
+
+class TestTrajectory(unittest.TestCase):
+    def test_inav_word_from_29_30_32_byte_layouts(self):
+        sample_word = bytes.fromhex("04AABBCCDDEEFF001122334455667788")
+        h29, h30, h32 = _build_page_bytes_29_30_32(sample_word)
+        self.assertEqual(trajectory.inav_word_from_page(h29), sample_word)
+        self.assertEqual(trajectory.inav_word_from_page(h30), sample_word)
+        self.assertEqual(trajectory.inav_word_from_page(h32), sample_word)
+        self.assertIsNone(trajectory.inav_word_from_page("DEADBEEF"))
+
+    def test_satellite_position_galileo_orbit_and_eccentric_e14(self):
+        nominal = trajectory.GalileoEphemeris(
+            svid=2, iod_nav=10, toe=400000.0, m0=0.5, e=0.0003, sqrt_a=5440.6,
+            omega0=1.0, i0=math.radians(56.0), omega=0.2, idot=0.0, omega_dot=-5e-9,
+            delta_n=3e-9, cuc=0.0, cus=0.0, crc=0.0, crs=0.0, cic=0.0, cis=0.0, healthy=True,
+        )
+        x, y, z = trajectory.satellite_position(nominal, 400300.0)
+        r_km = math.sqrt(x * x + y * y + z * z) / 1000.0
+        self.assertAlmostEqual(r_km, 29600.0, delta=60.0)
+
+        ecc = trajectory.GalileoEphemeris(
+            svid=14, iod_nav=11, toe=400000.0, m0=0.0, e=0.162, sqrt_a=5290.0,
+            omega0=1.0, i0=math.radians(50.0), omega=0.2, idot=0.0, omega_dot=-5e-9,
+            delta_n=3e-9, cuc=0.0, cus=0.0, crc=0.0, crs=0.0, cic=0.0, cis=0.0, healthy=False,
+        )
+        ex, ey, ez = trajectory.satellite_position(ecc, 400000.0)
+        er_km = math.sqrt(ex * ex + ey * ey + ez * ez) / 1000.0
+        self.assertTrue(22000.0 < er_km < 34000.0)
+
+        rx = trajectory.geodetic_to_ecef(50.0, 14.4, 250.0)
+        az, el = trajectory.azimuth_elevation(rx, 50.0, 14.4, (x, y, z))
+        self.assertTrue(0.0 <= az < 360.0)
+        self.assertTrue(-90.0 <= el <= 90.0)
+
+    def test_fix_classification_rules(self):
+        self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 3.2 · residual check passed", 3.2), "authenticated")
+        self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · approximate (weak signals) · PDOP 4.0", 4.0), "approximate")
+        self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 12.5 · no redundancy", 12.5), "weak-geometry")
+        self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 3.0 · residual check FAILED", 3.0), "inconsistent")
+
+    def test_euspa_anchors_and_all_three_capture_fixtures(self):
+        anchors = ov.load_euspa_trust_anchors()
+        self.assertTrue(anchors.merkle_verified)
+        self.assertEqual(anchors.public_key_id, 2)
+
+        v1 = _replay_fixture(FIXTURES_DIR / "zedf9p_e1b_sfrbx_live.csv", clock_offset_s=-7.7)
+        self.assertTrue(v1.has_verified_kroot)
+        self.assertGreaterEqual(v1.verified_tesla_keys, 7)
+        self.assertGreaterEqual(v1.verified_tags, 20)
+        self.assertEqual(v1.failed_tags, 0)
+
+        v2 = _replay_fixture(FIXTURES_DIR / "s22_zedf9p_inav_e18_dummy_tags.csv")
+        self.assertTrue(v2.has_verified_kroot)
+        self.assertEqual(v2.verified_tags, 47)
+        self.assertEqual(v2.failed_tags, 0)
+
+        v3 = _replay_fixture(FIXTURES_DIR / "s22_zedf9p_e1b_inav_slowmac.csv")
+        self.assertTrue(v3.has_verified_kroot)
+        self.assertEqual(v3.verified_tags, 70)
+        self.assertEqual(v3.verified_slow_mac_tags, 11)
+        self.assertEqual(v3.failed_tags, 0)
+
+    def test_refuses_simulated_or_unverified_kroot(self):
+        sim_log = (
+            b"# TRISAT Android 2.5.2\n"
+            b"2026-12-18T10:00:00.000Z [INAV-SIMULATED] E02 GAL_E1 WT1 CRC OK 00\n"
+            b"2026-12-18T10:00:01.000Z [AUTH-PVT] FIX 50.0,14.4,200.0 \xc2\xb7 4 SVs E02,E10,E11,E25 \xc2\xb7 PDOP 3.0\n"
+        )
+        with self.assertRaises(ValueError):
+            trajectory.parse_trajectory_log(sim_log)
+
+        # App claims KrootVerified and AUTH-PVT FIX, but there are no [INAV] pages -> server MUST refuse
+        lying_log = (
+            "# TRISAT Android 2.5.2\n"
+            "2026-12-18T10:00:00.000Z [OSNMA] KrootVerified: forged\n"
+            "2026-12-18T10:00:01.000Z [AUTH-PVT] FIX 50.0,14.4,200.0 · 4 SVs E02,E10,E11,E25 · PDOP 3.0\n"
+        ).encode("utf-8")
+        with self.assertRaises(ValueError):
+            trajectory.parse_trajectory_log(lying_log)
+
+    def test_server_recomputes_from_real_inav_fixture_and_builds_pdf(self):
+        # Build a synthetic session log using REAL [INAV] pages from zedf9p_e1b_sfrbx_live.csv
+        lines = ["# TRISAT Android 2.5.3"]
+        last_ts = ""
+        for row in (FIXTURES_DIR / "zedf9p_e1b_sfrbx_live.csv").read_text(encoding="utf-8").splitlines():
+            if not row or row.startswith("#"):
+                continue
+            ms_s, sv_s, hx = row.split(",")[:3]
+            ts_iso = datetime.utcfromtimestamp(int(ms_s) / 1000.0).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+            lines.append(f"{ts_iso} [INAV] E{int(sv_s):02d} GAL_E1 WT1 CRC OK {hx}")
+            last_ts = ts_iso
+        # Append an AUTH-PVT FIX at the end (using SVs authenticated in the capture: E03,E05,E13,E27)
+        lines.append(f"{last_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · 4 SVs E03,E05,E13,E27 · PDOP 3.2 · residual check passed")
+        raw = "\n".join(lines).encode("utf-8")
+
+        ev = trajectory.parse_trajectory_log(raw, clock_offset_s=-7.7)
+        self.assertTrue(ev["server_verified"])
+        self.assertEqual(ev["log_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertTrue(ev["kroot_verified"])
+        self.assertGreaterEqual(ev["tags_authenticated"], 20)
+        self.assertEqual(ev["auth_fix_count"], 1)
+
+        pdf = certifier.build_trajectory_pdf(ev, "TRAJTEST12345678", "https://trisat.jreyes13.net/verify/TRAJTEST12345678", "a" * 64)
+        reader = PdfFileReader(io.BytesIO(pdf))
+        self.assertEqual(len(reader.root["/Pages"]["/Kids"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

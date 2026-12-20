@@ -1,84 +1,111 @@
+#include <Arduino.h>
 #include <SPI.h>
 
 // =========================================================================
-// TRISAT - u-blox Live Sniffer & Bus Diagnostic Tool
+// TRISAT - u-blox ZED-F9P Live SPI Sniffer & Bus Diagnostic Tool
 // =========================================================================
-// Verified hardware wiring from PCB inspection:
-// PIN 5:  Pink Wire   --> u-blox PPS / Chip Select (CS)
-// PIN 18: White Wire  --> u-blox SPI Clock (SCK) / UART TX
-// PIN 19: Orange Wire --> u-blox SPI Data (MISO) / UART RX
+// Verified hardware wiring (LOLIN32 ESP32 <-> SparkFun GPS-RTK-SMA ZED-F9P,
+// D_SEL closed -> SPI mode):
+//   Black  : GND     <-> GND
+//   Red    : 3V      <-> 3V3
+//   Green  : GPIO 33 <-> CS      (SPI Chip Select, active LOW)
+//   Orange : GPIO 23 <-> RX/MOSI (SPI Master Out -> u-blox In)
+//   White  : GPIO 19 <-> TX/MISO (u-blox Out -> SPI Master In)
+//   Pink   : GPIO 18 <-> SCK     (SPI Clock)
 // =========================================================================
-#define PIN_CS   5
-#define PIN_SCK  18
-#define PIN_MISO 19
+#define PIN_SCK   18
+#define PIN_MISO  19
+#define PIN_MOSI  23
+#define PIN_CS    33
+
+static const uint8_t MON_VER_POLL[] = { 0xB5, 0x62, 0x0A, 0x04, 0x00, 0x00, 0x0E, 0x34 };
 
 void setup() {
   Serial.begin(115200);
   delay(1000);
   Serial.println("\n=============================================");
-  Serial.println("  TRISAT - u-blox Live Sniffer & Bus Diagnostic");
+  Serial.println("  TRISAT - u-blox Live SPI Sniffer & Diagnostic");
   Serial.println("=============================================");
 
   // 1. DIGITAL LOGIC LEVEL VOLTAGE CHECK
   pinMode(PIN_MISO, INPUT);
+  pinMode(PIN_MOSI, INPUT);
   pinMode(PIN_SCK, INPUT);
   pinMode(PIN_CS, INPUT);
 
   Serial.println("\n--- 1. DIGITAL LOGIC LEVEL CHECK (3.3V vs 0V) ---");
-  Serial.printf("Orange Wire (GPIO 19): %s [Level: %d]\n", 
-                digitalRead(PIN_MISO) ? "HIGH (3.3V detected - Line is alive!)" : "LOW (0V - Line unpowered or floating)", 
-                digitalRead(PIN_MISO));
-  Serial.printf("White Wire  (GPIO 18): %s [Level: %d]\n", 
-                digitalRead(PIN_SCK)  ? "HIGH (3.3V detected - Line is alive!)" : "LOW (0V - Line unpowered or floating)", 
-                digitalRead(PIN_SCK));
-  Serial.printf("Pink Wire   (GPIO 5) : %s [Level: %d]\n", 
-                digitalRead(PIN_CS)   ? "HIGH (3.3V detected - Line is alive!)" : "LOW (0V - Line unpowered or floating)", 
-                digitalRead(PIN_CS));
+  Serial.printf("White/Grey (GPIO 19 - TX/MISO): %s [Level: %d]\n",
+                digitalRead(PIN_MISO) ? "HIGH (3.3V)" : "LOW (0V)", digitalRead(PIN_MISO));
+  Serial.printf("Orange     (GPIO 23 - RX/MOSI): %s [Level: %d]\n",
+                digitalRead(PIN_MOSI) ? "HIGH (3.3V)" : "LOW (0V)", digitalRead(PIN_MOSI));
+  Serial.printf("Pink       (GPIO 18 - SCK)    : %s [Level: %d]\n",
+                digitalRead(PIN_SCK)  ? "HIGH (3.3V)" : "LOW (0V)", digitalRead(PIN_SCK));
+  Serial.printf("Green      (GPIO 33 - CS)     : %s [Level: %d]\n",
+                digitalRead(PIN_CS)   ? "HIGH (3.3V)" : "LOW (0V)", digitalRead(PIN_CS));
 
-  // 2. SYNCHRONOUS SPI BUS PROBE
-  Serial.println("\n--- 2. SYNCHRONOUS SPI BUS PROBE ---");
+  // 2. SYNCHRONOUS SPI BUS PROBE (UBX-MON-VER poll @ 1 MHz, Mode 0)
+  Serial.println("\n--- 2. SYNCHRONOUS SPI BUS PROBE (UBX-MON-VER) ---");
   pinMode(PIN_CS, OUTPUT);
   digitalWrite(PIN_CS, HIGH);
-  SPI.begin(PIN_SCK, PIN_MISO, 23, PIN_CS); // SCK=18, MISO=19, MOSI=23, CS=5
+  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS);
 
+  SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
   digitalWrite(PIN_CS, LOW);
   delayMicroseconds(50);
-  
-  Serial.print("First 32 bytes read over SPI: ");
-  bool foundData = false;
-  for (int i = 0; i < 32; i++) {
-    uint8_t b = SPI.transfer(0xFF);
-    Serial.printf("%02X ", b);
-    if (b != 0xFF && b != 0x00) foundData = true;
+  for (size_t i = 0; i < sizeof(MON_VER_POLL); i++) {
+    SPI.transfer(MON_VER_POLL[i]);
   }
   digitalWrite(PIN_CS, HIGH);
-  Serial.println();
+  SPI.endTransaction();
 
-  if (foundData) {
-    Serial.println("\n[*** SUCCESS ***] u-blox is actively answering over the SPI bus!");
+  delay(80);
+
+  SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
+  digitalWrite(PIN_CS, LOW);
+  delayMicroseconds(50);
+  int nonFF = 0;
+  Serial.print("SPI response (first 128 non-0xFF bytes): ");
+  for (int i = 0; i < 512; i++) {
+    uint8_t b = SPI.transfer(0xFF);
+    if (b != 0xFF) {
+      if (nonFF < 128) {
+        if (b >= 0x20 && b <= 0x7E) Serial.print((char)b);
+        else Serial.printf("[%02X]", b);
+      }
+      nonFF++;
+    }
+  }
+  digitalWrite(PIN_CS, HIGH);
+  SPI.endTransaction();
+  Serial.printf("\nTotal non-0xFF bytes: %d\n", nonFF);
+
+  if (nonFF > 0) {
+    Serial.println("[*** SUCCESS ***] u-blox ZED-F9P is answering over SPI!");
   } else {
-    Serial.println("\n[-] SPI bus idle or operating in UART mode.");
+    Serial.println("[-] No SPI response (check 3V3 power, CS=GPIO33, and D_SEL SPI jumper).");
   }
 
-  Serial.println("\n--- 3. LIVE TRANSITION PULSE MONITOR (GPIO 19) ---");
+  Serial.println("\n--- 3. CONTINUOUS SPI STREAM MONITOR ---");
 }
 
-unsigned long lastPrint = 0;
-unsigned long pulseCount19 = 0;
-
 void loop() {
-  // Count fast digital state transitions on GPIO 19 (Orange wire)
-  static int lastState = LOW;
-  int currentState = digitalRead(PIN_MISO);
-  if (currentState != lastState) {
-    pulseCount19++;
-    lastState = currentState;
+  SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
+  digitalWrite(PIN_CS, LOW);
+  delayMicroseconds(10);
+  int printed = 0;
+  for (int i = 0; i < 128; i++) {
+    uint8_t b = SPI.transfer(0xFF);
+    if (b != 0xFF) {
+      if (b == '\n' || b == '\r' || (b >= 0x20 && b <= 0x7E)) {
+        Serial.write(b);
+      }
+      printed++;
+    }
   }
+  digitalWrite(PIN_CS, HIGH);
+  SPI.endTransaction();
 
-  if (millis() - lastPrint > 2000) {
-    lastPrint = millis();
-    Serial.printf("[Monitor GPIO 19] Current Level: %d | Transitions/Activity in 2s: %lu\n", 
-                  digitalRead(PIN_MISO), pulseCount19);
-    pulseCount19 = 0;
+  if (printed == 0) {
+    delay(20);
   }
 }
