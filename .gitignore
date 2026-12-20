@@ -40,3 +40,14 @@ dist/
 /trisat_web/issued_pdfs/
 /trisat_web/trisat_certs.db
 /cert/
+
+# Personal IDE state and caches (never shared)
+xcuserdata/
+*.xcuserstate
+__pycache__/
+*.pyc
+/.idea/
+/trisat_android/.idea/
+
+# External functional audit (maintainer's material, in Spanish): local only
+/audit/
