@@ -29,39 +29,52 @@ trisat_hw/
 
 ## 1. ESP32 Hybrid Telemetry Bridge (`trisat_hw/esp32/esp32_hybrid_bridge`)
 
-The **ESP32 Hybrid Bridge** is the recommended wireless adapter for portable field testing with an iPhone or iPad. It bridges high-rate NMEA and binary Galileo navigation messages from the u-blox ZED-F9P across Bluetooth Low Energy and Wi-Fi.
+The **ESP32 Hybrid Bridge** is the recommended wireless adapter for portable field testing with an iPhone or iPad. It reads NMEA, binary Galileo E1 `UBX-RXM-SFRBX` (OSNMA), and Galileo `UBX-RXM-RAWX` (pseudoranges) from the u-blox ZED-F9P over **hardware SPI at 2 MHz** and bridges them across Wi-Fi UDP and Bluetooth Low Energy.
 
-### Hardware Specifications & Pinout:
-* **Microcontroller:** ESP32-D0WDQ6 DevKit (with CH340 or CP2102 USB UART).
-* **GNSS Receiver:** SparkFun GPS-RTK-SMA (u-blox ZED-F9P, firmware HPG 1.13+).
-* **Physical UART Wiring:**
-  * **ESP32 GPIO 19 (RX2)** $\leftarrow$ **u-blox TX1** (Orange wire)
-  * **ESP32 GPIO 18 (TX2)** $\to$ **u-blox RX1** (White wire)
-  * **GND** $\leftrightarrow$ **GND**
-  * **Baud Rate:** 115200 bps (8N1) with an expanded 4096-byte hardware ring buffer (`Serial2.setRxBufferSize(4096)`).
+### Hardware Specifications & Verified SPI Pinout:
+* **Microcontroller:** LOLIN32 / ESP32-D0WDQ6 DevKit (with CH340 or CP2102 USB-UART).
+* **GNSS Receiver:** SparkFun GPS-RTK-SMA (u-blox ZED-F9P, `FWVER=HPG 1.51` / `1.13+`) with **`D_SEL` closed (SPI mode)**.
+* **Physical SPI Wiring (photo-verified):**
+
+| Wire Color | ESP32 Pin | SparkFun ZED-F9P Pin | Signal / Role |
+| :--- | :--- | :--- | :--- |
+| **Black** | `GND` | `GND` | Common ground |
+| **Red** | `3V` | `3V3` | 3.3 V power from ESP32 |
+| **Green** | **`GPIO 33`** | `CS` | SPI Chip Select (active LOW) |
+| **Orange** | **`GPIO 23`** | `RX / MOSI` | SPI Master Out → u-blox In |
+| **White / Grey** | **`GPIO 19`** | `TX / MISO` | u-blox Out → SPI Master In |
+| **Pink** | **`GPIO 18`** | `SCK` | SPI Clock (`2 MHz`, Mode 0) |
+
+* **On-Boot Receiver Configuration:** Sends `UBX-CFG-VALSET` (RAM layer) and 3-byte `UBX-CFG-MSG` over SPI to enable `UBX + NMEA` output, standard NMEA (`GGA`, `GSA`, `GSV`, `RMC`, `GST`), `UBX-RXM-SFRBX`, and `UBX-RXM-RAWX` at 1 Hz on the SPI port.
 
 ### Transmission Protocols:
-1. **Bluetooth Low Energy (Nordic UART Service - NUS):**
+1. **Wi-Fi SoftAP & UDP (`:9090`) — Recommended for Live OSNMA + Authenticated Position:**
+   * SSID: `TRISAT-GNSS` | Password: `trisat4ever` (up to 4 concurrent clients by default).
+   * **Unicast Registration (`TRISAT_PING`):** Listens for `"TRISAT_PING"` packets from iOS/iPadOS/macOS clients on `192.168.4.1:9090` and streams unicast UDP to up to 4 registered clients (avoiding iOS Wi-Fi power-save broadcast drops and duplicate reception). Falls back to subnet broadcast (`192.168.4.255:9090`) when no unicast client is registered.
+   * Streams all raw NMEA sentences, every Galileo E1 I/NAV page (`$GALINAV`, word type from bits `29..24`, `sigId 0/1` only), and Galileo-only `UBX-RXM-RAWX` epochs (`$PTRSRAWX,<hex>*CS`, capped at 22 measurements / 11 dual-frequency SVs so every UDP datagram stays ≤ 1454 B without IP fragmentation).
+2. **Bluetooth Low Energy (Nordic UART Service - NUS):**
    * Service UUID: `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`
    * RX Char UUID: `6E400002-B5A3-F393-E0A9-E50E24DCCA9E`
    * TX Char UUID: `6E400003-B5A3-F393-E0A9-E50E24DCCA9E`
-   * Advertises as: `TRISAT-GNSS-BLE`
-   * **Paced Galileo I/NAV Delivery:** Demodulates binary `UBX-RXM-SFRBX` frames (Class `0x02`, ID `0x13`) from the u-blox receiver and formats `$GALINAV` sentences. Transmits **1 subframe every 1200 ms** over BLE with 4 ms inter-chunk pacing to guarantee zero packet drops in the iOS CoreBluetooth stack.
-   * **Filtered NMEA Stream:** Forwards essential `$GNGGA`, `$GAGSV`, and `$GPGSV` sentences over BLE to maintain high responsiveness.
-2. **Wi-Fi SoftAP & UDP Broadcast:**
-   * SSID: `TRISAT-GNSS`
-   * Password: `trisat4ever`
-   * Broadcast Target: `192.168.4.255:9090`
-   * Streams all raw NMEA sentences and `$GALINAV` frames via UDP datagrams.
-3. **USB Serial Monitor:**
-   * Concurrent USB mirror at 115200 bps for debugging on Mac or PC.
+   * Advertises as: `TRISAT-GNSS-BLE` (supports both Arduino-ESP32 `4.x` `BLEStream` and `2.x`/`3.x` `BLEDevice`).
+   * **Paced Galileo I/NAV Delivery:** Transmits **1 `$GALINAV` frame every 1200 ms** over BLE with 4 ms inter-chunk pacing to prevent iOS CoreBluetooth queue saturation (no `$PTRSRAWX` over BLE).
+   * **Filtered NMEA Stream:** Forwards essential `$GNGGA`, `$GNRMC`, `$GAGSV`, and `$GPGSV` sentences over BLE.
+3. **USB Serial Monitor (`115200 bps`):**
+   * Live NMEA echo, `[GALILEO I/NAV]` / `[GALILEO RAWX]` summaries, `[UDP]` client registration logs, and a 5-second `[STAT]` diagnostic heartbeat (`SPI rx`, NMEA/UBX/I/NAV/RAWX counts, UDP/BLE clients).
 
-### Flashing Instructions (Arduino IDE):
-1. Install the **ESP32 Board Package** in Arduino IDE (`esp32 by Espressif Systems`).
+### Flashing Instructions (Arduino IDE / `arduino-cli`):
+1. Install the **ESP32 Board Package** (`esp32 by Espressif Systems`, verified on `4.0.0`) and the **CH340** USB-UART driver on Windows if needed (`VID 1A86 / PID 7523`).
 2. Open [`esp32_hybrid_bridge/esp32_hybrid_bridge.ino`](esp32_hybrid_bridge/esp32_hybrid_bridge.ino).
 3. Select Board: **ESP32 Dev Module**.
-4. Select Port: `/dev/cu.usbserial-*` (or `/dev/cu.wchusbserial*`).
-5. Upload the sketch.
+4. Set **Tools → Partition Scheme → `Huge APP (3MB No OTA/1MB SPIFFS)`** *(required because Wi-Fi + BLE exceed the default 1.3 MB app partition)*.
+5. Set **Tools → Upload Speed → `115200`** *(recommended on CH340 boards; `921600` can drop stub sync on CH340)*.
+6. Select Port: `COM*` (Windows) or `/dev/cu.usbserial-*` / `/dev/cu.wchusbserial*` (macOS) and upload.
+
+CLI equivalent:
+```bash
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app trisat_hw/esp32/esp32_hybrid_bridge
+arduino-cli upload  --fqbn esp32:esp32:esp32:PartitionScheme=huge_app,UploadSpeed=115200 --port COM4 trisat_hw/esp32/esp32_hybrid_bridge
+```
 
 ---
 
@@ -76,13 +89,7 @@ Used for direct USB-C connection between the SparkFun ZED-F9P board and a Mac or
   ```
   Requests NMEA GSV, GGA, RMC, GSA, GST, and `UBX-RXM-SFRBX` output on the connected USB port. The bridge forwards complete NMEA sentences and checksum-validated UBX packets to UDP port `9090` on localhost and the local network. Each UBX datagram starts with `RAW:`.
 
-* **Decoded Galileo I/NAV output:** Add `--emit-galinav` for consumers that support the following layout. The bridge keeps sending the original `RAW:` packets and sends a second datagram for each nominal E1-B or E5b-I `RXM-SFRBX` v2 page pair that passes the Galileo CRC-24Q check.
-
-  ```text
-  $GALINAV,<svid>,<word_type>,<60 hex digits>,<E1-B or E5b-I>*<checksum>
-  ```
-
-  The hex contains the two 120-bit page parts in transmission order, including their tail bits. The sentence checksum covers the ASCII body. CRC verification checks the I/NAV bits and leaves OSNMA authentication separate. The option is off by default because the current Apple I/NAV display assumes the legacy payload layout.
+* **Optional Galileo I/NAV relay:** Add `--emit-galinav` alongside `--port` and `--baud` for text-only consumers. Each nominal SFRBX v2 pair that passes CRC-24Q adds one UDP sentence. E1-B uses `$GALINAV,<svid>,<word_type>,<hex>*<checksum>` and E5b-I uses `$GALE5,GAL_E5B,<svid>,<word_type>,<hex>*<checksum>`. The 64 hex digits preserve all eight little-endian SFRBX words including padding. CRC checks transmission integrity only. The original `RAW:` stream remains available. Leave the option off for receivers already decoding binary frames to avoid duplicate ingestion. Tested with recorded or constructed input only.
 
 * **Test without a receiver:**
   ```bash

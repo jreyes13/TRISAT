@@ -1,6 +1,15 @@
 *.iml
 .gradle
 /local.properties
+node_modules/
+dist/
+.vite/
+*.apk
+/trisat_web/public/downloads/*.apk
+/trisat_web/public/downloads/*.zip
+/trisat_web/public/downloads/*.exe
+/trisat_web/public/downloads/release-info.json
+
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -13,3 +22,21 @@
 .externalNativeBuild
 .cxx
 local.properties
+node_modules/
+dist/
+.vite/
+*.apk
+/trisat_web/public/downloads/*.apk
+
+
+# Session logs from field tests: they contain real positions, never commit them
+/field_logs/
+
+# Public EUSPA/GSC Galileo documents (PDFs), local reference copies only
+/docs/EUSPA/
+
+# trisat_web certification server runtime artifacts
+/trisat_web/.venv/
+/trisat_web/issued_pdfs/
+/trisat_web/trisat_certs.db
+/cert/

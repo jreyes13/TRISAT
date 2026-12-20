@@ -18,9 +18,12 @@ class InavPage:
     band: str
     word_type: int
     pages: bytes
+    raw_words: bytes
 
     def sentence(self) -> bytes:
-        body = f"GALINAV,{self.svid},{self.word_type},{self.pages.hex().upper()},{self.band}".encode("ascii")
+        # Android expects all eight original little-endian words, including padding.
+        prefix = "GALINAV" if self.band == "E1-B" else "GALE5,GAL_E5B"
+        body = f"{prefix},{self.svid},{self.word_type},{self.raw_words.hex().upper()}".encode("ascii")
         return b"$" + body + f"*{reduce(xor, body, 0):02X}\n".encode("ascii")
 
 
@@ -56,4 +59,4 @@ def decode_sfrbx(payload: bytes) -> InavPage | None:
     if crc != ((odd_bits >> 14) & 0xFFFFFF):
         return None
 
-    return InavPage(svid, band, even[0] & 0x3F, even + odd)
+    return InavPage(svid, band, even[0] & 0x3F, even + odd, payload[8:])

@@ -5,18 +5,23 @@ data class GnssStatusData(
     val isMock: Boolean = false,
     val timestampMillis: Long = System.currentTimeMillis()
 ) {
+    /** One entry per satellite, its strongest signal: [satellites] has one entry per signal (E1, E5...). */
+    val strongestSignals: List<SatelliteDetail> by lazy {
+        satellites.groupBy { it.constellation to it.svid }.values.map { signals -> signals.maxBy { it.cn0DbHz } }
+    }
+
     val satelliteCount: Int
-        get() = satellites.size
+        get() = strongestSignals.size
 
     val usedInFixCount: Int
-        get() = satellites.count { it.usedInFix }
+        get() = strongestSignals.count { it.usedInFix }
 
     val averageCn0DbHz: Float
         get() = if (satellites.isNotEmpty()) {
-            satellites.map { it.cn0DbHz }.average().toFloat()
+            strongestSignals.map { it.cn0DbHz }.average().toFloat()
         } else 0f
 
     val constellationCounts: Map<ConstellationType, Int>
-        get() = satellites.groupBy { it.constellation }
+        get() = strongestSignals.groupBy { it.constellation }
             .mapValues { it.value.size }
 }

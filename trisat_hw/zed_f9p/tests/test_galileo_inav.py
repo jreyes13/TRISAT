@@ -1,5 +1,6 @@
 import sys
 import unittest
+from pathlib import Path
 from struct import pack, unpack
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
@@ -35,11 +36,29 @@ class TestGalileoInav(unittest.TestCase):
                 self.assertEqual((page.svid, page.band, page.word_type), (2, "E1-B", word_type))
                 self.assertEqual(page.pages, bytes.fromhex(even + odd))
 
+    def test_recorded_e1b_relay_matches_android_word_layout(self):
+        fixtures = Path(__file__).resolve().parents[3] / "trisat_win" / "Trisat.Core.Tests" / "Fixtures"
+        capture = fixtures / "zedf9p_e1b_sfrbx_live.csv"
+        count = 0
+        for line in capture.read_text(encoding="utf-8").splitlines():
+            if not line or line.startswith("#"):
+                continue
+            _, svid, words = line.split(",")
+            payload = bytes((2, int(svid), 1, 0, 8, 0, 2, 0)) + bytes.fromhex(words)
+            page = decode_sfrbx(payload)
+            self.assertIsNotNone(page)
+            body = page.sentence().decode("ascii").split("*")[0]
+            self.assertEqual(body.split(","), ["$GALINAV", svid, str(payload[11] & 63), words.upper()])
+            count += 1
+        self.assertEqual(count, 530)
+
     def test_published_e5b_page(self):
         word_type, even, odd = E5B_PAGE
         page = decode_sfrbx(sfrbx(even, odd, signal=5))
         self.assertIsNotNone(page)
         self.assertEqual((page.band, page.word_type), ("E5b-I", word_type))
+        words = sfrbx(even, odd, signal=5)[8:].hex().upper()
+        self.assertEqual(page.sentence().split(b"*")[0], f"$GALE5,GAL_E5B,2,{word_type},{words}".encode("ascii"))
         self.assertEqual(page.pages, bytes.fromhex(even + odd))
 
     def test_crc_covers_data_but_not_ssp(self):
@@ -75,7 +94,11 @@ class TestGalileoInav(unittest.TestCase):
         bad_inav = build_ubx_msg(0x02, 0x13, bad_inav)  # The UBX checksum is still valid.
         bad_ubx = good[:-1] + bytes((good[-1] ^ 1,))
         nmea = b"$GNTXT,01,01,02,Test*65\n"
-        sentence = f"$GALINAV,2,2,{even}{odd},E1-B*3B\n".encode("ascii")
+        body = f"GALINAV,2,2,{good[14:-2].hex().upper()}"
+        checksum = 0
+        for char in body:
+            checksum ^= ord(char)
+        sentence = f"${body}*{checksum:02X}\n".encode("ascii")
 
         for enabled in (False, True):
             with self.subTest(enabled=enabled):
@@ -89,7 +112,10 @@ class TestGalileoInav(unittest.TestCase):
                     patch.object(f9p_bridge.socket, "socket", return_value=udp),
                     patch("builtins.print"),
                 ):
-                    f9p_bridge.main(emit_galinav=enabled)
+                    argv = ["--port", "COM5", "--baud", "9600"]
+                    f9p_bridge.main(argv + (["--emit-galinav"] if enabled else []))
+                    f9p_bridge.find_f9p_port.assert_called_once_with("COM5")
+                    serial.Serial.assert_called_once_with("/dev/cu.usbmodem-test", 9600, timeout=1.0)
 
                 payloads = [nmea, b"RAW:" + good]
                 if enabled:

@@ -9,21 +9,27 @@ struct SettingsView: View {
     @State private var showBlePickerSheet: Bool = false
     @State private var selectedBleDeviceName: String = ""
     @State private var selectedBridgeOption: Int = 1
+    @ObservedObject var rfMonitor: RtlSdrInterferenceMonitor
 
     #if os(macOS)
     @ObservedObject var macSerialManager: MacSerialPortManager
 
-    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), macSerialManager: MacSerialPortManager = MacSerialPortManager()) {
+    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), macSerialManager: MacSerialPortManager = MacSerialPortManager(), rfMonitor: RtlSdrInterferenceMonitor = RtlSdrInterferenceMonitor()) {
+        self.rfMonitor = rfMonitor
         self.bluetoothManager = bluetoothManager
         self.viewModel = viewModel
         self.telemetryBridge = telemetryBridge
         self.macSerialManager = macSerialManager
     }
     #else
-    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge()) {
+    @ObservedObject var usbManager: IpadUsbGnssManager
+
+    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), usbManager: IpadUsbGnssManager = IpadUsbGnssManager(), rfMonitor: RtlSdrInterferenceMonitor = RtlSdrInterferenceMonitor()) {
+        self.rfMonitor = rfMonitor
         self.bluetoothManager = bluetoothManager
         self.viewModel = viewModel
         self.telemetryBridge = telemetryBridge
+        self.usbManager = usbManager
     }
     #endif
 
@@ -42,10 +48,10 @@ struct SettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Settings & Hardware Configuration")
-                            .font(.headline)
+                            .font(.tHeadline)
                             .bold()
                         Text("Select an operating mode to configure telemetry and constellation tracking")
-                            .font(.caption)
+                            .font(.tCaption)
                             .foregroundColor(.secondary)
                     }
                     Spacer()
@@ -76,6 +82,8 @@ struct SettingsView: View {
 
                 // Quick Diagnostics & About (Stacked vertically)
                 VStack(spacing: 12) {
+                    OsnmaTrustAnchorsCard(viewModel: viewModel)
+                    SessionReplayCard(replayer: viewModel.logReplayer, viewModel: viewModel)
                     osnmaSection
                     aboutSection
                 }
@@ -110,11 +118,11 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             Picker("Operating Mode", selection: $viewModel.selectedMode) {
                 Text("🛰️ Internal + TLE").tag(0)
-                Text("📡 Bluetooth").tag(1)
+                Text("📡 Bluetooth/External").tag(1)
                 Text("🌐 UDP").tag(2)
             }
             .pickerStyle(.segmented)
-            .onChange(of: viewModel.selectedMode) { newMode in
+            .onChange(of: viewModel.selectedMode) { _, newMode in
                 viewModel.updateSatellites()
                 if newMode == 0 {
                     if telemetryBridge.isSdrEngineRunning {
@@ -123,9 +131,7 @@ struct SettingsView: View {
                     telemetryBridge.stopPingEngine()
                 } else if newMode == 1 {
                     telemetryBridge.stopPingEngine()
-                    if !bluetoothManager.isConnected {
-                        bluetoothManager.startScanning(trisatOnly: false)
-                    }
+                    // Bluetooth stays off until the user presses "Scan BLE".
                 } else if newMode == 2 {
                     if !telemetryBridge.isListening {
                         telemetryBridge.startUdpListener(port: 9090)
@@ -146,11 +152,11 @@ struct SettingsView: View {
                 Image(systemName: "globe.americas.fill")
                     .foregroundColor(.cyan)
                 Text("Internal GNSS + CelesTrak TLE (24h Orbit)")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
                 Text("\(viewModel.displayedSatellites.count) SATS VISIBLE")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.scaled(size: 9, weight: .bold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .background(Color.cyan.opacity(0.2))
@@ -183,11 +189,11 @@ struct SettingsView: View {
                     Image(systemName: "clock.arrow.circlepath")
                         .foregroundColor(.cyan)
                     Text("24h Time Scrubbing (Keplerian Orbit Offset):")
-                        .font(.caption)
+                        .font(.tCaption)
                         .fontWeight(.semibold)
                     Spacer()
                     Text(String(format: "%+.1f h", viewModel.timeOffsetHours))
-                        .font(.caption)
+                        .font(.tCaption)
                         .fontWeight(.bold)
                         .foregroundColor(.cyan)
                     if viewModel.timeOffsetHours != 0.0 {
@@ -195,7 +201,7 @@ struct SettingsView: View {
                             viewModel.timeOffsetHours = 0.0
                             viewModel.updateSatellites()
                         }
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .buttonStyle(.plain)
                         .foregroundColor(.orange)
                     }
@@ -212,11 +218,11 @@ struct SettingsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(viewModel.tleDownloader.downloadStatusText)
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .fontWeight(.bold)
                         .foregroundColor(.cyan)
                     Text("Updated: \(viewModel.tleDownloader.formattedLastDownloadDate)")
-                        .font(.system(size: 10))
+                        .font(.scaled(size: 10))
                         .foregroundColor(.secondary)
                 }
                 Spacer()
@@ -230,7 +236,7 @@ struct SettingsView: View {
                         Image(systemName: "arrow.clockwise.icloud")
                         Text(viewModel.tleDownloader.isDownloading ? "Syncing..." : "Refresh TLEs")
                     }
-                    .font(.caption.weight(.bold))
+                    .font(.tCaption.weight(.bold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(Color.blue.opacity(0.2))
@@ -249,10 +255,10 @@ struct SettingsView: View {
     private func tleCountBadge(name: String, count: Int, color: Color) -> some View {
         VStack(spacing: 2) {
             Text(name)
-                .font(.system(size: 9, weight: .bold))
+                .font(.scaled(size: 9, weight: .bold))
                 .foregroundColor(.secondary)
             Text("\(count)")
-                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .font(.scaled(size: 12, weight: .bold, design: .monospaced))
                 .foregroundColor(color)
         }
         .frame(maxWidth: .infinity)
@@ -270,17 +276,25 @@ struct SettingsView: View {
             macSerialSection
 
             Divider()
+            #else
+            ipadUsbSection
+
+            Divider()
             #endif
+
+            RfInterferenceSettingsSection(monitor: rfMonitor)
+
+            Divider()
 
             HStack {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .foregroundColor(.blue)
                 Text("Bluetooth GNSS Receivers (BLE / MFi)")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
                 Text(bluetoothManager.isConnected ? "CONNECTED" : "DISCONNECTED")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.scaled(size: 9, weight: .bold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .background(bluetoothManager.isConnected ? Color.green.opacity(0.2) : Color.red.opacity(0.2))
@@ -294,10 +308,10 @@ struct SettingsView: View {
                         .foregroundColor(.green)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Active Receiver:")
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .foregroundColor(.secondary)
                         Text(bluetoothManager.connectedPeripheralName)
-                            .font(.caption)
+                            .font(.tCaption)
                             .fontWeight(.bold)
                             .lineLimit(1)
                     }
@@ -309,7 +323,7 @@ struct SettingsView: View {
                         bluetoothManager.disconnect()
                         viewModel.resetHardwareTelemetry()
                     }
-                    .font(.caption)
+                    .font(.tCaption)
                     .buttonStyle(.bordered)
                     .tint(.red)
                 }
@@ -320,7 +334,7 @@ struct SettingsView: View {
 
             HStack {
                 Text("Discovered Devices (\(bluetoothManager.discoveredPeripherals.count)):")
-                    .font(.caption)
+                    .font(.tCaption)
                     .foregroundColor(.secondary)
                 Spacer()
                 Button(bluetoothManager.isScanning ? "Stop Scan" : "Scan BLE") {
@@ -328,9 +342,14 @@ struct SettingsView: View {
                         bluetoothManager.stopScanning()
                     } else {
                         bluetoothManager.startScanning(trisatOnly: false)
+                        #if os(macOS)
+                        // Also list paired Bluetooth serial devices in the port picker from now on.
+                        macSerialManager.includeBluetoothPorts = true
+                        macSerialManager.refreshPorts()
+                        #endif
                     }
                 }
-                .font(.caption)
+                .font(.tCaption)
                 .buttonStyle(.borderedProminent)
                 .tint(.blue)
             }
@@ -346,17 +365,17 @@ struct SettingsView: View {
                                     .foregroundColor(.blue)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.name)
-                                        .font(.subheadline)
+                                        .font(.tSubheadline)
                                         .fontWeight(.semibold)
                                         .foregroundColor(.primary)
                                         .lineLimit(1)
                                     Text("RSSI: \(item.rssi) dBm")
-                                        .font(.caption2)
+                                        .font(.tCaption2)
                                         .foregroundColor(.secondary)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right")
-                                    .font(.caption2)
+                                    .font(.tCaption2)
                                     .foregroundColor(.secondary)
                             }
                             .padding(10)
@@ -370,14 +389,14 @@ struct SettingsView: View {
                 HStack {
                     Spacer()
                     ProgressView("Scanning nearby Bluetooth GNSS receivers...")
-                        .font(.caption)
+                        .font(.tCaption)
                         .foregroundColor(.secondary)
                     Spacer()
                 }
                 .padding(.vertical, 16)
             } else {
                 Text("Tap 'Scan BLE' to search for Bluetooth GNSS receivers.")
-                    .font(.caption)
+                    .font(.tCaption)
                     .foregroundColor(.secondary)
                     .padding(.vertical, 8)
             }
@@ -395,11 +414,11 @@ struct SettingsView: View {
                 Image(systemName: "network")
                     .foregroundColor(.green)
                 Text("UDP Telemetry Stream (:9090)")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
                 Text(telemetryBridge.isListening ? "UDP STREAM ACTIVE" : "STOPPED")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.scaled(size: 9, weight: .bold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .background(telemetryBridge.isListening ? Color.green.opacity(0.2) : Color.red.opacity(0.2))
@@ -408,16 +427,16 @@ struct SettingsView: View {
             }
 
             Text("Listens on UDP Port 9090 for incoming NMEA sentences and raw binary frames from the ESP32 Wi-Fi AP, Raspberry Pi station, or TRISAT-SDR engine.")
-                .font(.caption)
+                .font(.tCaption)
                 .foregroundColor(.secondary)
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Listening Port:")
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .foregroundColor(.secondary)
                     Text("UDP :\(telemetryBridge.listenerPort)")
-                        .font(.subheadline)
+                        .font(.tSubheadline)
                         .bold()
                 }
                 Spacer()
@@ -428,9 +447,10 @@ struct SettingsView: View {
                         telemetryBridge.startUdpListener(port: 9090)
                     }
                 }
-                .font(.caption)
+                .font(.tCaption)
                 .buttonStyle(.borderedProminent)
                 .tint(telemetryBridge.isListening ? .red : .green)
+                .disabled(viewModel.isReplayActive)
             }
             .padding(10)
             .background(Color.gray.opacity(0.1))
@@ -438,12 +458,12 @@ struct SettingsView: View {
 
             HStack {
                 Text(telemetryBridge.statusText)
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
                     .lineLimit(1)
                 Spacer()
                 Text("Datagrams Rx: \(telemetryBridge.packetsReceivedCount)")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
                     .foregroundColor(.cyan)
             }
@@ -455,10 +475,10 @@ struct SettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Telemetry Simulator")
-                            .font(.subheadline)
+                            .font(.tSubheadline)
                             .fontWeight(.bold)
                         Text("Simulates live Galileo & GPS constellations, NMEA sentences ($GAGSV, $GPGSV, $GNGGA), C/N0 SNR and I/NAV frames on device")
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .foregroundColor(.secondary)
                     }
                     Spacer()
@@ -469,9 +489,10 @@ struct SettingsView: View {
                             telemetryBridge.startTrisatSdrEngine()
                         }
                     }
-                    .font(.caption)
+                    .font(.tCaption)
                     .buttonStyle(.borderedProminent)
                     .tint(telemetryBridge.isSdrEngineRunning ? .red : .cyan)
+                    .disabled(viewModel.isReplayActive)
                 }
 
                 if telemetryBridge.isSdrEngineRunning {
@@ -480,7 +501,7 @@ struct SettingsView: View {
                             .fill(Color.green)
                             .frame(width: 8, height: 8)
                         Text("Simulator active: Streaming Galileo + GPS satellites to Signal Processing & Skyplot at 1 Hz")
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .fontWeight(.semibold)
                             .foregroundColor(.green)
                     }
@@ -491,10 +512,10 @@ struct SettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("u-blox ZED-F9P USB Bridge (Red Board):")
-                            .font(.caption)
+                            .font(.tCaption)
                             .fontWeight(.semibold)
                         Text("Routes USB /dev/cu.usbmodem* directly into UDP :9090 (Available to Mac & iPhone on Wi-Fi)")
-                            .font(.caption2)
+                            .font(.tCaption2)
                             .foregroundColor(.secondary)
                     }
                     Spacer()
@@ -505,7 +526,7 @@ struct SettingsView: View {
                             telemetryBridge.startF9pBridge()
                         }
                     }
-                    .font(.caption)
+                    .font(.tCaption)
                     .buttonStyle(.borderedProminent)
                     .tint(telemetryBridge.isF9pBridgeRunning ? .red : .green)
                 }
@@ -513,13 +534,13 @@ struct SettingsView: View {
                 Divider()
                 HStack {
                     Text("TRISAT-SDR Dual-HackRF Backend:")
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .foregroundColor(.secondary)
                     Spacer()
                     Button("Open Web Dashboard") {
                         telemetryBridge.openWebDashboard()
                     }
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .buttonStyle(.bordered)
                 }
                 #endif
@@ -535,6 +556,67 @@ struct SettingsView: View {
 
     // MARK: - Section: macOS Hardware Serial Ports
 
+    #if os(iOS)
+    // MARK: - u-blox receiver on USB-C (DriverKit, M-series iPad)
+
+    private var ipadUsbSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "cable.connector.horizontal")
+                    .foregroundColor(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("u-blox Receiver on USB-C (DriverKit)")
+                        .font(.tSubheadline)
+                        .fontWeight(.bold)
+                    Text("ZED-F9P / NEO-M8 plugged into an M-series iPad")
+                        .font(.tCaption2)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Text(usbManager.isConnected ? "CONNECTED" : "NOT CONNECTED")
+                    .font(.scaled(size: 9, weight: .bold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(usbManager.isConnected ? Color.green.opacity(0.2) : Color.secondary.opacity(0.15))
+                    .foregroundColor(usbManager.isConnected ? .green : .secondary)
+                    .cornerRadius(6)
+            }
+
+            Text(usbManager.statusText)
+                .font(.tCaption2)
+                .foregroundColor(usbManager.isConnected ? .green : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if case .unsupported(let reason) = usbManager.state {
+                Text(reason)
+                    .font(.tCaption2)
+                    .foregroundColor(.orange)
+            } else if usbManager.isConnected {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Receiver firmware: \(usbManager.receiverFirmware.isEmpty ? "— (no UBX-MON-VER reply yet)" : usbManager.receiverFirmware)")
+                    Text("Galileo E1 SFRBX pages: \(usbManager.galileoPages) · CRC OK: \(usbManager.galileoCrcOkPages) · OSNMA ≠ 0: \(usbManager.galileoOsnmaPages)")
+                    Text("RAWX epochs: \(usbManager.rawxEpochs) · received \(usbManager.bytesReceived / 1024) KiB\(usbManager.droppedBytes > 0 ? " · dropped \(usbManager.droppedBytes) bytes" : "")")
+                }
+                .font(.tCaption2)
+                .foregroundColor(.secondary)
+
+                HStack(spacing: 8) {
+                    Button("Enable SFRBX + RAWX") { usbManager.configureForOsnma() }
+                    Button("🇪🇺 Galileo Only") { usbManager.configureGalileoOnly() }
+                    Button("🛰️ Multi-GNSS") { usbManager.configureAllConstellations() }
+                }
+                .font(.tCaption2)
+                .buttonStyle(.bordered)
+            } else {
+                Text("First use: plug the receiver in, then allow TRISAT in Settings › General › Drivers. Use a powered USB-C hub to connect the receiver and the RTL-SDR at the same time.")
+                    .font(.tCaption2)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+    #endif
+
     #if os(macOS)
     private var macSerialSection: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -543,16 +625,16 @@ struct SettingsView: View {
                     .foregroundColor(.green)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Direct USB Receivers (u-blox / SXBlue)")
-                        .font(.subheadline)
+                        .font(.tSubheadline)
                         .fontWeight(.bold)
                     Text("Plug & Play USB CDC-ACM & Serial Ports (/dev/cu.*)")
-                        .font(.caption2)
+                        .font(.tCaption2)
                         .foregroundColor(.secondary)
                 }
                 Spacer()
                 Button(action: { macSerialManager.refreshPortsAndAutoConnect() }) {
                     Label("Refresh", systemImage: "arrow.clockwise")
-                        .font(.caption2)
+                        .font(.tCaption2)
                 }
                 .buttonStyle(.bordered)
             }
@@ -575,14 +657,14 @@ struct SettingsView: View {
                                 bluetoothManager.connectedPeripheralName = "None"
                                 viewModel.resetHardwareTelemetry()
                             }
-                            .font(.caption)
+                            .font(.tCaption)
                             .buttonStyle(.borderedProminent)
                             .tint(.red)
                         } else {
                             Button("Connect") {
                                 macSerialManager.connectToSelectedPort()
                             }
-                            .font(.caption)
+                            .font(.tCaption)
                             .buttonStyle(.borderedProminent)
                             .tint(.green)
                         }
@@ -592,9 +674,9 @@ struct SettingsView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundColor(.orange)
-                                .font(.caption)
+                                .font(.tCaption)
                             Text(err)
-                                .font(.caption2)
+                                .font(.tCaption2)
                                 .foregroundColor(.red)
                                 .lineLimit(2)
                         }
@@ -607,27 +689,37 @@ struct SettingsView: View {
                                 .fill(Color.green)
                                 .frame(width: 8, height: 8)
                             Text("Connected to: \(macSerialManager.connectedPortName) (115200 bps)")
-                                .font(.caption2)
+                                .font(.tCaption2)
                                 .fontWeight(.semibold)
                                 .foregroundColor(.green)
+                        }
+
+                        // Receiver identity and Galileo E1 I/NAV page counters (UBX-MON-VER / UBX-RXM-SFRBX)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Receiver firmware: \(macSerialManager.receiverFirmware.isEmpty ? "— (no UBX-MON-VER reply yet)" : macSerialManager.receiverFirmware)")
+                                .font(.tCaption2)
+                                .foregroundColor(.secondary)
+                            Text("Galileo E1 SFRBX pages: \(macSerialManager.galileoPages) · CRC OK: \(macSerialManager.galileoCrcOkPages) · OSNMA ≠ 0: \(macSerialManager.galileoOsnmaPages)")
+                                .font(.tCaption2)
+                                .foregroundColor(.secondary)
                         }
 
                         // Hardware Constellation Quick Switcher
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Receiver Tracking Mode:")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.scaled(size: 10, weight: .semibold))
                                 .foregroundColor(.secondary)
                             HStack(spacing: 8) {
                                 Button("🇪🇺 Galileo Only (OSNMA)") {
                                     macSerialManager.configureReceiverGalileoOnly()
                                 }
-                                .font(.caption2)
+                                .font(.tCaption2)
                                 .buttonStyle(.bordered)
 
                                 Button("🛰️ Multi-GNSS (GPS+GAL+GLO+BDS)") {
                                     macSerialManager.configureReceiverAllConstellations()
                                 }
-                                .font(.caption2)
+                                .font(.tCaption2)
                                 .buttonStyle(.bordered)
                             }
                         }
@@ -636,7 +728,7 @@ struct SettingsView: View {
                 }
             } else {
                 Text("No direct USB serial ports found.")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
             }
         }
@@ -654,37 +746,37 @@ struct SettingsView: View {
                 Image(systemName: "key.fill")
                     .foregroundColor(.orange)
                 Text("OSNMA Engine")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
             }
 
             HStack {
                 Text("Root Key")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
                 Spacer()
                 Text("Galileo HKROOT v1.1")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
             }
 
             HStack {
                 Text("ECDSA / MAC")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
                 Spacer()
                 Text("P-256 / HMAC-256")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
             }
 
             HStack {
                 Text("HAS Decoder")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
                 Spacer()
                 Text("RS(255,32) SL1")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
                     .foregroundColor(.cyan)
             }
@@ -701,43 +793,43 @@ struct SettingsView: View {
                 Image(systemName: "info.circle.fill")
                     .foregroundColor(.gray)
                 Text("TRISAT Engine")
-                    .font(.subheadline)
+                    .font(.tSubheadline)
                     .fontWeight(.bold)
             }
 
             HStack {
                 Text("Version")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
                 Spacer()
                 Text("2.0.4 (Multiplatform)")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
             }
 
             HStack {
                 Text("Platform")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
                 Spacer()
                 #if os(macOS)
                 Text("macOS Native")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
                 #else
                 Text("iOS Native")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
                 #endif
             }
 
             HStack {
                 Text("Architecture")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .foregroundColor(.secondary)
                 Spacer()
                 Text("Tri-Band / Tri-Service")
-                    .font(.caption2)
+                    .font(.tCaption2)
                     .fontWeight(.bold)
                     .foregroundColor(.green)
             }
