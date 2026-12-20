@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -101,6 +102,52 @@ class SessionLogReplayTest {
         val ublox = log.entries.filterIsInstance<ReplayEntry.Rawx>().single { it.external }
         assertEquals(1, ublox.epoch.measurements.size)
         assertEquals(12, ublox.epoch.measurements[0].svId)
+    }
+
+    /** The signed DSM-KROOT the u-blox capture carries, saved by a live session that received it. */
+    private fun captureDsmKroot(): Pair<ByteArray, Long> {
+        val log = SessionLogParser.parse(captureAsLog())
+        val live = liveSession()
+        log.entries.filterIsInstance<ReplayEntry.Inav>().forEach { live.onInavPage(it.page, it.hex, it.atMillis) }
+        live.log.close()
+        return EuspaKeyFileStore(File(dir, "euspa")).dsmKroot!! to log.endMillis!!
+    }
+
+    @Test
+    fun warmStart_writesTheSignedDsmKroot_andAReplayVerifiesIt() {
+        val (dsm, end) = captureDsmKroot()
+        val keyStore = EuspaKeyFileStore(File(dir, "euspa"))
+        keyStore.dsmKroot = dsm
+        // A warm start an hour after the capture writes the signed message in its log
+        val logDir = File(dir, "WarmLogs")
+        val warmLog = SessionLog(logDir, end + 3_600_000)
+        val warm = LiveOsnmaSession(keyStore, warmLog, clock = { end + 3_600_000 })
+        warm.restoreKeys()
+        assertTrue(warm.state.value.summary.hasVerifiedKroot)
+        warmLog.close()
+        var text = ""
+        repeat(40) { if (!text.contains("[OSNMA-DSM]")) { Thread.sleep(50); text = warmLog.file.takeIf { it.isFile }?.readText().orEmpty() } }
+        val line = text.lines().single { it.contains("[OSNMA-DSM]") }
+        assertTrue(line.contains("DSM-KROOT ${OsnmaHex.encode(dsm)} · "))
+
+        // A replay of a log with only that line and no pages verifies the KROOT again on the log clock
+        val replayLog = SessionLogParser.parse("${utc.format(Date(end + 3_600_000))} [OSNMA-DSM] DSM-KROOT ${OsnmaHex.encode(dsm)} · saved\n")
+        assertEquals(0, replayLog.unreadable)
+        val replayer = SessionLogReplayer(liveSession(), CoroutineScope(Dispatchers.Unconfined))
+        replayer.loadParsed("warm.log", replayLog)
+        assertTrue(replayer.begin())
+        @Suppress("ControlFlowWithEmptyBody") while (replayer.advance(1_000)) {}
+        assertTrue(replayer.session.value!!.state.value.summary.hasVerifiedKroot)
+        replayer.stop()
+
+        // A modified message fails the ECDSA check and is ignored
+        val forged = dsm.copyOf().also { it[20] = (it[20].toInt() xor 1).toByte() }
+        val forgedLog = SessionLogParser.parse("${utc.format(Date(end + 3_600_000))} [OSNMA-DSM] DSM-KROOT ${OsnmaHex.encode(forged)} · saved\n")
+        val again = SessionLogReplayer(liveSession(), CoroutineScope(Dispatchers.Unconfined))
+        again.loadParsed("forged.log", forgedLog)
+        assertTrue(again.begin())
+        @Suppress("ControlFlowWithEmptyBody") while (again.advance(1_000)) {}
+        assertFalse(again.session.value!!.state.value.summary.hasVerifiedKroot)
     }
 
     @Test

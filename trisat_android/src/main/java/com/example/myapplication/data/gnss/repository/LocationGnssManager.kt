@@ -426,7 +426,12 @@ class LocationGnssManager(private val context: Context) {
                 timestampMillis = location.time,
                 provider = location.provider ?: "gps",
                 isMock = isMockLocation,
-                hasFix = true
+                hasFix = true,
+                hasSpeed = location.hasSpeed(),
+                hasBearing = location.hasBearing(),
+                // Android's Location.altitude is the height above the WGS-84 ellipsoid
+                ellipsoidAltitudeM = location.altitude.takeIf { location.hasAltitude() },
+                mslAltitudeM = if (Build.VERSION.SDK_INT >= 34 && location.hasMslAltitude()) location.mslAltitudeMeters else null
             )
 
             if (_receiverMode.value == GnssReceiverMode.INTERNAL_TLE) {
@@ -894,6 +899,13 @@ class LocationGnssManager(private val context: Context) {
                 altitude = fix.altitudeMeters,
                 timestampMillis = now,
                 provider = provider,
+                // GGA gives the height above mean sea level and the geoid separation
+                mslAltitudeM = fix.altitudeMeters,
+                ellipsoidAltitudeM = fix.geoidSeparationMeters?.let { fix.altitudeMeters + it },
+                speed = nmeaParser.lastMotion?.speedMps?.toFloat() ?: 0f,
+                hasSpeed = nmeaParser.lastMotion != null,
+                bearing = nmeaParser.lastMotion?.courseDeg?.toFloat() ?: 0f,
+                hasBearing = nmeaParser.lastMotion?.courseDeg != null,
                 isMock = false,
                 hasFix = true
             )

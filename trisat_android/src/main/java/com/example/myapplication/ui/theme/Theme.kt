@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -64,19 +65,61 @@ private val TRISATLightColorScheme = lightColorScheme(
     onError = Color.White
 )
 
+/** Red on black: keeps night vision in a cockpit or outdoors at night. */
+private val TRISATNightColorScheme = darkColorScheme(
+    primary = Color(0xFFE0533F),
+    onPrimary = Color.Black,
+    primaryContainer = Color(0xFF2A0C0C),
+    onPrimaryContainer = Color(0xFFFF7A66),
+    secondary = Color(0xFFD9708A),
+    onSecondary = Color.Black,
+    secondaryContainer = Color(0xFF1E0A10),
+    onSecondaryContainer = Color(0xFFFF7A66),
+    tertiary = Color(0xFF8FB05A),
+    onTertiary = Color.Black,
+    tertiaryContainer = Color(0xFF141A0A),
+    onTertiaryContainer = Color(0xFFB8CF8A),
+    background = Color.Black,
+    onBackground = Color(0xFFFF7A66),
+    surface = Color(0xFF050101),
+    onSurface = Color(0xFFFF7A66),
+    surfaceVariant = Color(0xFF140505),
+    onSurfaceVariant = Color(0xFFB5524A),
+    surfaceContainer = Color(0xFF0A0303),
+    surfaceContainerHigh = Color(0xFF140505),
+    surfaceContainerHighest = Color(0xFF1C0707),
+    surfaceContainerLow = Color(0xFF070202),
+    outline = Color(0xFF3A1210),
+    outlineVariant = Color(0xFF2A0C0C),
+    error = Color(0xFFFF4A3D),
+    onError = Color.Black
+)
+
 @Composable
 fun TRISATTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    mode: ThemeMode = ThemeMode.AUTO,
     dynamicColor: Boolean = false, // Set default false to showcase signature TRISAT Earth Intelligence brand palette
     content: @Composable () -> Unit
 ) {
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (mode) {
+        ThemeMode.AUTO -> systemDark
+        ThemeMode.DAY -> false
+        ThemeMode.DARK, ThemeMode.NIGHT -> true
+    }
     val colorScheme = when {
+        mode == ThemeMode.NIGHT -> TRISATNightColorScheme
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         darkTheme -> TRISATDarkColorScheme
         else -> TRISATLightColorScheme
+    }
+    val trisatColors = when {
+        mode == ThemeMode.NIGHT -> NightTrisatColors
+        darkTheme -> DarkTrisatColors
+        else -> DayTrisatColors
     }
 
     val view = LocalView.current
@@ -90,9 +133,11 @@ fun TRISATTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalTrisatColors provides trisatColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

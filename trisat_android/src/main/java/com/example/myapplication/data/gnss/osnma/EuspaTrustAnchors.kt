@@ -63,7 +63,7 @@ object EuspaOsnmaXmlLoader {
         val tree = merkleTreeXml?.let { parseMerkleTree(it) }
         val key = publicKeyXml?.let { parsePublicKeyFile(it) }
             ?: tree?.embeddedPublicKey
-            ?: throw EuspaKeyException("No EUSPA public key found: load the Public Key XML (or a Merkle Tree XML that embeds it).")
+            ?: throw EuspaKeyException("No public key found: load the Public Key XML (or a Merkle Tree XML that embeds it).")
 
         var verified = false
         if (tree != null && tree.nodes.size > 1 && key.leafIndex != null) {
@@ -149,7 +149,7 @@ object EuspaOsnmaXmlLoader {
         val all = scope.selfAndDescendants()
         val point = all.firstOrNull {
             it.named("point") || it.named("NPK") || it.named("PublicKeyValue") || it.named("Key")
-        } ?: throw EuspaKeyException("No public key material (<point> or <NPK>) in the EUSPA XML file.")
+        } ?: throw EuspaKeyException("No public key material (<point> or <NPK>) in the key file.")
         val type = all.firstOrNull { it.named("PKType") || it.named("PublicKeyType") }?.text?.trim()
         return PublicKeyInfo(
             publicKeyId = all.firstOrNull { it.named("PKID") || it.named("PublicKeyId") }?.int() ?: 0,
@@ -178,7 +178,7 @@ object EuspaOsnmaXmlLoader {
     private fun cleanHex(value: String): String =
         value.filterNot { it.isWhitespace() || it == ':' || it == '-' }.uppercase(Locale.US).removePrefix("0X")
 
-    private const val UNSUPPORTED_KEY = "The EUSPA public key is not a valid NIST P-256 key in a supported encoding."
+    private const val UNSUPPORTED_KEY = "The public key is not a valid NIST P-256 key in a supported encoding."
 }
 
 /** Minimal element tree built with SAX (available both on Android and in JVM unit tests). */
@@ -217,7 +217,7 @@ internal class XmlNode(val name: String) {
             }
             try {
                 if (String(data, Charsets.UTF_8).contains("<!DOCTYPE", ignoreCase = true)) {
-                    throw EuspaKeyException("The $label file contains a DOCTYPE, which EUSPA files never do.")
+                    throw EuspaKeyException("The $label file contains a DOCTYPE, which genuine key files never do.")
                 }
                 val factory = SAXParserFactory.newInstance().apply { isNamespaceAware = true }
                 factory.newSAXParser().parse(ByteArrayInputStream(data), handler)
@@ -316,7 +316,7 @@ object EuspaKeyDownloader {
         if (anchors.merkleRootHex != PINNED_MERKLE_ROOT_HEX) {
             throw EuspaKeyException(
                 "The mirror's Merkle root (${anchors.merkleRootHex?.take(12)}...) differs from the root built into " +
-                    "this app. EUSPA may have renewed the tree: load the new XML files by hand from the GSC website."
+                    "this app. The Merkle tree may have been renewed: load the new XML files by hand from the GSC website."
             )
         }
     }
@@ -343,7 +343,7 @@ object EuspaKeyDownloader {
             val n = input.read(buffer)
             if (n < 0) return out.toByteArray()
             out.write(buffer, 0, n)
-            if (out.size() > MAX_FILE_BYTES) throw EuspaKeyException("The file is too large to be an EUSPA key file.")
+            if (out.size() > MAX_FILE_BYTES) throw EuspaKeyException("The file is too large to be a key file.")
         }
     }
 }

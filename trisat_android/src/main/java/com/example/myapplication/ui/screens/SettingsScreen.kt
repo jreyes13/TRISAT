@@ -20,6 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import com.example.myapplication.ui.theme.ThemeMode
+import com.example.myapplication.ui.theme.ThemePreference
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
@@ -195,7 +200,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = "SETTINGS & TLE",
+                            text = "SETTINGS",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
@@ -205,6 +210,18 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // Appearance: theme and units
+        item {
+            Text(
+                text = "Appearance",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+        item { AppearanceCard(gnssViewModel.navigation) }
 
         // Section 1: Operating Mode (Unified Architecture)
         item {
@@ -644,7 +661,7 @@ fun SettingsScreen(
                     InfoRow(label = "Compilation Date", value = buildDate)
                     InfoRow(label = "Galileo OSNMA Engine", value = "ECDSA P-256 + TESLA, ADKD 0 and 4")
                     InfoRow(label = "Supported Satellites", value = "GPS, Galileo, BeiDou, GLONASS, QZSS, SBAS")
-                    InfoRow(label = "OSNMA Trust Anchor", value = liveOsnma.anchors?.let { "EUSPA PKID ${it.publicKeyId}" } ?: "Not loaded")
+                    InfoRow(label = "OSNMA Trust Anchor", value = liveOsnma.anchors?.let { "Public key PKID ${it.publicKeyId}" } ?: "Not loaded")
                 }
             }
         }
@@ -750,6 +767,57 @@ fun ConstellationTleBadge(
 
 @Preview(showBackground = true)
 @Composable
+private fun AppearanceCard(navigation: com.example.myapplication.data.nav.NavigationController) {
+    val themeMode by ThemePreference.mode.collectAsState()
+    val prefs by navigation.preferences.collectAsState()
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Theme", fontWeight = FontWeight.Bold)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                ThemeMode.entries.forEachIndexed { i, m ->
+                    SegmentedButton(
+                        selected = themeMode == m,
+                        onClick = { ThemePreference.set(m) },
+                        shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size)
+                    ) { Text(m.label, maxLines = 1) }
+                }
+            }
+            Text(
+                "Auto follows the phone. Night is red on black, to keep night vision. Tapping the TRISAT logo also changes it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text("Speed unit", fontWeight = FontWeight.Bold)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                val units = com.example.myapplication.data.nav.SpeedUnit.entries
+                units.forEachIndexed { i, u ->
+                    SegmentedButton(
+                        selected = prefs.speedUnit == u,
+                        onClick = { navigation.updatePreferences { it.copy(speedUnit = u) } },
+                        shape = SegmentedButtonDefaults.itemShape(i, units.size)
+                    ) { Text(u.label, maxLines = 1) }
+                }
+            }
+            Text("Altitude unit", fontWeight = FontWeight.Bold)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                val units = com.example.myapplication.data.nav.AltitudeUnit.entries
+                units.forEachIndexed { i, u ->
+                    SegmentedButton(
+                        selected = prefs.altitudeUnit == u,
+                        onClick = { navigation.updatePreferences { it.copy(altitudeUnit = u) } },
+                        shape = SegmentedButtonDefaults.itemShape(i, units.size)
+                    ) { Text(u.label, maxLines = 1) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun SettingsScreenPreview() {
     TRISATTheme {
         SettingsScreen()
@@ -804,7 +872,7 @@ fun UsbReceiverCard(state: UsbReceiverState, onConnect: () -> Unit) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Plug the receiver into the USB-C port with an OTG cable or adapter. Galileo I/NAV pages " +
-                    "appear in the Signal Monitor I/NAV diagnostics card. With the EUSPA keys loaded, TRISAT verifies OSNMA " +
+                    "appear in the Signal Monitor I/NAV diagnostics card. With the public key loaded, TRISAT verifies OSNMA " +
                     "on this device and computes the authenticated position from the receiver's raw pseudoranges.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

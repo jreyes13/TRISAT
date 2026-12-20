@@ -23,6 +23,9 @@ sealed class ReplayEntry {
 
     data class Inav(override val atMillis: Long, val page: ParsedGalileoINavPage, val hex: String) : ReplayEntry()
 
+    /** The signed DSM-KROOT a warm start wrote in the log (`[OSNMA-DSM]`): verified again before use. */
+    class DsmKroot(override val atMillis: Long, val dsm: ByteArray) : ReplayEntry()
+
     /** Pseudoranges: [external] is a u-blox UBX-RXM-RAWX frame, otherwise the phone's own measurements. */
     data class Rawx(override val atMillis: Long, val epoch: RawxEpoch, val external: Boolean) : ReplayEntry()
 
@@ -96,6 +99,8 @@ object SessionLogParser {
                     else -> { entries += entry; epochs++ }
                 }
                 "RX" -> if (message.startsWith("$")) { entries += ReplayEntry.Nmea(at, message); nmea++ }
+                "OSNMA-DSM" -> message.removePrefix(LiveOsnmaSession.DSM_KROOT_PREFIX).substringBefore(' ')
+                    .let(OsnmaHex::decode)?.let { entries += ReplayEntry.DsmKroot(at, it) } ?: unreadable++
             }
         }
         // Lines come from several threads: keep the log's own time order (stable sort)
@@ -259,7 +264,11 @@ class SessionLogReplayer(private val live: LiveOsnmaSession, private val scope: 
         external = null
         nmea = NmeaGnssParser()
         reference = null
-        _session.value = live.forReplay { logTime }
+        _session.value = live.forReplay { logTime }.also { session ->
+            // A warm start written before the chosen start still applies
+            log.entries.take(index).lastOrNull { it is ReplayEntry.DsmKroot }
+                ?.let { session.restoreLoggedDsmKroot((it as ReplayEntry.DsmKroot).dsm) }
+        }
         _state.value = s.copy(status = ReplayUiState.Status.PLAYING, logTimeMillis = start)
         return true
     }
@@ -333,6 +342,7 @@ class SessionLogReplayer(private val live: LiveOsnmaSession, private val scope: 
                 if (external != entry.external) selectReceiver(session, entry.external)
                 session.onRawxEpoch(entry.epoch, if (entry.external) reference else null, "")
             }
+            is ReplayEntry.DsmKroot -> session.restoreLoggedDsmKroot(entry.dsm)
             is ReplayEntry.Nmea -> if (nmea.parse(entry.sentence, entry.atMillis)) {
                 reference = nmea.lastFix?.takeIf { it.quality > 0 }?.let {
                     ReferencePosition(it.latitude, it.longitude, it.altitudeMeters + (it.geoidSeparationMeters ?: 0.0))

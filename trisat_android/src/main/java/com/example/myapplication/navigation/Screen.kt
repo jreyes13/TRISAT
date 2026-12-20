@@ -1,7 +1,7 @@
 package com.example.myapplication.navigation
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SatelliteAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -15,30 +15,30 @@ sealed class Screen(
 ) {
     data object Dashboard : Screen(
         route = "dashboard",
-        title = "Dashboard",
-        icon = Icons.Rounded.Dashboard,
-        subtitle = "Trustability Overview"
+        title = "Cockpit",
+        icon = Icons.Rounded.Speed,
+        subtitle = "Position, speed and map"
     )
 
     data object SignalMonitor : Screen(
         route = "signal_monitor",
-        title = "Signal Monitor",
+        title = "Signal",
         icon = Icons.Rounded.SatelliteAlt,
-        subtitle = "Constellations & C/N0"
+        subtitle = "Satellites, C/N0 and OSNMA"
     )
 
     data object ThreatAnalysis : Screen(
         route = "threat_analysis",
-        title = "Threat Analysis",
+        title = "Threats",
         icon = Icons.Rounded.Shield,
         subtitle = "Spoofing & Jamming"
     )
 
     data object Settings : Screen(
         route = "settings",
-        title = "Settings & Logs",
+        title = "Settings",
         icon = Icons.Rounded.Settings,
-        subtitle = "Preferences & Diagnostics"
+        subtitle = "Receivers, keys, logs and appearance"
     )
 
     companion object {

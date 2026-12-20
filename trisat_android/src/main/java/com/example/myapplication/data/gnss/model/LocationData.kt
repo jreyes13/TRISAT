@@ -14,7 +14,14 @@ data class LocationData(
     val timestampMillis: Long = System.currentTimeMillis(),
     val provider: String = "unknown",
     val isMock: Boolean = false,
-    val hasFix: Boolean = false
+    val hasFix: Boolean = false,
+    /** The receiver reported a ground speed / a course over ground (from Doppler or NMEA RMC). */
+    val hasSpeed: Boolean = false,
+    val hasBearing: Boolean = false,
+    /** Height above mean sea level (geoid), when the receiver gives it. */
+    val mslAltitudeM: Double? = null,
+    /** Height above the WGS-84 ellipsoid, when known. */
+    val ellipsoidAltitudeM: Double? = null
 ) {
     /** Cell/Wi-Fi location from Android's network provider: a position, but not from satellites. */
     val isNetworkLocation: Boolean get() = hasFix && provider == "network"

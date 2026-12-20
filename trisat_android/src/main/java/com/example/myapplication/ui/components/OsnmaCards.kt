@@ -83,7 +83,7 @@ import java.util.Locale
 // position (Dashboard) and the verification events (Threat Analysis). Same content as the iPad app.
 
 @Composable
-private fun OsnmaCard(
+internal fun OsnmaCard(
     title: String,
     icon: ImageVector,
     badge: Pair<String, StatusLevel>?,
@@ -111,7 +111,7 @@ private fun OsnmaCard(
 }
 
 @Composable
-private fun Note(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+internal fun Note(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(vertical = 3.dp))
 }
 
@@ -128,13 +128,13 @@ fun OsnmaTrustAnchorsCard(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { onFilesSelected(it) }
     val anchors = state.anchors
     OsnmaCard(
-        title = "OSNMA Trust Anchors (EUSPA XML)",
+        title = "OSNMA Trust Anchors (public key)",
         icon = Icons.Rounded.Key,
         badge = if (anchors == null) "KEYS MISSING" to StatusLevel.WARNING
         else "KEYS LOADED · PKID ${anchors.publicKeyId}" to StatusLevel.SECURE
     ) {
         Note(
-            "Live authentication uses only the EUSPA Public Key and Merkle Tree files stored on this device. Download " +
+            "Live authentication uses only the Public Key and Merkle Tree files stored on this device. Download " +
                 "them from the TRISAT mirror (accepted only if they match the Merkle root built into this app), or get " +
                 "them from the Galileo Service Centre (GSC) and select both files at once."
         )
@@ -156,7 +156,7 @@ fun OsnmaTrustAnchorsCard(
             }
         }
         OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Select EUSPA XML files")
+            Text("Select key files (XML)")
         }
         if (anchors != null) {
             OutlinedButton(onClick = onForget, modifier = Modifier.fillMaxWidth()) {
@@ -266,7 +266,7 @@ fun AuthenticatedPositionCard(state: LiveOsnmaUiState, receiverMode: GnssReceive
     val clock = state.replayClockMillis ?: now
     val badge = when {
         !replay && receiverMode == GnssReceiverMode.SIMULATION_TLE -> "OFF IN SIMULATION" to StatusLevel.INFO
-        fix == null -> (if (state.anchors == null) "NO EUSPA KEYS" else "NO AUTHENTICATED FIX") to StatusLevel.INFO
+        fix == null -> (if (state.anchors == null) "NO PUBLIC KEY" else "NO AUTHENTICATED FIX") to StatusLevel.INFO
         fix.consistency == PvtConsistency.FAILED -> "RESIDUAL CHECK FAILED" to StatusLevel.WARNING
         clock - fix.receivedAtMillis > 10_000L -> "STALE" to StatusLevel.WARNING
         fix.approximate -> "AUTHENTICATED NAV DATA · APPROXIMATE" to StatusLevel.WARNING
@@ -285,14 +285,14 @@ fun AuthenticatedPositionCard(state: LiveOsnmaUiState, receiverMode: GnssReceive
         }
         state.anchors?.let {
             Note(
-                "EUSPA keys loaded (PKID ${it.publicKeyId}${if (it.merkleVerified) ", Merkle verified" else ""})",
+                "Public key loaded (PKID ${it.publicKeyId}${if (it.merkleVerified) ", Merkle verified" else ""})",
                 StatusSecureGreen
             )
         }
         if (replay || receiverMode != GnssReceiverMode.SIMULATION_TLE) Note(state.pvtStatusText)
         when {
             replay -> Note(
-                "Source: a recorded session log, verified again on this phone with the local EUSPA keys. Not live data.",
+                "Source: a recorded session log, verified again on this phone with the local public key. Not live data.",
                 ReplayPurple
             )
             receiverMode == GnssReceiverMode.INTERNAL_TLE -> Note(
@@ -342,7 +342,7 @@ fun OsnmaLiveEventsCard(state: LiveOsnmaUiState) {
         if (state.events.isEmpty()) {
             Note(
                 if (s.hasTrustedPublicKey) "No verification events yet (a DSM-KROOT takes a few minutes to assemble)."
-                else "No EUSPA keys loaded: load them in Settings to authenticate on this device."
+                else "No public key loaded: load them in Settings to authenticate on this device."
             )
         }
         state.events.takeLast(12).asReversed().forEach { event ->
@@ -480,7 +480,7 @@ fun SessionLogReplayCard(
     OsnmaCard("Session Log Replay", Icons.Rounded.History, badge) {
         Note(
             "Plays a recorded session back on this phone: the Galileo pages and pseudoranges in the log are verified again " +
-                "with the local EUSPA keys, on the log's own clock, starting cold. The lights, OSNMA cards and authenticated " +
+                "with the local public key, on the log's own clock, starting cold. The lights, OSNMA cards and authenticated " +
                 "position show the replay, marked REPLAY; satellites, bars and the map stay live. Nothing replayed is " +
                 "written to the session log, and simulated pages are never replayed."
         )

@@ -54,19 +54,15 @@ fun TrustabilityGaugeMeter(
     )
 
     // Gauge Colors: Green for High, Amber for Medium, Crimson/Red for Low/Threat
+    val themeColors = com.example.myapplication.ui.theme.Trisat.colors
     val gaugeColor = when (trustLevel) {
-        TrustLevel.HIGH_TRUST -> StatusSecureGreen
-        TrustLevel.MEDIUM_TRUST -> StatusWarningOrange
-        TrustLevel.LOW_TRUST -> StatusAlertRed
+        TrustLevel.HIGH_TRUST -> themeColors.authenticated
+        TrustLevel.MEDIUM_TRUST -> themeColors.caution
+        TrustLevel.LOW_TRUST -> themeColors.alert
     }
+    val secondaryGaugeColor = gaugeColor.copy(alpha = 0.7f)
 
-    val secondaryGaugeColor = when (trustLevel) {
-        TrustLevel.HIGH_TRUST -> EmeraldAccent
-        TrustLevel.MEDIUM_TRUST -> Color(0xFFFFD54F)
-        TrustLevel.LOW_TRUST -> Color(0xFFFF5252)
-    }
-
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val trackColor = themeColors.track
     val outlineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
 
     val startAngle = 140f

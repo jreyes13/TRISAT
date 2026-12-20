@@ -80,8 +80,19 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     private val _logMessage = MutableStateFlow<String?>(null)
     val logMessage: StateFlow<String?> = _logMessage.asStateFlow()
 
+    /** Dashboard navigation: GPX route, points of interest, go-to target, compass. Uses the live session only. */
+    val navigation = com.example.myapplication.data.nav.NavigationController(
+        application, viewModelScope,
+        runCatching { application.packageManager.getPackageInfo(application.packageName, 0).versionName }.getOrNull() ?: "?"
+    )
+
     init {
         gnssManager.startMonitoring()
+        viewModelScope.launch {
+            gnssManager.locationData.collect { location ->
+                navigation.onLocation(location, gnssManager.liveOsnmaState.value, gnssManager.isMockMode.value)
+            }
+        }
     }
 
     fun startMonitoring() {
@@ -157,7 +168,7 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadEuspaKeys() {
         if (_isDownloadingKeys.value) return
         _isDownloadingKeys.value = true
-        _keyMessage.value = "Downloading EUSPA files..."
+        _keyMessage.value = "Downloading the key files..."
         viewModelScope.launch(Dispatchers.IO) {
             _keyMessage.value = try {
                 val files = EuspaKeyDownloader.fetch()
@@ -247,6 +258,7 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        navigation.stopRecording()
         gnssManager.shutdown()
     }
 }

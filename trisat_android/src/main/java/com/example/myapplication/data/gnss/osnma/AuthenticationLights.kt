@@ -45,7 +45,7 @@ data class AuthenticationLights(
                 position = positionLight(state, trust, receiver, nowMillis),
                 hint = when {
                     trust.level == PositionTrustLevel.AUTHENTICATED -> trust.detail
-                    !summary.hasTrustedPublicKey -> "Load the EUSPA keys in Settings"
+                    !summary.hasTrustedPublicKey -> "Load the public key in Settings"
                     !hasSignal -> "No Galileo OSNMA signal: go outdoors, with a clear view of the sky"
                     !summary.hasVerifiedKroot -> "Receiving the signed OSNMA root key: ${summary.krootPercent} %"
                     else -> trust.detail

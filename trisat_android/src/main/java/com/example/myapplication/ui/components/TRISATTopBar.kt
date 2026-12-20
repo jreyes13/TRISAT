@@ -1,6 +1,15 @@
 package com.example.myapplication.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import com.example.myapplication.ui.theme.ThemeMode
+import com.example.myapplication.ui.theme.ThemePreference
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +53,7 @@ fun TRISATTopBar(
     val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
     val replay by gnssViewModel.replayState.collectAsState()
     val (trust, _) = rememberAuthentication(liveOsnma, isSimulated)
+    val themeMode by ThemePreference.mode.collectAsState()
     Column(modifier = modifier) {
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(
@@ -55,12 +65,14 @@ fun TRISATTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                // Tapping the logo cycles the theme: Auto → Day → Dark → Night
                 Image(
                     painter = painterResource(id = R.drawable.trisat_app_icon),
-                    contentDescription = "TRISAT",
+                    contentDescription = "TRISAT logo: change theme, now ${themeMode.label}",
                     modifier = Modifier
                         .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
+                        .clickable { ThemePreference.cycle() }
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -105,8 +117,19 @@ fun TRISATTopBar(
                     text = badgeText,
                     level = badgeLevel,
                     icon = if (trust.level == PositionTrustLevel.AUTHENTICATED) Icons.Rounded.VerifiedUser else null,
-                    modifier = Modifier.padding(end = 12.dp)
+                    modifier = Modifier.padding(end = 2.dp)
                 )
+                IconButton(onClick = { ThemePreference.cycle() }) {
+                    Icon(
+                        when (themeMode) {
+                            ThemeMode.AUTO -> Icons.Rounded.BrightnessAuto
+                            ThemeMode.DAY -> Icons.Rounded.LightMode
+                            ThemeMode.DARK -> Icons.Rounded.DarkMode
+                            ThemeMode.NIGHT -> Icons.Rounded.NightsStay
+                        },
+                        contentDescription = "Theme: ${themeMode.label}. Tap to change"
+                    )
+                }
             }
         }
     )

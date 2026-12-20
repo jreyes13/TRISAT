@@ -29,7 +29,7 @@ data class LiveOsnmaUiState(
     val replayClockMillis: Long? = null
 ) {
     internal companion object {
-        const val NO_KEYS = "No EUSPA keys loaded: live OSNMA authentication is off."
+        const val NO_KEYS = "No public key loaded: live OSNMA authentication is off."
         const val WAITING = "Waiting for OSNMA-authenticated ephemerides and raw pseudoranges."
     }
 }
@@ -103,6 +103,8 @@ class LiveOsnmaSession(
             if (verifier.restoreDsmKroot(it, clock())) {
                 savedDsmKroot = it
                 log.write("SYS", "[OSNMA] Saved DSM-KROOT verified again: warm start")
+                // The signed message itself, so a replay or the web certifier can verify it with the EUSPA key
+                log.write("OSNMA-DSM", "$DSM_KROOT_PREFIX${OsnmaHex.encode(it)} · saved by an earlier session, signature verified again with the local EUSPA key")
             }
         }
         _state.value = _state.value.copy(anchors = anchors, keyStatusText = "$verb: ${anchors.summary}")
@@ -163,7 +165,7 @@ class LiveOsnmaSession(
         if (authenticated.isEmpty()) {
             _state.value = state.copy(
                 pvtStatusText = if (state.anchors == null) {
-                    "Load the EUSPA XML files in Settings: without them no ephemeris can be authenticated."
+                    "Load the public key files in Settings: without them no ephemeris can be authenticated."
                 } else {
                     "Pseudoranges received; no OSNMA-authenticated ephemeris yet (needs a verified DSM-KROOT and ADKD=0 tags)."
                 }
@@ -249,13 +251,24 @@ class LiveOsnmaSession(
 
     /**
      * A separate session for replaying a recorded log, with the same EUSPA keys and C/N0 limit. It starts cold (no
-     * saved DSM-KROOT), runs on [logClock], writes nothing to the session log and saves nothing for live use.
+     * saved DSM-KROOT; a warm start written in the log is replayed through [restoreLoggedDsmKroot]), runs on [logClock], writes nothing to the session log and saves nothing for live use.
      */
+    /**
+     * Replay only: a signed DSM-KROOT written in the log by a warm start (`[OSNMA-DSM]`). Its ECDSA signature is
+     * verified with the local EUSPA key and its age checked on the log's clock, as for a saved one.
+     */
+    fun restoreLoggedDsmKroot(dsm: ByteArray): Boolean = synchronized(lock) {
+        if (persistent) return false
+        verifier.restoreDsmKroot(dsm, clock()).also { if (it) refresh() }
+    }
+
     fun forReplay(logClock: () -> Long): LiveOsnmaSession = LiveOsnmaSession(
         keyStore, SessionLog.disabled(), _state.value.minCnoDbHz, OsnmaLiveVerifier(), logClock, persistent = false
     ).also { it.restoreKeys() }
 
     companion object {
+        /** Start of the `[OSNMA-DSM]` log line that carries the signed DSM-KROOT of a warm start, in hex. */
+        const val DSM_KROOT_PREFIX = "DSM-KROOT "
         private const val MAX_EVENTS = 300
         private const val MAX_FIX_AGE_MS = 30_000L
 

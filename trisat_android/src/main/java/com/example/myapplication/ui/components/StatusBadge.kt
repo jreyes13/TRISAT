@@ -39,11 +39,12 @@ fun StatusBadge(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null
 ) {
+    val tc = com.example.myapplication.ui.theme.Trisat.colors
     val (backgroundColor, contentColor) = when (level) {
-        StatusLevel.SECURE -> StatusSecureGreen.copy(alpha = 0.18f) to StatusSecureGreen
-        StatusLevel.WARNING -> StatusWarningOrange.copy(alpha = 0.18f) to StatusWarningOrange
-        StatusLevel.ALERT -> StatusAlertRed.copy(alpha = 0.18f) to StatusAlertRed
-        StatusLevel.INFO -> StatusInfoCyan.copy(alpha = 0.18f) to StatusInfoCyan
+        StatusLevel.SECURE -> tc.authenticated.copy(alpha = 0.18f) to tc.authenticated
+        StatusLevel.WARNING -> tc.caution.copy(alpha = 0.18f) to tc.caution
+        StatusLevel.ALERT -> tc.alert.copy(alpha = 0.18f) to tc.alert
+        StatusLevel.INFO -> tc.gnss.copy(alpha = 0.18f) to tc.gnss
     }
 
     Surface(

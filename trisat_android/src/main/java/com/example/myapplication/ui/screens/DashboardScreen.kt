@@ -108,6 +108,7 @@ fun DashboardScreen(
     }
 
     val trustLevel = trustReport.trustLevel
+    val (positionTrust, _) = com.example.myapplication.ui.components.rememberAuthentication(liveOsnma, isMockMode || gnssStatus.isMock, locationData)
 
     LazyColumn(
         modifier = Modifier
@@ -116,76 +117,18 @@ fun DashboardScreen(
         contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 0. TRISAT Image Banner Card with Mode Badge
+        // Cockpit: speed, track, altitude, accuracy, OSNMA state, compass, map, GPX route and go-to
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.trisat_logo),
-                            contentDescription = "TRISAT Logo",
-                            modifier = Modifier
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Fit
-                        )
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = when (receiverMode) {
-                                GnssReceiverMode.INTERNAL_TLE -> MaterialTheme.colorScheme.primaryContainer
-                                GnssReceiverMode.EXTERNAL_HARDWARE -> MaterialTheme.colorScheme.secondaryContainer
-                                GnssReceiverMode.SIMULATION_TLE -> MaterialTheme.colorScheme.tertiaryContainer
-                            }
-                        ) {
-                            Text(
-                                text = if (gnssStatus.isMock) "SIMULATED SKY VIEW" else receiverMode.badge,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = when (receiverMode) {
-                                    GnssReceiverMode.INTERNAL_TLE -> MaterialTheme.colorScheme.onPrimaryContainer
-                                    GnssReceiverMode.EXTERNAL_HARDWARE -> MaterialTheme.colorScheme.onSecondaryContainer
-                                    GnssReceiverMode.SIMULATION_TLE -> MaterialTheme.colorScheme.onTertiaryContainer
-                                }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = "TRISAT — Multi-Constellation GNSS & Security Suite",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = when {
-                            !locationData.hasFix -> "Position: no fix"
-                            locationData.isNetworkLocation -> "Position: network location, not satellites"
-                            locationData.isMock -> "Position: simulated"
-                            else -> "Position: reported by device"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            com.example.myapplication.ui.cockpit.CockpitDashboard(
+                navigation = gnssViewModel.navigation,
+                location = locationData,
+                satellites = gnssStatus.satellites,
+                positionTrust = positionTrust,
+                isSimulated = isMockMode || gnssStatus.isMock,
+                // Simulated or replayed data never marks a live satellite as authenticated
+                authenticatedSvids = if (isMockMode || gnssStatus.isMock || liveOsnma.replayClockMillis != null) emptySet()
+                    else liveOsnma.summary.usableSvids.toSet()
+            )
         }
 
         // Location Permission Banner
@@ -243,24 +186,6 @@ fun DashboardScreen(
                     }
                 }
             }
-        }
-
-        // 1. Open Sky Satellite View (Skyplot)
-        item {
-            com.example.myapplication.ui.components.SkyplotCard(
-                satellites = gnssStatus.satellites,
-                inavSvidSet = inavSvidSet
-            )
-        }
-
-        // Galileo position from OSNMA-authenticated navigation data only
-        item {
-            com.example.myapplication.ui.components.AuthenticatedPositionCard(
-                state = liveOsnma,
-                receiverMode = receiverMode,
-                isWifiBridge = udpState.status == com.example.myapplication.data.gnss.net.UdpReceiverStatus.STREAMING &&
-                    usbState.status != com.example.myapplication.data.gnss.usb.UsbReceiverStatus.STREAMING
-            )
         }
 
         // 2. Active Threats Banner / Alert Cards

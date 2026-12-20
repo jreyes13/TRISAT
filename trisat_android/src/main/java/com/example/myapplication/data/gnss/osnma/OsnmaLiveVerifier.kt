@@ -359,7 +359,7 @@ class OsnmaLiveVerifier(
             }
             verifiedTags > 0 && authenticated.isNotEmpty() -> {
                 status = OsnmaLiveStatus.AUTHENTICATED
-                detail = "Live OSNMA authenticated (ECDSA P-256 + TESLA, local EUSPA key): $verifiedTags tag(s) and " +
+                detail = "Live OSNMA authenticated (ECDSA P-256 + TESLA, local public key): $verifiedTags tag(s) and " +
                     "$verifiedTeslaKeys TESLA key(s) verified · authenticated SVs " +
                     "${authenticated.joinToString(",") { formatSvid(it) }}."
             }
@@ -367,8 +367,8 @@ class OsnmaLiveVerifier(
                 status = OsnmaLiveStatus.UNVERIFIED
                 val anchor = when {
                     hasVerifiedKroot -> "KROOT verified · $verifiedTeslaKeys TESLA key(s) verified · awaiting tags with complete navigation data"
-                    publicKey != null -> "EUSPA public key loaded · assembling DSM-KROOT"
-                    else -> "Load the EUSPA XML files in Settings for live authentication"
+                    publicKey != null -> "Public key loaded · assembling DSM-KROOT"
+                    else -> "Load the public key files in Settings for live authentication"
                 }
                 val total = consistentUnauthenticatedTags + inconsistentUnauthenticatedTags
                 val consistency = if (total > 0) {
@@ -806,7 +806,7 @@ class OsnmaLiveVerifier(
             P256.verify(key, signed, signature)
         }
         if (header == null) {
-            recordKrootRejection(dsm, "ECDSA P-256 signature does not verify with the local EUSPA public key", nowMillis)
+            recordKrootRejection(dsm, "ECDSA P-256 signature does not verify with the local public key", nowMillis)
             return
         }
         latestNmaHeader = OsnmaNmaHeader(header)
@@ -832,7 +832,7 @@ class OsnmaLiveVerifier(
         hasVerifiedKroot = true
         record(
             OsnmaLiveEventKind.KROOT_VERIFIED,
-            "DSM-KROOT verified (ECDSA P-256 with local EUSPA PKID ${publicKeyId ?: "--"}) · KROOT ${OsnmaHex.encode(kroot)} · " +
+            "DSM-KROOT verified (ECDSA P-256 with local public key PKID ${publicKeyId ?: "--"}) · KROOT ${OsnmaHex.encode(kroot)} · " +
                 "WN_K $wnK TOWH_K $towhK · key $keyBits b · tag $tagBits b",
             nowMillis
         )

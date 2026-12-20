@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -118,6 +120,55 @@ fun SignalMonitorScreen(
         return
     }
 
+    // One constellation filter for the skyplot, the bars and the position below them
+    var selectedConstellation by rememberSaveable { mutableStateOf<ConstellationType?>(null) }
+    val udpState by gnssViewModel.udpReceiverState.collectAsState()
+    val usbState by gnssViewModel.usbReceiverState.collectAsState()
+    val isWifiBridge = udpState.status == com.example.myapplication.data.gnss.net.UdpReceiverStatus.STREAMING &&
+        usbState.status != com.example.myapplication.data.gnss.usb.UsbReceiverStatus.STREAMING
+    val skySatellites = if (selectedConstellation == null) satellites else satellites.filter { it.constellation == selectedConstellation }
+    val inavSvidSet = remember(inavMessages) { inavMessages.filter { it.isGalileoInav }.map { it.svid }.toSet() }
+
+    // Skyplot, bars, start lights and the position for the chosen constellation, in that order
+    val mainCards: LazyListScope.() -> Unit = {
+        item { com.example.myapplication.ui.components.SkyplotCard(satellites = skySatellites, inavSvidSet = inavSvidSet) }
+        item { SignalStrengthCard(satellites, authenticatedSvids, selectedConstellation) { selectedConstellation = it } }
+        item { OsnmaAuthenticationCard(positionTrust, authenticationLights) }
+        item {
+            com.example.myapplication.ui.components.FilteredPositionCard(
+                selected = selectedConstellation,
+                satellites = satellites,
+                location = locationData,
+                liveOsnma = liveOsnma,
+                positionTrust = positionTrust,
+                receiverMode = receiverMode,
+                isWifiBridge = isWifiBridge
+            )
+        }
+    }
+    val detailCards: LazyListScope.() -> Unit = {
+        item {
+            HeaderStatsCard(
+                gnssStatus = gnssStatus,
+                estimatedHdop = trustReport.estimatedHdop,
+                isMockMode = isMockMode,
+                onToggleMockMode = { gnssViewModel.toggleMockMode(it) }
+            )
+        }
+        item { ConstellationReceptionCard(satellites = satellites) }
+        item { Cn0BandDistributionCard(satellites = satellites) }
+        item { RawClockAndAgcCard(gnssMeasurements = gnssMeasurements) }
+        item { GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics) }
+        item {
+            GalileoInavDiagnosticCard(
+                hasInavSupport = hasInavSupport,
+                inavMessages = inavMessages,
+                diagnostics = inavDiagnostics
+            )
+        }
+        item { MapAndLocationActionCard(location = locationData) }
+    }
+
     val windowAdaptiveInfo = currentWindowAdaptiveInfo()
     val isWideScreen = windowAdaptiveInfo.windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
 
@@ -129,66 +180,16 @@ fun SignalMonitorScreen(
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Left pane: position, signal and authentication
             LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                item {
-                    MapAndLocationActionCard(location = locationData)
-                }
-
-                item {
-                    SignalStrengthCard(satellites, authenticatedSvids)
-                }
-
-                item {
-                    OsnmaAuthenticationCard(positionTrust, authenticationLights)
-                }
-            }
-
-            // Right pane: details
+                modifier = Modifier.weight(1f).fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                content = mainCards
+            )
             LazyColumn(
-                modifier = Modifier
-                    .weight(1.2f)
-                    .fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                item {
-                    HeaderStatsCard(
-                        gnssStatus = gnssStatus,
-                        estimatedHdop = trustReport.estimatedHdop,
-                        isMockMode = isMockMode,
-                        onToggleMockMode = { gnssViewModel.toggleMockMode(it) }
-                    )
-                }
-
-                item {
-                    ConstellationReceptionCard(satellites = satellites)
-                }
-
-                item {
-                    Cn0BandDistributionCard(satellites = satellites)
-                }
-
-                item {
-                    RawClockAndAgcCard(gnssMeasurements = gnssMeasurements)
-                }
-
-                item {
-                    GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics)
-                }
-
-                item {
-                    GalileoInavDiagnosticCard(
-                        hasInavSupport = hasInavSupport,
-                        inavMessages = inavMessages,
-                        diagnostics = inavDiagnostics
-                    )
-                }
-            }
+                modifier = Modifier.weight(1.2f).fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                content = detailCards
+            )
         }
     } else {
         // Compact Screen Layout (Phones)
@@ -199,42 +200,8 @@ fun SignalMonitorScreen(
             contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
-                MapAndLocationActionCard(location = locationData)
-            }
-
-            item {
-                SignalStrengthCard(satellites, authenticatedSvids)
-            }
-
-            item {
-                OsnmaAuthenticationCard(positionTrust, authenticationLights)
-            }
-
-            item {
-                HeaderStatsCard(
-                    gnssStatus = gnssStatus,
-                    estimatedHdop = trustReport.estimatedHdop,
-                    isMockMode = isMockMode,
-                    onToggleMockMode = { gnssViewModel.toggleMockMode(it) }
-                )
-            }
-
-            item {
-                ConstellationReceptionCard(satellites = satellites)
-            }
-
-            item {
-                GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics)
-            }
-
-            item {
-                GalileoInavDiagnosticCard(
-                    hasInavSupport = hasInavSupport,
-                    inavMessages = inavMessages,
-                    diagnostics = inavDiagnostics
-                )
-            }
+            mainCards()
+            detailCards()
         }
     }
 }

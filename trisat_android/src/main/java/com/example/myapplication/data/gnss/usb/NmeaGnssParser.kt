@@ -15,6 +15,9 @@ data class NmeaFix(
     val geoidSeparationMeters: Double? = null
 )
 
+/** Ground speed and course over ground from an RMC sentence; the course is null when the receiver leaves it empty. */
+data class NmeaMotion(val speedMps: Double, val courseDeg: Double?)
+
 /** One signal of a satellite from GSV (E1 and E5b are two entries), with the used-in-fix flag from GSA. */
 data class NmeaSatellite(
     val constellation: ConstellationType,
@@ -42,6 +45,10 @@ class NmeaGnssParser(private val staleAfterMillis: Long = 3_000L) {
     var lastFix: NmeaFix? = null
         private set
 
+    /** From the latest valid RMC sentence, null when the receiver sends none or has no fix. */
+    var lastMotion: NmeaMotion? = null
+        private set
+
     /** Returns true when the sentence changed the position or the satellite list. */
     fun parse(sentence: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
         val body = sentence.substringBefore('*')
@@ -53,6 +60,7 @@ class NmeaGnssParser(private val staleAfterMillis: Long = 3_000L) {
             "GGA" -> parseGga(fields)
             "GSV" -> parseGsv(talker, fields, nowMillis)
             "GSA" -> parseGsa(talker, fields)
+            "RMC" -> parseRmc(fields)
             else -> false
         }
     }
@@ -69,6 +77,16 @@ class NmeaGnssParser(private val staleAfterMillis: Long = 3_000L) {
         satellites.clear()
         usedInFix.clear()
         lastFix = null
+        lastMotion = null
+    }
+
+    // $xxRMC,time,status,lat,N,lon,E,speed knots,course deg,date,...
+    private fun parseRmc(f: List<String>): Boolean {
+        if (f.size < 9) return false
+        lastMotion = if (f[2] == "A") {
+            f[7].toDoubleOrNull()?.let { knots -> NmeaMotion(knots * 0.514444, f[8].toDoubleOrNull()) }
+        } else null
+        return false
     }
 
     private fun parseGga(f: List<String>): Boolean {

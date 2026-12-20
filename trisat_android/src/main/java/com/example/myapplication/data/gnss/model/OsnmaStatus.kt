@@ -6,7 +6,7 @@ enum class OsnmaStatus(
 ) {
     VERIFIED(
         label = "AUTHENTICATED (LIVE)",
-        description = "Galileo navigation data authenticated on this device: DSM-KROOT signature checked with the local EUSPA key, TESLA keys and tags verified."
+        description = "Galileo navigation data authenticated on this device: DSM-KROOT signature checked with the local public key, TESLA keys and tags verified."
     ),
     ASSISTED_AUTHENTICATED(
         label = "AUTHENTICATED (ASSISTED)",

@@ -49,7 +49,7 @@ data class PositionTrust(val level: PositionTrustLevel, val title: String, val d
             }
             val count = summary.usableSvids.size
             val reason = when {
-                !summary.hasTrustedPublicKey -> "Load the EUSPA keys in Settings"
+                !summary.hasTrustedPublicKey -> "Load the public key in Settings"
                 !summary.hasVerifiedKroot -> "Waiting for the signed OSNMA root key"
                 count < MIN_SATELLITES -> "$count of $MIN_SATELLITES satellites authenticated"
                 else -> "$count satellites authenticated, no position: ${state.pvtStatusText.removePrefix("No authenticated fix: ")}"

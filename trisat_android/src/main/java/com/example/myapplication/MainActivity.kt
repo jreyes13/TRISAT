@@ -18,6 +18,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.myapplication.data.gnss.model.GnssReceiverMode
 import com.example.myapplication.navigation.TRISATMainApp
 import com.example.myapplication.ui.theme.TRISATTheme
+import com.example.myapplication.ui.theme.ThemePreference
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.example.myapplication.ui.viewmodel.GnssViewModel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -53,8 +56,10 @@ class MainActivity : ComponentActivity() {
 
         keepScreenOnWhileAuthenticating()
 
+        ThemePreference.init(this)
         setContent {
-            TRISATTheme {
+            val themeMode by ThemePreference.mode.collectAsState()
+            TRISATTheme(mode = themeMode) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,

@@ -88,8 +88,12 @@ private fun cn0Color(cn0: Float): Color = when {
  * A lock marks the Galileo satellites in [authenticatedSvids]: OSNMA verified their navigation data.
  */
 @Composable
-fun SignalStrengthCard(satellites: List<SatelliteDetail>, authenticatedSvids: Set<Int> = emptySet()) {
-    var selected by rememberSaveable { mutableStateOf<ConstellationType?>(null) }
+fun SignalStrengthCard(
+    satellites: List<SatelliteDetail>,
+    authenticatedSvids: Set<Int> = emptySet(),
+    selected: ConstellationType? = null,
+    onSelect: (ConstellationType?) -> Unit = {}
+) {
     var openSatellite by rememberSaveable { mutableStateOf<String?>(null) }
     val others = satellites.map { it.constellation }.distinct().filter { it !in MAIN_CONSTELLATIONS }.sorted()
     val bars = signalsBySatellite(satellites, selected)
@@ -108,7 +112,7 @@ fun SignalStrengthCard(satellites: List<SatelliteDetail>, authenticatedSvids: Se
                     FilterChip(
                         selected = constellation == selected,
                         onClick = {
-                            selected = constellation
+                            onSelect(constellation)
                             openSatellite = null
                         },
                         label = { Text("${constellation?.displayName ?: "All"} $count") },
