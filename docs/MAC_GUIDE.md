@@ -1,0 +1,101 @@
+# TRISAT on the Mac: build, connect a receiver, reach an authenticated position
+
+This guide covers TRISAT on macOS. It explains which of the two Mac projects to use, how to build it, how to connect
+a u-blox receiver, and how to reach a **Galileo-only, OSNMA-authenticated position**. iPhone and iPad are in
+[`IPAD_IPHONE_GUIDE.md`](IPAD_IPHONE_GUIDE.md) and [`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md).
+
+> **Status:**
+> - The macOS build of `trisat_ios` compiles after every change (Apple Silicon). It contains the live OSNMA verifier,
+>   the authenticated position and the session log, the same code that reached an authenticated fix on the iPad
+>   (2026-12-11).
+> - **Not verified on the Mac with live signals:** there is no Mac session log with a DSM-KROOT or an authenticated
+>   fix yet. The Swift verifier was checked on the Mac by replaying a real S22 session (47 tags authenticated, 0 failed),
+>   and, with the in-app *Session Log Replay* (2026-12-18), by replaying the iPad session of 2026-12-11: DSM-KROOT
+>   verified and first authenticated fix at 15:32:14 UTC, as in the field.
+
+## 1. Which project
+
+| Project | Use it? | What it has |
+| :--- | :--- | :--- |
+| **`trisat_ios/TRISAT.xcodeproj`**, destination **My Mac** | **Yes** | One SwiftUI target for iPhone, iPad and Mac: live OSNMA (`OsnmaLiveVerifier.swift`), authenticated position (`GalileoAuthenticatedPvt.swift`), session log, direct USB serial (`MacSerialPortManager.swift`). |
+| `trisat_mac/TRISAT.xcodeproj` | No, older copy | Shares the early SwiftUI code but has **no** live verifier, authenticated position or session log, and did not get the changes since 2026-12-15. |
+
+## 2. Requirements
+
+- A Mac (Apple Silicon or Intel) with a recent Xcode. No M-series chip, no paid developer account and no driver are
+  needed for USB on the Mac.
+- A u-blox receiver with native USB (ZED-F9P), or a Geneq SXblue (FTDI), and an active GNSS antenna.
+
+## 3. Build and run
+
+In Xcode: open `trisat_ios/TRISAT.xcodeproj`, pick the **TRISAT** scheme and the **My Mac** destination, then Run
+(Cmd+R). From the terminal:
+
+```bash
+xcodebuild -project trisat_ios/TRISAT.xcodeproj -scheme TRISAT -destination 'platform=macOS' build
+```
+
+The Mac app is not sandboxed (`ENABLE_APP_SANDBOX = NO`), so it can open `/dev/cu.*` serial ports. Allow
+**Location** when asked (used for the comparison with the Mac's own location and in *Internal + TLE* mode).
+
+## 4. Connect the receiver
+
+### Direct USB (recommended)
+
+1. Plug the ZED-F9P into the Mac. It appears as `/dev/cu.usbmodem*` (USB CDC, no driver needed).
+2. In **Settings**, select the **📡 Bluetooth/External** mode.
+3. In the **Plug & Play USB CDC-ACM & Serial Ports (/dev/cu.*)** section, pick the port and connect. The section shows
+   `Connected to: … (115200 bps)`, the receiver firmware (`UBX-MON-VER`) and counters for Galileo E1 SFRBX pages,
+   CRC-OK pages, pages with OSNMA bits and RAWX epochs.
+4. On connection TRISAT enables NMEA, `UBX-RXM-SFRBX` and `UBX-RXM-RAWX` on the receiver (RAM only).
+
+An SXblue on its FTDI adapter appears as `/dev/cu.usbserial*`; it gives NMEA but no Galileo pages for OSNMA.
+
+### Over the network (UDP `:9090`)
+
+Select the **🌐 UDP** mode. Sources: the ESP32 access point `TRISAT-GNSS`, the Windows app's *Relay COM Stream to
+Wi-Fi UDP :9090*, or `trisat_hw/zed_f9p/f9p_bridge.py` (its binary `RAW:` datagrams carry SFRBX and RAWX, which the app
+decodes). Details: [`IPAD_IPHONE_GUIDE.md`](IPAD_IPHONE_GUIDE.md) §3.
+
+## 5. Load the EUSPA keys
+
+**Settings → OSNMA Trust Anchors (EUSPA XML)**: **Download from trisat.jreyes13.net** (accepted only if the public key is
+a leaf of the Merkle tree whose root is built into the app) or **Select EUSPA XML files** (Merkle Tree and Public Key
+together). The keys stay on the Mac. See [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUIDE.md).
+
+## 6. Reach the authenticated position
+
+1. Put the antenna outside with a clear view of the sky.
+2. **Threat Analysis → Live OSNMA Verification** lists the KROOT, TESLA key, tag and ephemeris events. Expect the
+   DSM-KROOT a few minutes after the first Galileo pages.
+3. **Dashboard → OSNMA-Authenticated Position (Galileo)** turns green with the fix. It needs 4 authenticated Galileo
+   satellites with E1 C/N0 ≥ 35 dB-Hz, or ≥ 30 dB-Hz with *Accept weaker signals (30 dB-Hz)* in **Settings → OSNMA Trust
+   Anchors** (less accurate; untested live).
+4. Keep the Mac's clock on automatic time: TESLA keys are rejected if it is more than 30 s off.
+
+## 7. Session logs
+
+Every run writes `~/Documents/TRISAT/Logs/YYYYMMDD_HHMMSS_TRISAT.log` (local start time in the name, UTC in each line),
+in the same format as Windows, Android and the iPad. The website's **Logs** tab analyses it in the browser. Look for
+`[OSNMA] KrootVerified` and `[AUTH-PVT] FIRST authenticated Galileo fix of the session`.
+
+**Replay a log in the app:** *Settings > Session Log Replay* plays any TRISAT session log (Mac, iPad, Windows) back
+through OSNMA, the start lights and the authenticated position with the log's own clock, at up to 60×. Replayed data is
+labelled REPLAY and is not written to the session log. See *Settings Tab* in [`USER_MANUAL.md`](USER_MANUAL.md).
+
+## 8. Troubleshooting
+
+| Symptom | Likely cause and fix |
+| :--- | :--- |
+| No port in the list | Check `ls /dev/cu.*` in Terminal; try another cable (charge-only cables have no data lines). |
+| Port opens but counters stay at 0 | Another program (u-center, `f9p_bridge.py`, a terminal) holds the port; close it. |
+| NMEA but no Galileo pages | No sky view, or the receiver does not track Galileo; `trisat_hw/zed_f9p/f9p_factory_reset.py` resets it. |
+| Tags verified but `NO FIX … weak, below 35 dB-Hz` | Signal quality: improve the sky view, or use the 30 dB-Hz mode. |
+| Using `trisat_mac/` and no OSNMA card | Wrong project: build `trisat_ios` for **My Mac** (§1). |
+
+## 9. Known limitations
+
+- No live field test of the Mac build yet (see the status box).
+- `trisat_mac/` is an outdated copy; keep it only until the maintainer decides to remove it.
+- The RTL-SDR interference monitor needs an rtl_tcp server (for example `rtl_tcp` from librtlsdr on the Mac); it has
+  only been tested against a simulated server.

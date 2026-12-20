@@ -1,6 +1,7 @@
 package com.example.myapplication.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -48,11 +50,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.window.core.layout.WindowWidthSizeClass
+import com.example.myapplication.data.gnss.engine.AssistedOsnmaUiState
 import com.example.myapplication.data.gnss.model.IntelligenceLogEntry
 import com.example.myapplication.data.gnss.model.OsnmaStatus
 import com.example.myapplication.data.gnss.model.ThreatScenario
@@ -71,13 +75,24 @@ import kotlin.math.sqrt
 @Suppress("DEPRECATION")
 @Composable
 fun ThreatAnalysisScreen(
-    gnssViewModel: GnssViewModel = viewModel()
+    gnssViewModel: GnssViewModel = viewModel(),
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val trustReport by gnssViewModel.trustReportState.collectAsState()
     val activeScenario by gnssViewModel.activeScenarioState.collectAsState()
     val gnssStatus by gnssViewModel.gnssStatusState.collectAsState()
     val locationData by gnssViewModel.locationState.collectAsState()
     val gnssMeasurements by gnssViewModel.gnssMeasurementsState.collectAsState()
+    val isMockMode by gnssViewModel.isMockMode.collectAsState()
+    val receiverMode by gnssViewModel.receiverMode.collectAsState()
+    val assistedOsnma by gnssViewModel.assistedOsnmaState.collectAsState()
+    val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
+
+    val isStandby = gnssStatus.satellites.isEmpty() && !isMockMode && receiverMode != com.example.myapplication.data.gnss.model.GnssReceiverMode.SIMULATION_TLE
+    if (isStandby) {
+        ThreatStandbyView(onNavigateToSettings = onNavigateToSettings)
+        return
+    }
 
     val trustLevel = trustReport.trustLevel
     val subScores = trustReport.subScores
@@ -120,6 +135,20 @@ fun ThreatAnalysisScreen(
 
                 item {
                     OsnmaAuthenticationCard(osnmaStatus = osnmaStatus)
+                }
+
+                if (!isMockMode) {
+                    item {
+                        com.example.myapplication.ui.components.OsnmaLiveEventsCard(state = liveOsnma)
+                    }
+                }
+
+                item {
+                    AssistedOsnmaControlCard(
+                        state = assistedOsnma,
+                        onUrlChanged = { gnssViewModel.updateAssistedOsnmaUrl(it) },
+                        onToggleConnect = { gnssViewModel.toggleAssistedOsnma() }
+                    )
                 }
 
                 item {
@@ -223,6 +252,20 @@ fun ThreatAnalysisScreen(
 
             item {
                 OsnmaAuthenticationCard(osnmaStatus = osnmaStatus)
+            }
+
+            if (!isMockMode) {
+                item {
+                    com.example.myapplication.ui.components.OsnmaLiveEventsCard(state = liveOsnma)
+                }
+            }
+
+            item {
+                AssistedOsnmaControlCard(
+                    state = assistedOsnma,
+                    onUrlChanged = { gnssViewModel.updateAssistedOsnmaUrl(it) },
+                    onToggleConnect = { gnssViewModel.toggleAssistedOsnma() }
+                )
             }
 
             item {
@@ -357,7 +400,7 @@ fun AntiSpoofingOverviewCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (threatCount == 0) "Cryptographic OSNMA verified. Multi-constellation power distribution nominal."
+                        text = if (threatCount == 0) "No signal anomaly detected. This does not mean that the position is authenticated: see the strip at the top."
                         else "Signal anomaly active in current environment.",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (trustLevel == TrustLevel.LOW_TRUST) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
@@ -564,7 +607,7 @@ fun OsnmaAuthenticationCard(osnmaStatus: OsnmaStatus) {
                 }
 
                 val level = when (osnmaStatus) {
-                    OsnmaStatus.VERIFIED -> StatusLevel.SECURE
+                    OsnmaStatus.VERIFIED, OsnmaStatus.ASSISTED_AUTHENTICATED, OsnmaStatus.BITWISE_VERIFIED -> StatusLevel.SECURE
                     OsnmaStatus.UNAUTHENTICATED -> StatusLevel.WARNING
                     OsnmaStatus.FAILED -> StatusLevel.ALERT
                     OsnmaStatus.SIMULATED_FAILURE -> StatusLevel.WARNING
@@ -611,6 +654,73 @@ fun OsnmaAuthenticationCard(osnmaStatus: OsnmaStatus) {
 }
 
 @Composable
+fun AssistedOsnmaControlCard(
+    state: AssistedOsnmaUiState,
+    onUrlChanged: (String) -> Unit,
+    onToggleConnect: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Assisted OSNMA (GST & 2s Bitwise)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                StatusBadge(
+                    text = if (state.isConnected) "CONNECTED" else "STANDBY",
+                    level = if (state.mismatchCount > 0 || state.isTimeSpoofingSuspected) StatusLevel.ALERT
+                    else if (state.isConnected) StatusLevel.SECURE
+                    else StatusLevel.INFO
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = state.serverUrl,
+                onValueChange = onUrlChanged,
+                singleLine = true,
+                label = { Text("Assisted OSNMA Server URL") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Button(
+                onClick = onToggleConnect,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (state.isConnected) "Disconnect Assisted OSNMA" else "Connect Assisted OSNMA")
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = state.gstBanner,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = state.bitwiseBanner,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 fun SubScoresBreakdownCard(subScores: TrustSubScores) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -628,7 +738,7 @@ fun SubScoresBreakdownCard(subScores: TrustSubScores) {
             SubScoreBarRow(label = "Multi-Constellation Diversity (15%)", score = subScores.constellationDiversityScore)
             SubScoreBarRow(label = "Geometry & DOP (15%)", score = subScores.geometryDopScore)
             SubScoreBarRow(label = "Clock Drift & Stability (10%)", score = subScores.clockStabilityScore)
-            SubScoreBarRow(label = "OSNMA Cryptographic Auth (15%)", score = subScores.osnmaAuthScore)
+            SubScoreBarRow(label = "OSNMA Navigation Data, not position (15%)", score = subScores.osnmaAuthScore)
         }
     }
 }
@@ -716,6 +826,84 @@ fun IntelligenceLogCard(entry: IntelligenceLogEntry) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+fun ThreatStandbyView(
+    onNavigateToSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                    modifier = Modifier.size(80.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(42.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = "Threat Analysis Standby",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Electronic warfare, jamming, spoofing, and Galileo OSNMA verification metrics require an active RF satellite stream.\n\nStandby until satellite signals are locked, or activate CelesTrak TLE Simulation in Settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Button(
+                    onClick = onNavigateToSettings,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Go to Settings / TLE")
+                }
+            }
         }
     }
 }

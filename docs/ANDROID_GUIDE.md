@@ -1,0 +1,173 @@
+# TRISAT on Android: install, connect a receiver, reach an authenticated position
+
+This guide covers the Android app in `trisat_android/` (Kotlin, Jetpack Compose). It explains how to install it, which
+GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticated position**. The screens are
+described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
+
+> **Status (verified on hardware):**
+> - **Samsung Galaxy S22 (Exynos) + u-blox ZED-F9P on USB-C:** OSNMA verified on the phone and Galileo-only
+>   authenticated fixes. On 2026-12-17 (log `field_logs/S22/20261217_202113_TRISAT.log`, git-ignored): DSM-KROOT
+>   verified 3.5 min after the receiver was connected, first authenticated fix 1 s later, 256 fixes with 4–6 SVs, median
+>   2.5 m horizontal against the receiver's own fix (max 13.7 m, at PDOP 16), no failed tag.
+> - **The S22's own GNSS chip:** OSNMA verified on the phone and Galileo-only authenticated fixes. On 2026-12-18 (log
+>   `field_logs/S22/20261218_184211_TRISAT.log`, 34 min, outdoors and moving): warm start from the saved DSM-KROOT, a new
+>   DSM-KROOT verified over the air at 17:51:58 UTC, first authenticated fix after 9 min, 772 fixes with 4–5 SVs, most
+>   of them approximate (weak signals); median 14.7 m horizontal against the phone's own fix (90 % 40 m, max 109 m), no
+>   failed tag. Replayed cold on the phone (§6): first fix at 17:52:15 UTC, 697 fixes, no failed tag.
+> - **ESP32 bridge over Wi-Fi:** OSNMA verification only; the bridge sends no pseudoranges to Android, so no
+>   authenticated position.
+> - Published APK: v2.5.2 (2026-12-18), debug-signed. v2.5.3 (C/N0 slider, session log replay) is installed on the
+>   test S22 but not published yet.
+
+## 1. Requirements
+
+- Android 7.0 (API 24) or later. The app targets API 35.
+- For the phone's own receiver: a GNSS chipset that exposes Galileo navigation messages (see §5).
+- For an external receiver: a u-blox receiver with a native USB port (ZED-F9P, NEO-M8; USB vendor ID `0x1546`), an
+  active GNSS antenna and a USB-C cable or OTG adapter. The phone powers both. Receivers behind FTDI, CH340 or CP210x
+  USB-UART adapters (for example the Geneq SXblue) are **not** supported on Android.
+
+## 2. Install
+
+### From the website (no build)
+
+1. On the phone, open <https://trisat.jreyes13.net>, tab **Downloads**, and download `trisat-latest.apk` (the same file
+   as `TRISAT-v2.5.2-debug.apk`). The page shows its SHA-256.
+2. Allow your browser to install unknown apps when Android asks, and install it. It is a debug build, so Google Play
+   Protect may warn; the website build is signed with the same key for every version, so it updates in place.
+
+### From source
+
+```bash
+./gradlew :trisat_android:testDebugUnitTest :trisat_android:assembleDebug
+adb install -r trisat_android/build/outputs/apk/debug/*.apk
+```
+
+Use the JDK bundled with Android Studio (JBR). The application ID is `com.example.myapplication`.
+
+### First start
+
+Allow **precise location** (needed for GNSS measurements and navigation messages). Keep **automatic date and time**
+on: the TESLA keys are checked against the phone's clock, and a clock off by more than 30 s blocks them.
+
+## 3. Choose a source
+
+In **Settings**, pick the receiver mode:
+
+| Mode | Source | OSNMA verification | Authenticated position |
+| :--- | :--- | :--- | :--- |
+| **Internal + TLE** | The phone's GNSS chip (`GnssNavigationMessage` `TYPE_GAL_I`, raw measurements) | Yes, if the chip exposes Galileo pages with OSNMA bits | Yes, if it also reports Galileo raw measurements (noisier) |
+| **External Receiver (USB / Wi-Fi)** | u-blox on USB-C | Yes | Yes (`UBX-RXM-RAWX`) |
+| External Receiver (USB / Wi-Fi) | ESP32 bridge on the `TRISAT-GNSS` Wi-Fi, UDP `:9090` | Yes | No |
+| Orbital Simulation & SDR Lab | Built-in orbit simulation | No: simulated data never reaches the verifier | No |
+
+### u-blox on USB-C (recommended)
+
+1. Select **External Receiver (USB / Wi-Fi)**.
+2. Plug in the receiver and accept Android's question to let TRISAT use it. If Android does not ask, tap
+   **Connect USB receiver**.
+3. The **USB GNSS Receiver** card shows the firmware (`UBX-MON-VER`) and counters for bytes, NMEA, UBX and Galileo
+   SFRBX pages.
+4. On connection TRISAT enables NMEA, `UBX-RXM-SFRBX` and `UBX-RXM-RAWX` on the receiver's USB port, in RAM only.
+   Unplugging the receiver restores its saved configuration. **Galileo only** and **Restart position (cold start)**
+   are optional buttons for this source.
+
+### ESP32 bridge over Wi-Fi
+
+Join the `TRISAT-GNSS` network (stay connected when Android warns that there is no internet) and select **External
+Receiver (USB / Wi-Fi)**. The ESP32 card shows the sender (`192.168.4.1`) and counters. A USB receiver, when present,
+takes priority. Details and limits: [`USER_MANUAL.md`](USER_MANUAL.md) §5, "ESP32 bridge over Wi-Fi (Android)".
+
+## 4. Load the EUSPA keys
+
+In **Settings → OSNMA Trust Anchors (EUSPA XML)**:
+
+- **Download from trisat.jreyes13.net** (internet once): the files are accepted only if the public key is a leaf of
+  the Merkle tree **and** the tree root equals the root built into the app. The website mirror is never a trust anchor.
+- or **Select EUSPA XML files**: pick the Merkle Tree and Public Key files together (from the Galileo Service Centre).
+
+The keys stay on the phone until **Forget keys**. More on keys and their renewal: [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUIDE.md).
+
+## 5. Reach the authenticated position
+
+1. Go outdoors with a clear view of the sky (the antenna outside, not behind a window).
+2. Watch **Signal Monitor → Galileo OSNMA Authentication**: six start lights (key, four satellites, position) with a
+   timer and a line that says what is missing. A satellite light stays green while its authenticated navigation
+   data is still usable for the position (up to 4 h), even between tags.
+3. Expect the DSM-KROOT a few minutes after the first Galileo pages, then TESLA keys and tags every 30 s.
+4. The **Dashboard → OSNMA-Authenticated Position** card and the strip at the top answer "is my position
+   authenticated?":
+   - **green** `OSNMA-AUTHENTICATED POSITION`: an authenticated fix at most 10 s old, consistent ranges, PDOP ≤ 10;
+   - **amber**: `… · APPROXIMATE` (weak signals were used), `… · WEAK GEOMETRY`, inconsistent ranges, or
+     `POSITION AUTHENTICATION LOST`;
+   - **red** `OSNMA CHECK FAILED`: a tag did not match its data: do not trust the position;
+   - **grey** `POSITION NOT AUTHENTICATED`: no authenticated fix yet; the second line says what is missing.
+5. **Receiver Configuration → Weakest signal for the authenticated position**: a slider from 20 (default) to 35 dB-Hz in 1 dB steps, red at 20,
+   orange towards the strong threshold and green from it (since 2.5.3; before, buttons 20/25/30/35 with 25 by default). Only
+   strong signals (35 dB-Hz with an external receiver, 30 with the phone's antenna) can give green; weaker ones give an
+   orange, approximate fix. Fixes with PDOP above 20 are discarded.
+
+OSNMA authenticates the navigation data (orbits, clocks, health), not the pseudoranges: the position is "computed
+from authenticated navigation data".
+
+### Does my phone's own chip work?
+
+It depends on the chipset and its firmware, not the Android version. Check the GPSTest device database (column
+**Navigation messages**) and the reference table in [`USER_MANUAL.md`](USER_MANUAL.md) §5. Then use **Signal Processing →
+Galileo I/NAV & OSNMA Receiver Test** outdoors: `OSNMA BITS RECEIVED` means the chip can feed OSNMA; `OSNMA ZERO` means
+the firmware strips the field. The Exynos S22 works; the Snapdragon S22 does not expose navigation messages.
+
+## 6. Session logs
+
+Every run writes `YYYYMMDD_HHMMSS_TRISAT.log` (local start time in the name, UTC in each line) in the app's private
+storage (`no_backup/Logs/`). **Settings → Session Logs → Save a session log…** saves a copy where you choose; the
+website's **Logs** tab analyses it in the browser without uploading it. Logs contain your position.
+
+To list them over USB debugging (debug builds only):
+
+```bash
+adb shell run-as com.example.myapplication ls no_backup/Logs
+``` The maintainer keeps field logs in
+`field_logs/<device>/`, which is git-ignored.
+
+### Replay a session on the phone
+
+**Settings → Session Log Replay** (since 2.5.3) plays a log back on the phone: pick one with **Saved log…** or **Open
+file…** (any TRISAT log, also from iPad, Mac or Windows), choose where to start and the speed (1×, 4×, 16×, 60×), then
+**Play**.
+
+- The Galileo E1 pages and the pseudoranges in the log (`[INAV]`, `[RAWX]`, and `[RX]` NMEA for the receiver's
+  reference position) are verified again with the EUSPA keys loaded on the phone, on the log's own clock. The results
+  written in the log (`[OSNMA]`, `[AUTH-PVT]`) are not read.
+- A replay always starts cold, without the saved DSM-KROOT, so its first authenticated fix can come later than it did
+  in the field. It never saves a DSM-KROOT for the next live start.
+- It runs in its own OSNMA session: the live session keeps running and writing its log; nothing replayed is written.
+- While it is on screen, a purple **REPLAY · NOT LIVE DATA** strip is shown under the top bar, and the top bar badge,
+  the start lights, the OSNMA cards and the authenticated position show the replay. The satellite list, the C/N0 bars
+  (without locks) and the map stay live. A phone-chip log has no receiver position, so the sixth light never turns blue
+  in a replay.
+- Simulated pages (`[INAV-SIMULATED]`) are never replayed.
+- **Stop · back to live** returns every screen to the live session.
+
+Useful lines: `[OSNMA] KrootVerified`, `[OSNMA-STATUS] AUTHENTICATED (LIVE)`, `[AUTH-PVT] FIRST authenticated Galileo
+fix of the session`, and `[AUTH-PVT] NO FIX · …` (says why there is no fix).
+
+## 7. Troubleshooting
+
+| Symptom | Likely cause and fix |
+| :--- | :--- |
+| No permission dialog when the receiver is plugged in | Tap **Connect USB receiver**. Try another cable: some USB-C cables are charge-only. |
+| USB counters stay at 0 | The receiver is not a native-USB u-blox (FTDI/CH340/CP210x adapters are not supported). |
+| NMEA arrives but no Galileo pages | No sky view yet, or the receiver was configured not to track Galileo. Try **Restart position (cold start)**. |
+| Pages arrive, `OSNMA ZERO` | The phone chip strips OSNMA; use an external receiver. |
+| Tags verified but `NO FIX · N authenticated Galileo satellite(s) with strong enough signals (4 needed)` | Signal quality, not OSNMA: improve the sky view, or lower the weakest-signal setting (orange, approximate fix). |
+| TESLA keys rejected | Phone clock wrong (turn on automatic time), or a replayed/recorded signal. |
+| `OSNMA FAILED` (red) | A tag did not match its navigation data. Treat the position as untrusted and keep the log. |
+
+## 8. Known limitations
+
+- The ESP32 path has no pseudoranges on Android, and over BLE it forwards about 1 in 5 pages (Android has no BLE
+  receiver client anyway).
+- Not implemented: MACSEQ, CMAC, DSM-PKR (public key renewal over the air): renew keys by downloading new files.
+- Only debug builds are published; there is no Play Store release.
+- The phone's own chip has not completed a DSM-KROOT in any field log yet.

@@ -88,6 +88,33 @@ class TestGalileoE1bAcquisition(unittest.TestCase):
                 result = engine.acquire_satellite(samples, "GAL_E1", "GALILEO", svid, 4092)
                 self.assertFalse(result.acquired)
 
+    def test_zero_doppler_and_invalid_grid(self):
+        for args in ((0, 1, 1), (4000000, -1, 1), (4000000, 500, 0)):
+            with self.assertRaises(ValueError):
+                acquisition.PcpsAcquisitionEngine(*args)
+        iq = make_iq(1, 4000000, 2919, 0)
+        engine = acquisition.PcpsAcquisitionEngine(4000000, 100, 250)
+        result = engine.acquire_satellite(iq, "GAL_E1", "GALILEO", 1, 4092)
+        self.assertTrue(result.acquired)
+        self.assertEqual(result.doppler_hz, 0)
+
+    def test_offline_input_formats_and_incomplete_windows(self):
+        from trisat_sdr.dsp.e1b_window import read_window
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "samples.iq"
+            for fmt, raw, expected in (
+                ("int8", b"\x80\x40", complex(-1, .5)),
+                ("uint8", b"\x00\xff", complex(-1, 1)),
+                ("int16", struct.pack("<hh", -32768, 16384), complex(-1, .5)),
+                ("float32", struct.pack("<ff", -1, .5), complex(-1, .5)),
+            ):
+                with self.subTest(fmt=fmt):
+                    path.write_bytes(raw + b"\x01")
+                    self.assertEqual(read_window(str(path), fmt, 1), [expected])
+                    self.assertEqual(read_window(str(path), fmt, 2), [])
+            with self.assertRaises(ValueError):
+                read_window(str(path), "unknown", 1)
+
     def test_receiver_searches_capture_beyond_simulated_satellite_list(self):
         rate = 4_092_000
         delay = 12_519
@@ -106,13 +133,15 @@ class TestGalileoE1bAcquisition(unittest.TestCase):
             # A longer file must still be searched from sample zero.
             capture.write_bytes(raw + bytes(len(raw) // 2 + 1))
             receiver = TrisatSdrReceiver(cfg)
-            results = receiver.initialize_acquisition()
+            with patch.object(receiver.primary_stream, "read_iq_samples", side_effect=AssertionError):
+                results = receiver.search_e1b_capture()
             self.assertEqual([r.svid for r in results], list(range(1, 37)))
             self.assertEqual([(r.svid, r.code_phase_samples) for r in results if r.acquired], [(svid, delay)])
-            self.assertEqual([channel.svid for channel in receiver.tracking_channels], [svid])
+            self.assertEqual(receiver.tracking_channels, [])
+            self.assertEqual(receiver.latest_acquisitions, [])
 
             capture.write_bytes(raw[:-8])
-            self.assertFalse(any(r.acquired for r in TrisatSdrReceiver(cfg).initialize_acquisition()))
+            self.assertFalse(any(r.acquired for r in TrisatSdrReceiver(cfg).search_e1b_capture()))
             capture.unlink()
             with self.assertRaises(FileNotFoundError):
-                TrisatSdrReceiver(cfg).initialize_acquisition()
+                TrisatSdrReceiver(cfg).search_e1b_capture()

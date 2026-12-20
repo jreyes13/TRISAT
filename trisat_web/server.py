@@ -1,0 +1,441 @@
+"""TRISAT Certification & Verification Web Server."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from certifier import (
+    build_certificate_pdf,
+    build_trajectory_pdf,
+    canonical_sha256,
+    generate_csv_code,
+    normalize_pdf_lang,
+    sign_pdf_pades,
+)
+from trajectory import parse_trajectory_log
+
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+STORAGE_DIR = BASE_DIR / "issued_pdfs"
+DB_PATH = BASE_DIR / "trisat_certs.db"
+
+STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def get_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    with get_db() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS certificates (
+                csv_code TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'VALID',
+                osnma_status TEXT NOT NULL,
+                auth_sv_count INTEGER NOT NULL,
+                latitude REAL NOT NULL,
+                longitude REAL NOT NULL,
+                altitude_m REAL,
+                gst_wn INTEGER NOT NULL,
+                gst_tow INTEGER NOT NULL,
+                evidence_json TEXT NOT NULL,
+                evidence_sha256 TEXT NOT NULL,
+                pdf_sha256 TEXT NOT NULL,
+                signature_info TEXT NOT NULL,
+                issued_at_utc TEXT NOT NULL
+            )
+            """
+        )
+
+
+init_db()
+app = FastAPI(title="TRISAT Web Certification & Verification Portal")
+
+
+class SatelliteEvidence(BaseModel):
+    prn: str
+    inav_iode: int | None = None
+    mac_verified: bool = True
+    key_tow: int | None = None
+    cn0_dbhz: float | None = None
+    elevation_deg: float | None = None
+    azimuth_deg: float | None = None
+
+
+class PvtData(BaseModel):
+    latitude: float
+    longitude: float
+    altitude_m: float | None = None
+    gst_wn: int
+    gst_tow: int
+    hdop: float | None = None
+    pdop: float | None = None
+    horizontal_error_m: float | None = None
+
+
+class OsnmaData(BaseModel):
+    status: str = "AUTHENTICATED"
+    authenticated_sv_count: int = Field(..., ge=0)
+    public_key_id: int | str | None = None
+    tesla_root_verified: bool = True
+    satellites: list[SatelliteEvidence] = Field(default_factory=list)
+
+
+class AntiSpoofingData(BaseModel):
+    server_vs_gst_delta_ms: int | None = None
+    clock_drift_consistent: bool = True
+
+
+class CertifyRequest(BaseModel):
+    session_id: str
+    verify_base_url: str | None = None
+    lang: str = "en"
+    pvt: PvtData
+    osnma: OsnmaData
+    anti_spoofing: AntiSpoofingData = Field(default_factory=AntiSpoofingData)
+
+
+def _render_and_sign_pdf(
+    evidence: dict[str, Any],
+    csv_code: str,
+    verify_url: str,
+    evidence_sha256: str,
+    lang: str,
+) -> tuple[bytes, dict[str, Any], str]:
+    if evidence.get("kind") == "TRAJECTORY":
+        raw_pdf = build_trajectory_pdf(evidence, csv_code, verify_url, evidence_sha256, lang=lang)
+    else:
+        raw_pdf = build_certificate_pdf(evidence, csv_code, verify_url, evidence_sha256, lang=lang)
+    signed_pdf, sig_info = sign_pdf_pades(
+        raw_pdf,
+        p12_path=os.getenv("TRISAT_P12_PATH"),
+        p12_passphrase=os.getenv("TRISAT_P12_PASS"),
+        tsa_url=os.getenv("TRISAT_TSA_URL"),
+    )
+    pdf_sha256 = hashlib.sha256(signed_pdf).hexdigest()
+    return signed_pdf, sig_info, pdf_sha256
+
+
+def _get_or_create_lang_pdf(row: sqlite3.Row, lang: str, base_url: str) -> tuple[Path, str, dict[str, Any]]:
+    code = row["csv_code"]
+    norm_lang = normalize_pdf_lang(lang)
+    lang_pdf_path = STORAGE_DIR / f"{code}_{norm_lang}.pdf"
+    if lang_pdf_path.exists():
+        data = lang_pdf_path.read_bytes()
+        return lang_pdf_path, hashlib.sha256(data).hexdigest(), json.loads(row["signature_info"])
+
+    evidence = json.loads(row["evidence_json"])
+    verify_root = (evidence.get("verify_base_url") or f"{base_url.rstrip('/')}/verify").rstrip("/")
+    verify_url = f"{verify_root}/{code}"
+    signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
+        evidence, code, verify_url, row["evidence_sha256"], norm_lang
+    )
+    lang_pdf_path.write_bytes(signed_pdf)
+    return lang_pdf_path, pdf_sha256, sig_info
+
+
+def _issue_certificate(req: CertifyRequest, base_url: str) -> dict[str, Any]:
+    if req.osnma.authenticated_sv_count < 4:
+        raise HTTPException(
+            status_code=422,
+            detail="At least 4 OS-NMA authenticated Galileo satellites are required for a certified 3D position.",
+        )
+
+    csv_code = generate_csv_code()
+    issued_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    verify_root = (req.verify_base_url or f"{base_url.rstrip('/')}/verify").rstrip("/")
+    verify_url = f"{verify_root}/{csv_code}"
+    norm_lang = normalize_pdf_lang(req.lang)
+
+    evidence = req.model_dump()
+    evidence["issued_at_utc"] = issued_at
+    evidence_sha256 = canonical_sha256(evidence)
+
+    signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
+        evidence, csv_code, verify_url, evidence_sha256, norm_lang
+    )
+
+    (STORAGE_DIR / f"{csv_code}_{norm_lang}.pdf").write_bytes(signed_pdf)
+    (STORAGE_DIR / f"{csv_code}.pdf").write_bytes(signed_pdf)
+
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO certificates (
+                csv_code, session_id, status, osnma_status, auth_sv_count,
+                latitude, longitude, altitude_m, gst_wn, gst_tow,
+                evidence_json, evidence_sha256, pdf_sha256, signature_info, issued_at_utc
+            ) VALUES (?, ?, 'VALID', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                csv_code,
+                req.session_id,
+                req.osnma.status,
+                req.osnma.authenticated_sv_count,
+                req.pvt.latitude,
+                req.pvt.longitude,
+                req.pvt.altitude_m,
+                req.pvt.gst_wn,
+                req.pvt.gst_tow,
+                json.dumps(evidence),
+                evidence_sha256,
+                pdf_sha256,
+                json.dumps(sig_info),
+                issued_at,
+            ),
+        )
+
+    return {
+        "csv_code": csv_code,
+        "verify_url": verify_url,
+        "pdf_url": f"/api/v1/certificates/{csv_code}/pdf?lang={norm_lang}",
+        "evidence_sha256": evidence_sha256,
+        "pdf_sha256": pdf_sha256,
+        "signature": sig_info,
+        "issued_at_utc": issued_at,
+    }
+
+
+@app.post("/api/v1/certify", status_code=201)
+def certify(req: CertifyRequest, request: Request) -> dict[str, Any]:
+    return _issue_certificate(req, str(request.base_url))
+
+
+@app.post("/api/v1/certify-trajectory", status_code=201)
+def certify_trajectory(
+    request: Request,
+    file: UploadFile = File(...),
+    lang: str = Form("en"),
+    verify_base_url: str | None = Form(None),
+) -> dict[str, Any]:
+    raw_bytes = file.file.read()
+    try:
+        evidence = parse_trajectory_log(raw_bytes)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    csv_code = generate_csv_code()
+    issued_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    base_url = str(request.base_url)
+    verify_root = (verify_base_url or f"{base_url.rstrip('/')}/verify").rstrip("/")
+    verify_url = f"{verify_root}/{csv_code}"
+    norm_lang = normalize_pdf_lang(lang)
+
+    evidence["issued_at_utc"] = issued_at
+    if verify_base_url:
+        evidence["verify_base_url"] = verify_base_url
+    evidence_sha256 = canonical_sha256(evidence)
+
+    signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
+        evidence, csv_code, verify_url, evidence_sha256, norm_lang
+    )
+    (STORAGE_DIR / f"{csv_code}_{norm_lang}.pdf").write_bytes(signed_pdf)
+    (STORAGE_DIR / f"{csv_code}.pdf").write_bytes(signed_pdf)
+
+    session_id = f"trajectory_{evidence['start_utc']}"
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO certificates (
+                csv_code, session_id, status, osnma_status, auth_sv_count,
+                latitude, longitude, altitude_m, gst_wn, gst_tow,
+                evidence_json, evidence_sha256, pdf_sha256, signature_info, issued_at_utc
+            ) VALUES (?, ?, 'VALID', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                csv_code,
+                session_id,
+                "TRAJECTORY_AUTH",
+                len(evidence.get("authenticated_svs_used", [])),
+                evidence["ref_lat"],
+                evidence["ref_lon"],
+                evidence["ref_h"],
+                0,
+                int(evidence["start_s"]),
+                json.dumps(evidence),
+                evidence_sha256,
+                pdf_sha256,
+                json.dumps(sig_info),
+                issued_at,
+            ),
+        )
+
+    return {
+        "csv_code": csv_code,
+        "kind": "TRAJECTORY",
+        "verify_url": verify_url,
+        "pdf_url": f"/api/v1/certificates/{csv_code}/pdf?lang={norm_lang}",
+        "log_sha256": evidence["log_sha256"],
+        "evidence_sha256": evidence_sha256,
+        "pdf_sha256": pdf_sha256,
+        "signature": sig_info,
+        "issued_at_utc": issued_at,
+    }
+
+
+@app.post("/api/v1/demo-certify", status_code=201)
+def demo_certify(request: Request) -> dict[str, Any]:
+    """Generate a realistic sample OS-NMA certificate for testing the QR and SHA-256 verification flow."""
+    sample = CertifyRequest(
+        session_id=f"trisat_demo_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}",
+        pvt=PvtData(
+            latitude=40.416775,
+            longitude=-3.703790,
+            altitude_m=650.2,
+            gst_wn=1401,
+            gst_tow=465514,
+            hdop=0.9,
+            pdop=1.5,
+        ),
+        osnma=OsnmaData(
+            status="AUTHENTICATED",
+            authenticated_sv_count=5,
+            public_key_id=1,
+            tesla_root_verified=True,
+            satellites=[
+                SatelliteEvidence(prn="E04", inav_iode=42, mac_verified=True, key_tow=465510, cn0_dbhz=44.2, elevation_deg=62, azimuth_deg=45),
+                SatelliteEvidence(prn="E09", inav_iode=42, mac_verified=True, key_tow=465510, cn0_dbhz=41.8, elevation_deg=48, azimuth_deg=135),
+                SatelliteEvidence(prn="E11", inav_iode=43, mac_verified=True, key_tow=465510, cn0_dbhz=39.6, elevation_deg=35, azimuth_deg=220),
+                SatelliteEvidence(prn="E24", inav_iode=42, mac_verified=True, key_tow=465510, cn0_dbhz=42.1, elevation_deg=54, azimuth_deg=305),
+                SatelliteEvidence(prn="E31", inav_iode=42, mac_verified=True, key_tow=465510, cn0_dbhz=38.4, elevation_deg=28, azimuth_deg=175),
+            ],
+        ),
+        anti_spoofing=AntiSpoofingData(server_vs_gst_delta_ms=1180, clock_drift_consistent=True),
+    )
+    return _issue_certificate(sample, str(request.base_url))
+
+
+@app.get("/api/v1/verify/{csv_code}")
+def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, Any]:
+    code = csv_code.strip().upper()
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM certificates WHERE csv_code = ?", (code,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Certificate CSV not found in TRISAT registry.")
+
+    norm_lang = normalize_pdf_lang(lang)
+    _, pdf_sha256, sig_info = _get_or_create_lang_pdf(row, norm_lang, str(request.base_url))
+    evidence = json.loads(row["evidence_json"])
+    pvt = evidence.get("pvt", {})
+    osnma = evidence.get("osnma", {})
+
+    if evidence.get("kind") == "TRAJECTORY":
+        return {
+            "csv_code": row["csv_code"],
+            "kind": "TRAJECTORY",
+            "session_id": row["session_id"],
+            "status": row["status"],
+            "osnma_status": row["osnma_status"],
+            "auth_sv_count": row["auth_sv_count"],
+            "latitude": row["latitude"],
+            "longitude": row["longitude"],
+            "altitude_m": row["altitude_m"],
+            "log_sha256": evidence.get("log_sha256"),
+            "platform": evidence.get("platform"),
+            "app_version": evidence.get("app_version"),
+            "start_utc": evidence.get("start_utc"),
+            "end_utc": evidence.get("end_utc"),
+            "duration_s": evidence.get("duration_s"),
+            "auth_fix_s": evidence.get("auth_fix_s"),
+            "approx_fix_s": evidence.get("approx_fix_s"),
+            "inconsistent_s": evidence.get("inconsistent_s"),
+            "no_fix_s": evidence.get("no_fix_s"),
+            "first_auth_fix_after_s": evidence.get("first_auth_fix_after_s"),
+            "authenticated_svs_used": evidence.get("authenticated_svs_used", []),
+            "kroot_verified": evidence.get("kroot_verified"),
+            "kroot_pkid": evidence.get("kroot_pkid"),
+            "tags_authenticated": evidence.get("tags_authenticated"),
+            "slow_mac_tags_authenticated": evidence.get("slow_mac_tags_authenticated", 0),
+            "tags_failed": evidence.get("tags_failed"),
+            "kroot_rejected": evidence.get("kroot_rejected"),
+            "tesla_keys_rejected": evidence.get("tesla_keys_rejected"),
+            "server_verified": evidence.get("server_verified", True),
+            "server_overrides": evidence.get("server_overrides", 0),
+            "alerts": evidence.get("alerts", []),
+            "prominent_warning": evidence.get("prominent_warning", False),
+            "ephemeris_count": evidence.get("ephemeris_count"),
+            "fixes": evidence.get("fixes", []),
+            "receiver_track": evidence.get("receiver_track", []),
+            "osnma_transitions": evidence.get("osnma_transitions", []),
+            "sky_tracks": evidence.get("sky_tracks", {}),
+            "evidence_sha256": row["evidence_sha256"],
+            "pdf_sha256": pdf_sha256,
+            "pdf_lang": norm_lang,
+            "signature": sig_info,
+            "issued_at_utc": row["issued_at_utc"],
+            "pdf_url": f"/api/v1/certificates/{row['csv_code']}/pdf?lang={norm_lang}",
+        }
+
+    return {
+        "csv_code": row["csv_code"],
+        "kind": "SINGLE_POSITION",
+        "status": row["status"],
+        "osnma_status": row["osnma_status"],
+        "auth_sv_count": row["auth_sv_count"],
+        "latitude": row["latitude"],
+        "longitude": row["longitude"],
+        "altitude_m": row["altitude_m"],
+        "hdop": pvt.get("hdop"),
+        "pdop": pvt.get("pdop"),
+        "horizontal_error_m": pvt.get("horizontal_error_m"),
+        "gst_wn": row["gst_wn"],
+        "gst_tow": row["gst_tow"],
+        "satellites": osnma.get("satellites", []),
+        "evidence_sha256": row["evidence_sha256"],
+        "pdf_sha256": pdf_sha256,
+        "pdf_lang": norm_lang,
+        "signature": sig_info,
+        "issued_at_utc": row["issued_at_utc"],
+        "pdf_url": f"/api/v1/certificates/{row['csv_code']}/pdf?lang={norm_lang}",
+    }
+
+
+@app.get("/api/v1/certificates/{csv_code}/pdf")
+def download_pdf(csv_code: str, request: Request, lang: str = "en") -> Response:
+    code = csv_code.strip().upper()
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM certificates WHERE csv_code = ?", (code,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Certificate PDF not found.")
+    norm_lang = normalize_pdf_lang(lang)
+    pdf_path, _, _ = _get_or_create_lang_pdf(row, norm_lang, str(request.base_url))
+    return FileResponse(
+        pdf_path,
+        media_type="application/pdf",
+        filename=f"TRISAT_{code}_{norm_lang}.pdf",
+    )
+
+
+app.mount("/verify/assets", StaticFiles(directory=str(STATIC_DIR)), name="verify-assets")
+app.mount("/pricing/assets", StaticFiles(directory=str(STATIC_DIR)), name="pricing-assets")
+
+
+@app.get("/verify", response_class=HTMLResponse)
+@app.get("/verify/{csv_code}", response_class=HTMLResponse)
+def verify_page(csv_code: str | None = None) -> HTMLResponse:
+    return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+
+
+@app.get("/pricing", response_class=HTMLResponse)
+@app.get("/pricing/", response_class=HTMLResponse)
+def pricing_page() -> HTMLResponse:
+    return HTMLResponse((STATIC_DIR / "pricing.html").read_text(encoding="utf-8"))
+
+
+app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
