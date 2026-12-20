@@ -41,7 +41,7 @@ TRISAT is a **multiplatform GNSS intelligence solution** designed for **Galileo 
 
 On Android, the badge at the top right of every screen answers this: a neutral **FIX** is an ordinary position, a green **AUTH FIX** is an authenticated one, and a red **OSNMA FAILED** means that a tag did not match the navigation data: do not trust the position.
 
-On iPad, iPhone and Mac (since 2026-12-18) the same badge is at the top right of the *Dashboard* (**FIX**, **NO FIX**, **DEVICE** for the device location, **SIMULATED**, **AUTH FIX** or **OSNMA FAILED**). A red strip appears above every tab only when an OSNMA check has failed.
+On iPad, iPhone and Mac (since 2026-12-18) the same badge is at the top right of the *Cockpit* (**FIX**, **NO FIX**, **DEVICE** for the device location, **SIMULATED**, **AUTH FIX** or **OSNMA FAILED**). A red strip appears above every tab only when an OSNMA check has failed.
 
 On Windows and Linux, a strip at the top of every screen answers it:
 
@@ -52,7 +52,7 @@ On Windows and Linux, a strip at the top of every screen answers it:
 | Amber: POSITION AUTHENTICATION LOST | There was one, but not now. The second line gives the reason. Amber is also used for weak satellite geometry and inconsistent ranges. |
 | Red: OSNMA CHECK FAILED | A tag did not match the navigation data. Do not trust the position. |
 
-* **Start lights (Android, iPad, iPhone, Mac).** The first authenticated position takes several minutes. In *Signal Monitor* (Android) or *Signal Proc.* (Apple), under *Galileo OSNMA Authentication*, six lights show the progress, with a timer and a line that says what is missing:
+* **Start lights (Android, iPad, iPhone, Mac).** The first authenticated position takes several minutes. In the *Signal* tab, under *Galileo OSNMA Authentication*, six lights show the progress, with a timer and a line that says what is missing:
   * **Key:** red without the signed OSNMA root key, blinking orange while it is received (with its percentage), green once it is verified. On Android a verified key is saved and its signature is checked again at the next start, so for up to 40 hours the app does not have to wait for it (not yet on Apple). On Apple the percentage advances in steps of up to 30 seconds.
   * **Four satellites:** red without OSNMA, orange while OSNMA is received, green when authenticated: a tag verified in the last 5 minutes, or an OSNMA-authenticated ephemeris still valid (up to 4 h from its reference time), the same satellites the authenticated position may use. The "N of 4 satellites authenticated" line counts the same set, on every platform. Each shows the name of its satellite (for example E05).
   * **Position:** red without a position; blue when there is one but it is not authenticated; orange when it uses at least one authenticated satellite, or is authenticated but only approximate; green when it is authenticated. Only then does the badge at the top right change to **AUTH FIX**.
@@ -62,7 +62,16 @@ On Windows and Linux, a strip at the top of every screen answers it:
 * **Two positions.** *Position & Telemetry* and the map show the receiver's own position. The authenticated one is in the *OSNMA-Authenticated Position* card; the distance between both is shown with it.
 * **Limit.** OSNMA protects the navigation data, not the pseudoranges.
 
-### 📱 Dashboard Tab
+### 🧭 Cockpit Tab (Android, iPad, iPhone, Mac; since 2026-12-20)
+Called *Dashboard* before 2026-12-20. From top to bottom:
+1. **Map** with the track coloured by trust (green authenticated, blue not authenticated, orange caution, purple simulated) and three buttons: **Maps** (map background, what works offline, saved GPX routes), **Record** (GPX route) and **Go to POI**. Areas already viewed stay in the map cache and may show without a connection; TRISAT does not download whole areas (the OpenStreetMap tile policy does not allow it, and Apple Maps does not offer it to apps).
+2. **Speed and signal ring.** The outer arc is the ground speed on a scale that starts at 0–30 and steps up (30, 50, 100, 150, 200, 300, …) when the speed passes the top; it never steps down while the app runs. The inner arc has one segment per tracked satellite: green authenticated by OSNMA, blue used in the fix, grey tracked but not used. In the centre: OSNMA state, speed, altitude, satellites in the fix (and how many authenticated) and accuracy. Tap the ring to change the speed unit. In Mode 0 on Apple devices the predicted (TLE) satellites are not counted.
+3. **Compass and horizon** from the phone sensors (not an attitude indicator).
+4. **Tiles:** track, vertical speed, altitude source, vertical accuracy, pressure altitude and g-load where the phone has the sensors.
+
+**Themes.** *Auto* follows the system, *Day*, *Dark*, and *Night* (red on black, to keep night vision). Change it in *Settings › Appearance* or with the theme button in the top bar (Android) or the header (Apple), which cycles through the four.
+
+### 📱 Previous Dashboard content (Apple, Mode 0)
 1. **Open Sky Satellite View (Skyplot):**
    * Displays satellites in polar coordinates (Azimuth $0^\circ - 360^\circ$, Elevation $0^\circ - 90^\circ$).
    * Interactive filter chips allow toggling individual constellations (Galileo, GPS, GLONASS, BeiDou) on or off.
@@ -126,7 +135,7 @@ All hardware, telemetry, and constellation orbital controls are centralized in t
    * Dedicated BLE scanner listing discovered devices with RSSI metrics and single-tap connection.
    * On macOS: Direct POSIX `/dev/cu.usbserial*` (CH340 ESP32 bridge) and `/dev/cu.usbmodem*` (u-blox CDC) port selectors.
 4. **Session log replay (iPad, iPhone, Mac, since 2026-12-18).** *Settings > Session Log Replay* plays a TRISAT session log back through the live OSNMA verifier, the start lights and the authenticated position, at 1×, 4×, 16× or 60×, from a chosen start time. Pick a log saved on this device, or any TRISAT log (also from Windows or another iPad) with *Choose log file…*.
-   * The log's own clock drives every time check, so tags and the TESLA chain are verified again with the EUSPA keys on this device, as in the field. Without EUSPA keys nothing is authenticated.
+   * The log's own clock drives every time check, so tags and the TESLA chain are verified again with the public key on this device, as in the field. Without the public key nothing is authenticated.
    * Replayed: `[RX]` NMEA sentences, `[INAV]` Galileo pages and `[RAWX]` epochs. Not replayed: simulated pages (`[INAV-SIMULATED]`) and the results written in the log (they are computed again).
    * While it runs, a purple **REPLAY · NOT LIVE DATA** strip is shown above every tab with pause and stop, the badge reads **REPLAY · FIX** or **REPLAY · AUTH FIX**, live receivers, the UDP listener and the simulator are paused, and nothing is written to the session log (only two `[SYS] [REPLAY]` lines mark its start and end). Stop returns to live data with a fresh OSNMA session.
 
@@ -254,7 +263,7 @@ Phones whose chipset does not expose Galileo navigation messages (or strips the 
   4. Satellites, C/N0 and the position come from the receiver's NMEA (`GGA`, `GSV`, `GSA`). Galileo E1-B pages (`UBX-RXM-SFRBX`) go through the same I/NAV diagnostics card and Assisted OSNMA bitwise cross-check as the phone's own pages.
 * **Configuration sent on connect (RAM only, nothing saved to flash):** `UBX-CFG-VALSET` enabling NMEA GGA/RMC/GSA/GSV/GST, `UBX-RXM-SFRBX` and `UBX-RXM-RAWX` on USB, then the legacy `UBX-CFG-MSG` form for receivers that predate `CFG-VALSET` (M8). Unplugging the receiver restores its saved configuration.
 * **Indoors:** the USB link, NMEA and counters can be checked without sky view. Galileo I/NAV pages and OSNMA need Galileo satellites in view.
-* **Trust level:** with the EUSPA keys loaded, TRISAT verifies OSNMA on the phone (see below). Without them, the strongest status is `BITWISE_VERIFIED` against an Assisted OSNMA server.
+* **Trust level:** with the public key loaded, TRISAT verifies OSNMA on the phone (see below). Without them, the strongest status is `BITWISE_VERIFIED` against an Assisted OSNMA server.
 
 #### ESP32 bridge over Wi-Fi (Android)
 
@@ -271,7 +280,7 @@ The same external mode also listens to the ESP32 hybrid bridge on UDP port `9090
 
 #### On-device OSNMA verification and authenticated position (Android)
 
-1. In **Settings → OSNMA Trust Anchors (EUSPA XML)**, tap **Download from trisat.jreyes13.net** (the files are accepted only if they match the Merkle root built into the app), or **Select EUSPA XML files** and pick the Merkle Tree and Public Key files together. The keys stay on the phone until you tap **Forget keys**.
+1. In **Settings → OSNMA Trust Anchors (public key)**, tap **Download from trisat.jreyes13.net** (the files are accepted only if they match the Merkle root built into the app), or **Select key files (XML)** and pick the Merkle Tree and Public Key files together. The keys stay on the phone until you tap **Forget keys**.
 2. Use the phone's own receiver or an external one under open sky. The DSM-KROOT takes a few minutes to assemble. While keys are loaded, TRISAT keeps the screen on, except in simulation mode.
 3. **Threat Analysis → Live OSNMA Verification** lists the KROOT, TESLA key and tag events. **Dashboard → OSNMA-Authenticated Position** shows the Galileo position.
 
@@ -283,7 +292,7 @@ The same external mode also listens to the ESP32 hybrid bridge on UDP port `9090
 
 * **What is protected:** OSNMA authenticates the navigation data (orbits, clocks, health). The pseudoranges are receiver measurements and are not cryptographically protected.
 * **The phone's clock matters:** the TESLA check compares the signal with the phone's time. Keep automatic date and time on. A recording replayed late does not authenticate.
-* **Session Log Replay** (Android 2.5.3, iPad/iPhone/Mac): plays a recorded session log back and verifies its Galileo pages and pseudoranges again with the local EUSPA keys, on the log's clock. Everything replayed is marked **REPLAY · NOT LIVE DATA** and nothing replayed is written to the session log. On Android the replay starts cold and runs beside the live session; see `ANDROID_GUIDE.md` §6.
+* **Session Log Replay** (Android 2.5.3, iPad/iPhone/Mac): plays a recorded session log back and verifies its Galileo pages and pseudoranges again with the local public key, on the log's clock. Everything replayed is marked **REPLAY · NOT LIVE DATA** and nothing replayed is written to the session log. On Android the replay runs beside the live session and starts as the recorded session did: warm when the log carries the signed DSM-KROOT of a warm start (`[OSNMA-DSM]` line, verified again with the local public key), otherwise cold; see `ANDROID_GUIDE.md` §6.
 * **Receiver Configuration → Weakest signal for the authenticated position** (Android): a slider from 20 (default) to 35 dB-Hz on E1, red at 20, orange in between and green from the strong threshold. Strong signals (from 35 with an external receiver, or 30 with the phone's antenna) can give a green position. If they are not enough, weaker ones down to this limit are used as well; that position is orange, marked as approximate. In a difficult place it was usually 20 to 30 m off and at worst more than 500 m. A position with very poor geometry (PDOP above 20) is discarded.
 * **Galileo only** and **Restart position (cold start)** (Android, u-blox on the USB-C port): the first makes the receiver track only Galileo, the second makes it forget its satellites and position and start again. They are not written to the receiver's permanent memory, so unplugging it restores its own configuration. They are not available through the ESP32, whose link is one-way.
 * **Session logs:** every run is saved in the app's private storage and contains your position. **Settings → Session Logs** saves a copy for the website's Log Analyzer.

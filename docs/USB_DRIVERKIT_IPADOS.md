@@ -29,7 +29,7 @@ RTL-SDR on the same iPad watches the E1/L1 band for interference.
 | :--- | :--- | :--- |
 | `trisat_ios/TRISATUbloxDriver/` (DriverKit extension, embedded in `TRISAT.app/SystemExtensions`) | iPad kernel-side user space | Claims the CDC-ACM **data** interface of u-blox receivers (VID `0x1546`). It reads the bulk IN endpoint into a 256 KiB ring buffer and writes UBX commands to bulk OUT. It reads only while the app asks for data, and after a read error waits 10 ms, doubling up to 1 s, before the next read. |
 | `IpadUsbGnssManager.swift` | TRISAT app | Opens the driver with IOKit and maps the ring read-only (polled at 20 Hz). It frames NMEA/UBX with `SerialStreamFramer` and enables UBX-RXM-SFRBX + UBX-RXM-RAWX on connection. |
-| `OsnmaLiveVerifier.swift` | TRISAT app | Live OSNMA verification from SFRBX pages, against the local EUSPA keys: DSM-KROOT (ECDSA P-256), TESLA chain, ADKD 0/4 tags and delayed ADKD 12 tags. |
+| `OsnmaLiveVerifier.swift` | TRISAT app | Live OSNMA verification from SFRBX pages, against the local public key: DSM-KROOT (ECDSA P-256), TESLA chain, ADKD 0/4 tags and delayed ADKD 12 tags. |
 | `GalileoAuthenticatedPvt.swift` | TRISAT app | Galileo-only position from **OSNMA-authenticated ephemerides** plus the RAWX pseudoranges. It uses E1+E5b iono-free, or E1 alone. |
 | RTLBridge (third-party app, Apache-2.0, TestFlight) | iPad | USBDriverKit port of librtlsdr. It serves **rtl_tcp on 127.0.0.1:1234** and keeps running in the background. |
 | `RtlSdrInterferenceMonitor.swift` | TRISAT app | rtl_tcp client tuned to 1575.42 MHz with a fixed gain (AGC off). It reports wideband power rise, narrowband peaks and ADC clipping against a learned baseline. |
@@ -55,7 +55,7 @@ support the DriverKit … capabilities"). With a paid membership no request to A
 
 These builds run only on your own devices installed from Xcode. App Store / TestFlight distribution would
 need Apple to grant the USB transport entitlement for VID `0x1546` (request it at
-developer.apple.com/system-extensions). The draft request is in [`APPLE_DRIVERKIT_REQUEST.md`](APPLE_DRIVERKIT_REQUEST.md).
+developer.apple.com/system-extensions). The request was submitted on 2026-12-19 (ID `98BRG9AG33`, waiting for Apple); details in [`APPLE_DRIVERKIT_REQUEST.md`](APPLE_DRIVERKIT_REQUEST.md).
 
 1. Open `trisat_ios/TRISAT.xcodeproj`, select the **TRISAT** scheme and your iPad, and run.
    - With automatic signing, Xcode registers the `com.jreyes13.TRISAT.UbloxDriver` App ID with the DriverKit capabilities on the first build.
@@ -70,7 +70,7 @@ The driver has two matching personalities:
 
 ## 4. Reaching the authenticated position
 
-1. **EUSPA keys:** in *Settings › OSNMA Trust Anchors*, use *Download from trisat.jreyes13.net*, or select the Public Key and Merkle Tree XML from the GSC. Nothing is authenticated without them.
+1. **Public key:** in *Settings › OSNMA Trust Anchors*, use *Download from trisat.jreyes13.net*, or select the Public Key and Merkle Tree XML from the GSC. Nothing is authenticated without them.
 2. **Antenna with open sky.** OSNMA needs continuous E1-B pages:
    - The DSM-KROOT is spread over several subframes, so the first verified KROOT can take from a few minutes up to about 10 minutes.
    - After that, TESLA keys and ADKD 0 tags authenticate each satellite's ephemeris.

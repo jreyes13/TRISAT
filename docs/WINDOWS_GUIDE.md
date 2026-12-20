@@ -1,7 +1,7 @@
 # TRISAT on Windows: build, connect a receiver, reach an authenticated position
 
 This guide covers the Windows desktop app in `trisat_win/` (.NET 8, WPF). It explains how to build it, connect a
-u-blox ZED-F9P, load the EUSPA keys and reach a **Galileo-only, OSNMA-authenticated position**. The architecture and
+u-blox ZED-F9P, load the public key and reach a **Galileo-only, OSNMA-authenticated position**. The architecture and
 the Assisted OSNMA API are in [`trisat_win/README.md`](../trisat_win/README.md) and [`USER_MANUAL.md`](USER_MANUAL.md) §6.
 
 > **Status:**
@@ -48,11 +48,11 @@ Or open `trisat_win\TrisatWin.sln` in Visual Studio and press F5.
 Other sources: a Geneq SXblue (COM, 19200 bps, **SXblue Wake-up ($JBIN)**; NMEA only, no OSNMA), the ESP32 bridge over
 BLE (**Connect Selected BLE**; paced, so OSNMA is incomplete) or over Wi-Fi (UDP `:9090`).
 
-## 4. Load the EUSPA keys
+## 4. Load the public key
 
 1. Download the current **Public Key** and **Merkle Tree** XML files from the Galileo Service Centre (or the website's
    **Downloads** tab, which mirrors them).
-2. Tab **Threat Analysis** → **Load EUSPA XML Keys**, and pick both files.
+2. Tab **Threat Analysis** → **Load Public Key Files**, and pick both files.
 3. TRISAT accepts the public key only if it is a leaf of the Merkle tree. Unlike Android and Apple, the Windows app has
    **no built-in Merkle root**, so the trust comes from where you got the files: download them from the GSC.
 4. The paths are remembered in `%LOCALAPPDATA%\TRISAT\euspa_keys.json` and loaded again at the next start.
@@ -82,7 +82,7 @@ authenticated Galileo fix of the session` and `[AUTH-PVT] NO FIX · …`.
 | :--- | :--- |
 | No COM port | Check Device Manager; try another cable; close u-center or `f9p_bridge.py`, which may hold the port. |
 | NMEA but no Galileo pages | Auto-configure was off (press **Configure ZED-F9P**), or no sky view. |
-| Pages but no KROOT after 10 min | Check that keys are loaded and current (new EUSPA keys after a renewal). |
+| Pages but no KROOT after 10 min | Check that keys are loaded and current (new keys after a renewal). |
 | Tags verified, `NO FIX` with "strong enough signals" | Signal quality: fewer than 4 authenticated SVs at ≥ 35 dB-Hz. Improve the sky view. |
 | TESLA keys rejected | PC clock or GST check off by more than 30 s: sync the clock. |
 | BLE connected but OSNMA never completes | Expected: the ESP32 paces BLE to 1 page / 1.2 s. Use USB or Wi-Fi. |

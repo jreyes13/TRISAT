@@ -6,7 +6,82 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 <!-- One line per claim: - YYYY-MM-DD · <agent> · <files or module> · <purpose> -->
 
+
 ## Handoff entries
+
+### 2026-12-20 · Claude Code · Agreed mockup in code: themes, speed and signal ring, map functions, tab names (Android, iOS/macOS)
+
+- **Design:** mockup canvas agreed with the maintainer (map first, then a double ring for speed and signal, then compass and horizon; themes Auto/Day/Dark/Night; map with Maps, Record, Go to POI; desktop with more weight on constellations and precision).
+- **Android (2.6.0, uncommitted):**
+  - New `ui/theme/ThemeMode.kt`: `ThemeMode`, `ThemePreference` saved in SharedPreferences `trisat_ui`, and `TrisatColors` (`Trisat.colors`) with the semantic colours of the three palettes.
+  - `Theme.kt` adds a red Night colour scheme. `MainActivity` follows the saved mode. The top-bar logo and a new theme button cycle it.
+  - New `ui/cockpit/SpeedSignalRing.kt`; `CockpitDashboard.kt` reordered: map, `MapActions`, Maps dialog with saved routes, ring, instruments, tiles. Wide layout (≥ 640 dp): ring and instruments on the left, map on the right.
+  - Phone accelerometer g-load in `OrientationSensors`.
+  - Map, compass, horizon, status badge and trust gauge use the theme colours; the map tiles are tinted red in Night.
+  - Tabs: Cockpit, Signal, Threats, Settings. `SettingsScreen` gets an Appearance card (theme, speed unit, altitude unit).
+- **iOS/macOS (uncommitted):**
+  - New `TrisatTheme.swift`: `ThemeMode` stored in `@AppStorage("themeMode")`, `NightFilter` (colorMultiply red at the root), `TrisatPalette`, `ThemeCycleButton`, `SpeedScale`, `SpeedSignalRing`. Added to the pbxproj.
+  - `CockpitView` follows the same order as Android, with a Maps sheet.
+  - Tabs renamed; Appearance card in Settings; theme button in the Dashboard and Settings headers.
+  - Mode 0 passes no satellites to the ring: they are TLE predictions.
+- **Honesty:** the ring marks a satellite green only for `usableSvids` of the live verifier. Simulated or replayed data never shows as authenticated. Offline maps: only the normal tile cache. Bulk download is not done: the OSM tile policy forbids it, and MapKit does not offer it. The UI and USER_MANUAL say so.
+- **Verified:**
+  - Android: `testDebugUnitTest` (78 tests, 0 failures) and `assembleDebug`; Pixel 9 emulator in Day, Dark and Night (map, buttons, ring, compass, Settings › Appearance).
+  - iOS Simulator and macOS builds; iPad Pro 11" simulator in Day, Dark and Night.
+- **Not verified:** a real phone (S22 or Pixel 6), real motion and recording, the iPhone layout, the macOS window, the landscape/tablet Android layout, `dotnet test`.
+- **Open:**
+  - Windows/Linux cockpit and tab names (no dotnet on this Mac).
+  - The desktop precision/history panel and the constellations card from the mockup are not in code yet.
+  - A foreground service for GPX recording.
+  - Leftover hard-coded colours in other Android screens (Signal, Threats lists).
+  - A real offline map source (for example MBTiles import), if wanted.
+
+### 2026-12-20 · Claude Code · UI text: "public key" instead of "EUSPA"
+
+- **What changed:** the maintainer asked to stop repeating "EUSPA" in the apps. About 90 user-visible strings now say "public key" / "key files" (Android, iOS/macOS, Windows, Linux, web `src/components/Downloads.tsx` and `HardwareAndKeys.tsx`). New button names: **Select key files (XML)**, **Load Public Key Files**, section **OSNMA Trust Anchors (public key)**, status **NO PUBLIC KEY**. The platform guides, USER_MANUAL and README follow the new names.
+- **Left on purpose:** session-log tags (`[EUSPA] Trust anchors …`, the `[OSNMA-DSM]` suffix), class and file names (`EuspaTrustAnchors`, `docs/EUSPA/`), the loader `Source: "EUSPA XML"` used by tests, the "Prague — EUSPA HQ" preset, one attribution on the web ("Root of Trust from EUSPA (GSC)"), and Antigravity's `trisat_web/*.py` and `static/` texts.
+- **Verified:** Android `testDebugUnitTest` (78 tests, 0 failures) + `assembleDebug`; iOS Simulator and macOS builds; `npm run build` for the web.
+- **Not verified:** `dotnet test` for Windows and Linux (dotnet is not installed on this Mac); the changes there are string literals only. Web not deployed.
+
+### 2026-12-20 · Claude Code · Cockpit dashboard, GPX route, POI navigation (Android, then iOS)
+Requested by the maintainer (PPL pilot): make the user side usable in a car or a light aircraft. Plan and status:
+1. **Signal Processing order (Android: done, compiles).** Skyplot → C/N0 bars → start lights → position for the constellation chosen in the bar chips (one shared filter for skyplot, bars and position). Galileo shows the OSNMA-authenticated position; any other choice shows the receiver's own position, labelled as not authenticated, with how many satellites of that constellation the receiver used. TRISAT computes no GPS/GLONASS/BeiDou-only position yet (would need LNAV etc. decoding: follow-up). Files: `ui/screens/SignalMonitorScreen.kt`, `ui/components/SignalStrengthCard.kt` (filter hoisted), new `ui/components/FilteredPositionCard.kt`.
+2. **Cockpit dashboard (Android: in progress).** Tiles with a source tag each (GNSS, OSNMA, PHONE SENSOR, COMPUTED): ground speed (tap: km/h, kt, mph, m/s), true track, GNSS altitude MSL (receiver MSL, else ellipsoid − Android geoid model `AltitudeConverter`, API 34; else labelled ellipsoid; tap: m/ft), ±H/±V accuracy, vertical speed (computed from GNSS altitude), pressure altitude from the phone barometer (1013.25 hPa, cabin pressure, not QNH), UTC, satellites, OSNMA state. Tabs: Instruments (compass rose: magnetic heading + declination → true, GNSS track marker, target marker; tilt indicator with a "level" reference and a warning that it is wrong in coordinated turns), Map, Go to. Footer: "supplementary aid, not certified for navigation". Weather/QNH from a service: not done (would send the position to a third party; ask first).
+3. **Map + GPX route (Android: data layer done).** `data/nav/NavigationController.kt` records GPX 1.1 to `filesDir/routes/` (separate from the session log), one point per second, with `trisat:osnma` (authenticated/caution/alert/not-authenticated/simulated), `trisat:authOffsetM`, `trisat:altRef` (msl/ellipsoid), speed, course, hAcc. Unfinished files are closed at the next start. Export through the Storage Access Framework. Map: `ui/cockpit/TrackMap.kt`, OSM tiles via Coil (switchable), track coloured by trust, follows the position until dragged. Recording runs only while the app runs (no foreground service yet: follow-up).
+4. **POI + go-to (Android: data layer done).** POIs stored as GPX waypoints (`filesDir/poi.gpx`), import/export GPX (wpt and rtept; DTDs refused). Go-to: arrow relative to track (moving) or true heading, distance, bearing, ETA, cross-track from where the target was chosen, height difference, slant range and vertical angle when the POI has an altitude. Math in `data/nav/NavMath.kt`.
+5. **NMEA RMC** (speed, course) added to `NmeaGnssParser`; `LocationData` gained `hasSpeed`, `hasBearing`, `mslAltitudeM`, `ellipsoidAltitudeM`.
+6. **Android: done, version 2.6.0 (versionCode 7).** `ui/cockpit/CockpitDashboard.kt`, `CockpitInstruments.kt`, `TrackMap.kt`; `DashboardScreen.kt` shows the cockpit at the top (skyplot and authenticated-position cards moved to Signal Processing). New `NavigationTest` (9 tests: NavMath, distance format, GPX track/waypoints/rtept, DTD refused, RMC, coordinate parsing). `testDebugUnitTest` 78 tests, 0 failures; `assembleDebug` OK. Checked on the Pixel 9 emulator with simulated positions: tiles, compass and tilt, OSM map with position, Go to tab, Signal Monitor order. **Not checked on the S22** (maintainer travelling) or with real motion, recording or a real barometer.
+7. **iOS/iPadOS/macOS: done, same features.** New `NavModel.swift` (NavFix, NavMath, units, GPX writer/reader with DTDs refused, POI), `NavigationController.swift` (preferences, POI in Application Support/Navigation/poi.gpx, GPX recording in Navigation/Routes, trail, vertical speed; `OrientationSensors`: CLHeading, CoreMotion gravity, CMAltimeter; empty on macOS), `CockpitView.swift` (tiles, compass, tilt, MapKit map with the trail coloured by trust, go-to, routes and POI sheets with ShareLink/fileImporter), `FilteredPositionCard.swift` (shared constellation chips). `GnssViewModel` publishes `navFix` (CoreLocation in mode 0; GGA+RMC+GST in modes 1-2) and owns `navigation`. Signal Processing reordered (skyplot, bars with chips, lights, position); Dashboard starts with the cockpit (TLE skyplot kept there for mode 0). `NSMotionUsageDescription` added. Builds for iOS Simulator and macOS. Checked on the iPad Pro 11" simulator with a simulated drive: speed/track tiles, map, POI added, go-to guidance, 24-point GPX recorded and parsed. Not checked: Signal Processing with a receiver, iPhone layout, compass/tilt/barometer on a device.
+8. **Done the same day, see the entry above.** Original request: visual design first, then code. Agree a mockup before changing the layout, for Android, iPhone and iPad (portrait and landscape), macOS, Windows and Linux:
+   - Top: **auto-ranging speedometer** (dial). Scale starts at 0-30 km/h; when the speed passes the top it steps up (30 → 50 → 100 → …) and never steps down until the app closes. Visual reading first.
+   - Centre of the dial: satellites in fix, altitude, and the phone sensors available, including inertia (acceleration / g-load).
+   - Under it: a **square map** with the blue position dot and direction arrow, Record (GPX) and Go to POI.
+   - Below: compass and the cockpit tiles.
+   - Windows/Linux have no cockpit yet. Docs (ANDROID_GUIDE, IPAD_IPHONE_GUIDE, USER_MANUAL) wait until the layout is agreed.
+
+### 2026-12-19 · Antigravity · trisat_web: warm-start [OSNMA-DSM] DSM-KROOT verification in trajectory logs
+- **Changed:**
+  - `trisat_web/osnma_verifier.py`: added `restore_dsm_kroot(dsm, line_utc_s)` and PKID check in `_verify_and_activate_dsm_kroot()`. Verifies warm-start DSM-KROOT length/NB_DK, age (`0 <= line_gst - kroot_gst <= 40 h`), PKID match against local EUSPA key, ECDSA P-256 over NMA header + DSM bytes, and `P_DK` padding. Tracks `kroot_source` (`broadcast_pages` vs `warm_start_log`) and `kroot_source_label`.
+  - `trisat_web/trajectory.py`: `parse_trajectory_log()` parses `[OSNMA-DSM] DSM-KROOT <hex>` (up to first space, ignoring non-hex lines), calls `verifier.restore_dsm_kroot()`, and includes `kroot_source` / `kroot_source_label` in the evidence dict.
+  - `trisat_web/certifier.py`, `trisat_web/server.py`, `trisat_web/static/app.js`: display `kroot_source_label` (`"signed message carried by the log (warm start), signature verified by the server"` vs `"assembled from broadcast pages"`) in the PDF and `/api/v1/verify/{csv_code}`.
+  - `trisat_web/tests/test_trajectory.py`: added `test_warm_start_osnma_dsm_kroot_line` (valid `[OSNMA-DSM]` accepted, flipped byte rejected, age > 40 h rejected, missing line refused when broadcast is incomplete).
+- **Verified:**
+  - `trisat_web/.venv/bin/python -m unittest discover -s trisat_web/tests -v`: 7/7 passed.
+  - `node --check trisat_web/static/app.js`: passed.
+- **Not verified:**
+  - Not tested against a live S22 log with `[OSNMA-DSM]` yet (fixture-derived warm-start test used), and not deployed to `trisat.jreyes13.net` (deploy when maintainer asks).
+
+### 2026-12-19 · Claude Code · web: zoom and pan in the log analyzer map
+- **Changed:** `trisat_web/src/components/SessionPlayback.tsx`. The playback map keeps its look (same colours, ball, scale bar) but can now be zoomed (+ / − buttons, mouse wheel, double click, Shift + double click to zoom out, two-finger pinch), dragged, and reframed on the whole track. Zoom levels 3-19; the scale bar follows the zoom. No new dependency (no Leaflet).
+- **Verified:** `npm run build` OK; local preview with the 2026-12-18 18:42 log: buttons, drag, reframe and wheel zoom work, no console errors. Not checked on a phone (pinch). Deployed 2026-12-19 by Claude Code (bundle index-BoycR6eE.js; index.html backed up first).
+
+### 2026-12-19 · Claude Code · Android: signed DSM-KROOT of a warm start written in the session log
+- **Why:** the S22 session of 2026-12-19 19:20 (8 min, warm start) reached 153 authenticated fixes on the phone, but `trajectory.py` refuses it: only 43 of the 104 DSM-KROOT bytes were broadcast in those 8 minutes, and the log only said that the saved KROOT was verified, so the server could not check it.
+- **Changed (Android):** at a warm start `LiveOsnmaSession` writes `<UTC> [OSNMA-DSM] DSM-KROOT <hex> · saved by an earlier session, signature verified again with the local EUSPA key`. `<hex>` is the whole DSM-KROOT message as broadcast (NB_DK|PKID … KROOT, DS r||s, P_DK), the same bytes that are assembled from the HKROOT field. The session replay reads the line (`ReplayEntry.DsmKroot`) and calls `restoreLoggedDsmKroot`: ECDSA P-256 and P_DK checked again with the local key, age ≤ 40 h on the log clock. Test `warmStart_writesTheSignedDsmKroot_andAReplayVerifiesIt` (line written, replay verifies it, a flipped byte is rejected).
+- **iOS/macOS, Windows/Linux:** no change. They have no warm start, so their logs carry the DSM-KROOT only as broadcast pages.
+- **Verified:** 69 Android tests pass; APK installed on the S22, the new log of 21:38 carries a 104-byte `[OSNMA-DSM]` line. That hex passes `osnma_verifier.OsnmaLiveVerifier._verify_and_activate_dsm_kroot` (True) and fails with one byte flipped (False); `trajectory.py` itself was not touched.
+- **For Antigravity (`trisat_web/trajectory.py`):** when a line `[OSNMA-DSM] DSM-KROOT <hex>` appears, verify `<hex>` with the same DSM-KROOT routine as for broadcast pages (local EUSPA key, ECDSA, P_DK). Never trust it without that check. Also check its age as Android does: the KROOT time (WN_K, TOWH_K, minus 30 s) at most 40 h before the line's UTC time and not after it. If it verifies, count the KROOT as verified from that time and say so in the evidence and the PDF, for example "DSM-KROOT: signed message carried by the log (warm start), signature verified by the server". If it does not verify, add an alert and go on as without the line. Logs from before 2026-12-19 21:38 have no such line and stay refused when the broadcast DSM-KROOT is incomplete.
+
 
 ### 2026-12-19 · Claude Code · Android 2.5.3: session log replay
 - **Changed** (`trisat_android/`):
@@ -234,7 +309,7 @@ Agreed with the maintainer on 2026-12-19 for the trajectory certificate (`trajec
   - Driver target `CURRENT_PROJECT_VERSION` 1 → 2, so iPadOS replaces the installed driver.
 - **Verified:** `xcodebuild` of the `TRISAT` scheme for generic iOS (the driver compiles with no warnings and is embedded as `CFBundleVersion` 2) and macOS. The `TRISATUbloxDriver` scheme alone has no valid generic destination (existing; build it through the app).
 - **Not verified:** nothing on the iPad. To check: the receiver still streams after plugging in; `[USB] driver: paused` after the app goes to the background and `reading` on return; battery with the cover closed and the receiver plugged in; that iPadOS loads driver build 2 (a new approval in *Settings › Apps › TRISAT › Drivers* may be needed). The retry backoff was not exercised: it needs a read error.
-- **Follow-ups:** the Apple USB transport entitlement request (`docs/APPLE_DRIVERKIT_REQUEST.md`) is still a draft.
+- **Follow-ups:** the Apple USB transport entitlement request (`docs/APPLE_DRIVERKIT_REQUEST.md`) was submitted on 2026-12-19 (ID `98BRG9AG33`), waiting for Apple.
 
 ### 2026-12-17 (late night) · Claude Code · OSNMA ADKD 12 (slow MAC) on Android, iOS/macOS and Windows/Linux
 - **Changed (`android`, `trisat_ios`, `trisat_win/Trisat.Core`, docs, web texts):**

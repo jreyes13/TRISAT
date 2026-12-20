@@ -22,12 +22,16 @@ live ZED-F9P captures. On 2026-12-11 the iPad (ZED-F9P on USB-C) verified the DS
 and computed 75 Galileo-only authenticated fixes (median 3.9 m horizontal against the
 receiver's own fix); see the status block of [`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md).
 
+Since 2026-12-20 the tabs are *Cockpit · Signal · Threats · Settings*. The Cockpit shows the map (Maps, Record, Go to
+POI), the speed and signal ring, compass and horizon, and tiles. The theme (*Auto · Day · Dark · Night*, red on black)
+is in *Settings › Appearance* and on the button in the header. Checked on the iPad Pro 11" simulator only.
+
 Since 2026-12-18 a saved session can be played back in the app (*Settings > Session Log Replay*): OSNMA, the start
 lights and the authenticated position run again on the log, with its own clock, labelled REPLAY. Checked on the Mac
 with the 2026-12-11 iPad log (same KROOT and first-fix times as in the field); installed on the iPad Air M4 but not
 yet tried there.
 
-How to arm it, in **Settings > OSNMA Trust Anchors (EUSPA XML)**:
+How to arm it, in **Settings > OSNMA Trust Anchors (public key)**:
 
 - **Download from trisat.jreyes13.net** (needs internet once). The app fetches
   `downloads/euspa/manifest.json` and the two XML files from the website mirror and accepts
@@ -35,18 +39,18 @@ How to arm it, in **Settings > OSNMA Trust Anchors (EUSPA XML)**:
   equals the root compiled into the app (`EuspaKeyDownloader.pinnedMerkleRootHex`, the
   2025-12-10 PKID 2 tree). The mirror is never a trust anchor. When EUSPA publishes a new
   tree the download is refused until the pinned root is updated in the app.
-- **Select EUSPA XML files**: pick both the Merkle Tree and the Public Key files at once
+- **Select key files (XML)**: pick both the Merkle Tree and the Public Key files at once
   (from the Galileo Service Centre or the Downloads page of the website; copy them to the
   device with AirDrop, or download them in Safari so they land in Files > Downloads). The
   public key must be a leaf of the Merkle tree.
 
 The files are kept on the device and reloaded at every start. Then:
 
-- **Threat Analysis** shows "AUTHENTICATED (LIVE)" once an ADKD=0 tag verifies with a TESLA
+- **Threats** shows "AUTHENTICATED (LIVE)" once an ADKD=0 tag verifies with a TESLA
   key that chains to a DSM-KROOT signed by that key (expect about 4 minutes after the first
   pages), and the "Live OSNMA Verification" card lists every KROOT, key, tag and
   ephemeris event.
-- **Dashboard** shows the "OSNMA-Authenticated Position (Galileo)" card when UBX-RXM-RAWX
+- **Signal** shows the "OSNMA-Authenticated Position (Galileo)" card when UBX-RXM-RAWX
   pseudoranges arrive (see section 3 for which sources carry them).
 
 ## 2. Build and install from Xcode
@@ -162,5 +166,5 @@ A-series iPads cannot load DriverKit drivers; use Wi-Fi. Full guide: [USB_DRIVER
 3. Join the right Wi-Fi network, open TRISAT, select **UDP** mode.
 4. Allow Local Network access when asked. If you denied it earlier, enable it in
    **Settings > Privacy & Security > Local Network > TRISAT**.
-5. Check the NMEA terminal in **Signal Processing** for `$GALINAV` lines and the packet
+5. Check the NMEA terminal in **Signal** for `$GALINAV` lines and the packet
    counter in **Settings > UDP Telemetry Stream**.

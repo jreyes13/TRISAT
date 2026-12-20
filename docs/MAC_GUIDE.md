@@ -57,18 +57,18 @@ Select the **🌐 UDP** mode. Sources: the ESP32 access point `TRISAT-GNSS`, the
 Wi-Fi UDP :9090*, or `trisat_hw/zed_f9p/f9p_bridge.py` (its binary `RAW:` datagrams carry SFRBX and RAWX, which the app
 decodes). Details: [`IPAD_IPHONE_GUIDE.md`](IPAD_IPHONE_GUIDE.md) §3.
 
-## 5. Load the EUSPA keys
+## 5. Load the public key
 
-**Settings → OSNMA Trust Anchors (EUSPA XML)**: **Download from trisat.jreyes13.net** (accepted only if the public key is
-a leaf of the Merkle tree whose root is built into the app) or **Select EUSPA XML files** (Merkle Tree and Public Key
+**Settings → OSNMA Trust Anchors (public key)**: **Download from trisat.jreyes13.net** (accepted only if the public key is
+a leaf of the Merkle tree whose root is built into the app) or **Select key files (XML)** (Merkle Tree and Public Key
 together). The keys stay on the Mac. See [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUIDE.md).
 
 ## 6. Reach the authenticated position
 
 1. Put the antenna outside with a clear view of the sky.
-2. **Threat Analysis → Live OSNMA Verification** lists the KROOT, TESLA key, tag and ephemeris events. Expect the
+2. **Threats → Live OSNMA Verification** lists the KROOT, TESLA key, tag and ephemeris events. Expect the
    DSM-KROOT a few minutes after the first Galileo pages.
-3. **Dashboard → OSNMA-Authenticated Position (Galileo)** turns green with the fix. It needs 4 authenticated Galileo
+3. **Signal → OSNMA-Authenticated Position (Galileo)** turns green with the fix. It needs 4 authenticated Galileo
    satellites with E1 C/N0 ≥ 35 dB-Hz, or ≥ 30 dB-Hz with *Accept weaker signals (30 dB-Hz)* in **Settings → OSNMA Trust
    Anchors** (less accurate; untested live).
 4. Keep the Mac's clock on automatic time: TESLA keys are rejected if it is more than 30 s off.

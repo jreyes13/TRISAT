@@ -53,10 +53,10 @@ Install as a desktop app (`~/.local/bin/trisat` and an Application Menu entry):
 Other sources: Geneq SXblue (`/dev/ttyUSB*`, 19200 bps; NMEA only), the ESP32 bridge over BlueZ BLE (paced, OSNMA
 incomplete) or over Wi-Fi (UDP `:9090`).
 
-## 5. Load the EUSPA keys
+## 5. Load the public key
 
 Download the current **Public Key** and **Merkle Tree** XML files from the Galileo Service Centre (or the website's
-**Downloads** tab). Tab **Threat Analysis** → **Load EUSPA XML Keys**, pick both files. The public key must be a leaf
+**Downloads** tab). Tab **Threat Analysis** → **Load Public Key Files**, pick both files. The public key must be a leaf
 of the Merkle tree; there is no built-in Merkle root, so get the files from the GSC. Linux does **not** remember the
 files: load them again at every start. See [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUIDE.md).
 

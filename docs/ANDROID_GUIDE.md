@@ -18,6 +18,10 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 >   authenticated position.
 > - Published APK: v2.5.2 (2026-12-18), debug-signed. v2.5.3 (C/N0 slider, session log replay) is installed on the
 >   test S22 but not published yet.
+> - **v2.6.0 (not on a phone yet, checked on the Pixel 9 emulator only, 2026-12-20):** tabs renamed *Cockpit · Signal ·
+>   Threats · Settings*; the Cockpit shows the map (Maps, Record, Go to POI), a double ring (speed on an auto-ranging
+>   scale, one segment per satellite: green authenticated, blue used, grey weak), compass and horizon, then tiles.
+>   Themes *Auto · Day · Dark · Night* (red on black) in *Settings › Appearance* or with the button in the top bar.
 
 ## 1. Requirements
 
@@ -78,24 +82,24 @@ Join the `TRISAT-GNSS` network (stay connected when Android warns that there is 
 Receiver (USB / Wi-Fi)**. The ESP32 card shows the sender (`192.168.4.1`) and counters. A USB receiver, when present,
 takes priority. Details and limits: [`USER_MANUAL.md`](USER_MANUAL.md) §5, "ESP32 bridge over Wi-Fi (Android)".
 
-## 4. Load the EUSPA keys
+## 4. Load the public key
 
-In **Settings → OSNMA Trust Anchors (EUSPA XML)**:
+In **Settings → OSNMA Trust Anchors (public key)**:
 
 - **Download from trisat.jreyes13.net** (internet once): the files are accepted only if the public key is a leaf of
   the Merkle tree **and** the tree root equals the root built into the app. The website mirror is never a trust anchor.
-- or **Select EUSPA XML files**: pick the Merkle Tree and Public Key files together (from the Galileo Service Centre).
+- or **Select key files (XML)**: pick the Merkle Tree and Public Key files together (from the Galileo Service Centre).
 
 The keys stay on the phone until **Forget keys**. More on keys and their renewal: [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUIDE.md).
 
 ## 5. Reach the authenticated position
 
 1. Go outdoors with a clear view of the sky (the antenna outside, not behind a window).
-2. Watch **Signal Monitor → Galileo OSNMA Authentication**: six start lights (key, four satellites, position) with a
+2. Watch **Signal → Galileo OSNMA Authentication**: six start lights (key, four satellites, position) with a
    timer and a line that says what is missing. A satellite light stays green while its authenticated navigation
    data is still usable for the position (up to 4 h), even between tags.
 3. Expect the DSM-KROOT a few minutes after the first Galileo pages, then TESLA keys and tags every 30 s.
-4. The **Dashboard → OSNMA-Authenticated Position** card and the strip at the top answer "is my position
+4. The **Signal → OSNMA-Authenticated Position** card and the strip at the top answer "is my position
    authenticated?":
    - **green** `OSNMA-AUTHENTICATED POSITION`: an authenticated fix at most 10 s old, consistent ranges, PDOP ≤ 10;
    - **amber**: `… · APPROXIMATE` (weak signals were used), `… · WEAK GEOMETRY`, inconsistent ranges, or
@@ -137,10 +141,12 @@ file…** (any TRISAT log, also from iPad, Mac or Windows), choose where to star
 **Play**.
 
 - The Galileo E1 pages and the pseudoranges in the log (`[INAV]`, `[RAWX]`, and `[RX]` NMEA for the receiver's
-  reference position) are verified again with the EUSPA keys loaded on the phone, on the log's own clock. The results
+  reference position) are verified again with the public key loaded on the phone, on the log's own clock. The results
   written in the log (`[OSNMA]`, `[AUTH-PVT]`) are not read.
-- A replay always starts cold, without the saved DSM-KROOT, so its first authenticated fix can come later than it did
-  in the field. It never saves a DSM-KROOT for the next live start.
+- A replay starts as the recorded session did. A warm start writes the signed DSM-KROOT in the log (`[OSNMA-DSM]`,
+  since 2.5.3 of 2026-12-19); the replay verifies its ECDSA signature again with the local EUSPA key and its age on the
+  log's clock, then uses it. Older logs have no such line and replay cold, so their first authenticated fix can come
+  later than it did in the field. A replay never saves a DSM-KROOT for the next live start.
 - It runs in its own OSNMA session: the live session keeps running and writing its log; nothing replayed is written.
 - While it is on screen, a purple **REPLAY · NOT LIVE DATA** strip is shown under the top bar, and the top bar badge,
   the start lights, the OSNMA cards and the authenticated position show the replay. The satellite list, the C/N0 bars
@@ -149,7 +155,8 @@ file…** (any TRISAT log, also from iPad, Mac or Windows), choose where to star
 - Simulated pages (`[INAV-SIMULATED]`) are never replayed.
 - **Stop · back to live** returns every screen to the live session.
 
-Useful lines: `[OSNMA] KrootVerified`, `[OSNMA-STATUS] AUTHENTICATED (LIVE)`, `[AUTH-PVT] FIRST authenticated Galileo
+Useful lines: `[OSNMA-DSM] DSM-KROOT <hex> · …` (warm start only: the whole signed DSM-KROOT message, so a replay or
+the web certifier can verify it with the local public key instead of trusting the phone), `[OSNMA] KrootVerified`, `[OSNMA-STATUS] AUTHENTICATED (LIVE)`, `[AUTH-PVT] FIRST authenticated Galileo
 fix of the session`, and `[AUTH-PVT] NO FIX · …` (says why there is no fix).
 
 ## 7. Troubleshooting
