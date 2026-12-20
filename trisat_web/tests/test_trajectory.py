@@ -189,6 +189,60 @@ class TestTrajectory(unittest.TestCase):
         pdf = certifier.build_trajectory_pdf(ev, "TRAJTEST12345678", "https://trisat.jreyes13.net/verify/TRAJTEST12345678", "a" * 64)
         reader = PdfFileReader(io.BytesIO(pdf))
         self.assertEqual(len(reader.root["/Pages"]["/Kids"]), 1)
+        self.assertEqual(ev["kroot_source"], "broadcast_pages")
+        self.assertEqual(ev["kroot_source_label"], "assembled from broadcast pages")
+
+    def test_warm_start_osnma_dsm_kroot_line(self):
+        # Extract the real 104-byte signed DSM-KROOT from zedf9p_e1b_sfrbx_live.csv
+        v_ref = _replay_fixture(FIXTURES_DIR / "zedf9p_e1b_sfrbx_live.csv", clock_offset_s=-7.7)
+        dsm = v_ref.active_dsm_kroot
+        self.assertIsNotNone(dsm)
+        dsm_hex = dsm.hex().upper()
+
+        # Use last 2/3 of zedf9p_e1b_sfrbx_live.csv: broadcast DSM-KROOT is incomplete on its own
+        rows = [r for r in (FIXTURES_DIR / "zedf9p_e1b_sfrbx_live.csv").read_text(encoding="utf-8").splitlines() if r and not r.startswith("#")]
+        tail_rows = rows[len(rows) // 3 :]
+        first_ms = int(tail_rows[0].split(",")[0])
+        first_iso = datetime.utcfromtimestamp(first_ms / 1000.0).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+        def build_log(dsm_line: str | None) -> bytes:
+            lines = ["# TRISAT Android 2.5.3"]
+            if dsm_line:
+                lines.append(dsm_line)
+            last_iso = first_iso
+            for row in tail_rows:
+                ms_s, sv_s, hx = row.split(",")[:3]
+                ts_iso = datetime.utcfromtimestamp(int(ms_s) / 1000.0).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+                lines.append(f"{ts_iso} [INAV] E{int(sv_s):02d} GAL_E1 WT1 CRC OK {hx}")
+                last_iso = ts_iso
+            lines.append(f"{last_iso} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · 4 SVs E03,E13,E23,E27 · PDOP 3.2 · residual check passed")
+            return "\n".join(lines).encode("utf-8")
+
+        # 1. Without [OSNMA-DSM] line -> broadcast pages alone are incomplete -> refused
+        with self.assertRaises(ValueError):
+            trajectory.parse_trajectory_log(build_log(None), clock_offset_s=-7.7)
+
+        # 2. With valid [OSNMA-DSM] line -> accepted, verified by server, source = warm_start_log
+        valid_line = f"{first_iso} [OSNMA-DSM] DSM-KROOT {dsm_hex} · saved by an earlier session, signature verified again with the local EUSPA key"
+        ev = trajectory.parse_trajectory_log(build_log(valid_line), clock_offset_s=-7.7)
+        self.assertTrue(ev["kroot_verified"])
+        self.assertEqual(ev["kroot_source"], "warm_start_log")
+        self.assertEqual(ev["kroot_source_label"], "signed message carried by the log (warm start), signature verified by the server")
+        self.assertGreaterEqual(ev["auth_fix_count"], 1)
+
+        # 3. Flipped byte in [OSNMA-DSM] hex -> rejected
+        bad_dsm = bytearray(dsm)
+        bad_dsm[20] ^= 0x01
+        flipped_line = f"{first_iso} [OSNMA-DSM] DSM-KROOT {bytes(bad_dsm).hex().upper()} · tampered"
+        with self.assertRaises(ValueError):
+            trajectory.parse_trajectory_log(build_log(flipped_line), clock_offset_s=-7.7)
+
+        # 4. Line older than 40 h -> rejected by restore_dsm_kroot
+        anchors = ov.load_euspa_trust_anchors()
+        v_old = ov.OsnmaLiveVerifier(anchors, clock_offset_s=-7.7)
+        too_old_utc_s = (first_ms / 1000.0) + 41 * 3600
+        self.assertFalse(v_old.restore_dsm_kroot(dsm, too_old_utc_s))
+        self.assertEqual(v_old.kroot_rejected, 1)
 
 
 if __name__ == "__main__":

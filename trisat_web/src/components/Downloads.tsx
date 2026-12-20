@@ -160,7 +160,7 @@ export const Downloads: React.FC = () => {
             <Step n={2} title="Run TRISAT.exe">
               The build is not code-signed, so SmartScreen may warn: choose More info, then Run anyway.
             </Step>
-            <Step n={3} title="Load the EUSPA keys">
+            <Step n={3} title="Load the public key">
               Download the two EUSPA XML files from the GSC portal (see below) and load them in the OSNMA panel; the app
               checks the public key against the Merkle tree.
             </Step>
@@ -172,7 +172,7 @@ export const Downloads: React.FC = () => {
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4">
         <h3 className="text-sm font-bold uppercase tracking-wider text-amber-400 flex items-center gap-2">
           <KeyRound className="w-4 h-4" />
-          <span>EUSPA OSNMA trust files (PKID 2, applicable from 2025-12-10)</span>
+          <span>OSNMA public key files (PKID 2, applicable from 2025-12-10)</span>
         </h3>
         <p className="text-xs text-slate-300 leading-relaxed">
           OSNMA needs two public files from EUSPA: the <code>OSNMA_PublicKey_*.xml</code> and the{' '}
@@ -194,7 +194,7 @@ export const Downloads: React.FC = () => {
             </strong>
             <p>
               <em>Settings → OSNMA Trust Anchors → Download from trisat.jreyes13.net</em> fetches them in one tap, or{' '}
-              <em>Select EUSPA XML files</em> loads the files from the GSC portal. Either way the app recomputes the
+              <em>Select key files (XML)</em> loads the files from the GSC portal. Either way the app recomputes the
               Merkle root from the public key and accepts the files only if it matches the root built into the app,
               so a tampered server cannot slip in a false key.
             </p>
@@ -203,7 +203,7 @@ export const Downloads: React.FC = () => {
             <strong className="text-white flex items-center gap-2"><Monitor className="w-4 h-4" /> Windows and Linux</strong>
             <p>
               Download both files from the GSC portal and load them in the OSNMA panel with{' '}
-              <em>Load EUSPA XML Keys</em>. The app checks that the public key is a leaf of the Merkle tree in the
+              <em>Load Public Key Files</em>. The app checks that the public key is a leaf of the Merkle tree in the
               file; it has no root built in, so use only the files from the GSC portal.
             </p>
           </div>
@@ -215,7 +215,7 @@ export const Downloads: React.FC = () => {
             </p>
           </div>
           <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1">
-            <strong className="text-white flex items-center gap-2"><ShieldCheck className="w-4 h-4" /> When EUSPA renews the keys</strong>
+            <strong className="text-white flex items-center gap-2"><ShieldCheck className="w-4 h-4" /> When the keys are renewed</strong>
             <p>
               A new public key under the same Merkle root is accepted by every version as soon as its files are
               loaded (on Android and Apple, the button fetches it once this site is updated). A new Merkle root needs

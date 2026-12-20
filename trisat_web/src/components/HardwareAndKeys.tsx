@@ -255,14 +255,14 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-sm font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
             <KeyRound className="w-4 h-4" />
-            <span>4. Galileo OSNMA Keys &amp; Official EUSPA Trust Material (Public Info)</span>
+            <span>4. Galileo OSNMA Public Key &amp; Merkle Tree (Public Info)</span>
           </h3>
           <button
             onClick={onOpenDownloads}
             className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Open EUSPA Mirror in Downloads</span>
+            <span>Open the Key Mirror in Downloads</span>
           </button>
         </div>
 
@@ -292,7 +292,7 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
         <div className="p-4 bg-slate-950/80 rounded-xl border border-slate-800 space-y-2 text-xs">
           <strong className="text-emerald-300 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4" />
-            <span>How to Download from EUSPA / GSC &amp; Verify in TRISAT</span>
+            <span>How to Download from the GSC &amp; Verify in TRISAT</span>
           </strong>
           <ol className="list-decimal list-inside space-y-1 text-slate-300">
             <li>

@@ -403,6 +403,16 @@ def parse_trajectory_log(
                             except ValueError:
                                 alt = 0.0
                             gga_points.append({"utc_s": round(utc_s, 3), "lat": lat, "lon": lon, "alt": alt})
+        elif cat == "OSNMA-DSM":
+            if msg.startswith("DSM-KROOT "):
+                hex_part = msg[len("DSM-KROOT "):].split()[0]
+                if len(hex_part) % 2 == 0:
+                    try:
+                        dsm_bytes = bytes.fromhex(hex_part)
+                    except ValueError:
+                        dsm_bytes = None
+                    if dsm_bytes is not None:
+                        verifier.restore_dsm_kroot(dsm_bytes, utc_s)
         elif cat == "OSNMA":
             kind = msg.split(":", 1)[0].strip()
             if kind == "KrootVerified":
@@ -593,6 +603,8 @@ def parse_trajectory_log(
         "authenticated_svs_used": sorted(auth_svs_used),
         "kroot_verified": verifier.has_verified_kroot,
         "kroot_pkid": trust_anchors.public_key_id,
+        "kroot_source": verifier.kroot_source,
+        "kroot_source_label": verifier.kroot_source_label,
         "merkle_root_hex": trust_anchors.merkle_root_hex,
         "tags_authenticated": verifier.verified_tags,
         "slow_mac_tags_authenticated": verifier.verified_slow_mac_tags,

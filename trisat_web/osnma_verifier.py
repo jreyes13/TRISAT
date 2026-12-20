@@ -29,6 +29,7 @@ SUBFRAME_SECONDS = 30
 SLOW_MAC_KEY_DELAY_SECONDS = 11 * SUBFRAME_SECONDS  # 330 s
 AUTHENTICATION_VALIDITY_S = 300.0
 MAX_TESLA_SYNC_OFFSET_S = 30.0
+MAX_SAVED_KROOT_AGE_S = 40 * 3600
 NAV_WORD_HISTORY_S = 15 * 60
 MAX_NAV_WORDS = 40
 MACK_BITS = 480
@@ -312,6 +313,8 @@ class OsnmaLiveVerifier:
         self.clock_offset_s = clock_offset_s
 
         self.has_verified_kroot = False
+        self.kroot_from_pages = False
+        self.kroot_from_warm_start = False
         self.kroot = b""
         self.alpha = b""
         self.kroot_gst = 0
@@ -350,6 +353,45 @@ class OsnmaLiveVerifier:
         self._sat_invalidated_at_s: dict[int, float] = {}
         self.sat_auth_history: dict[int, list[tuple[float, bool]]] = {}
         self.alerts: list[dict[str, Any]] = []
+
+    @property
+    def kroot_source(self) -> str:
+        if self.kroot_from_pages:
+            return "broadcast_pages"
+        if self.kroot_from_warm_start:
+            return "warm_start_log"
+        return "none"
+
+    @property
+    def kroot_source_label(self) -> str:
+        if self.kroot_from_pages:
+            return "assembled from broadcast pages"
+        if self.kroot_from_warm_start:
+            return "signed message carried by the log (warm start), signature verified by the server"
+        return "not verified"
+
+    def restore_dsm_kroot(self, dsm: bytes, line_utc_s: float) -> bool:
+        """Verify and activate a warm-start [OSNMA-DSM] DSM-KROOT message from the log."""
+        if len(dsm) < 13:
+            return False
+        nb_code = (dsm[0] >> 4) & 0x0F
+        expected = (nb_code + 6) if 1 <= nb_code <= 8 else 0
+        if expected == 0 or len(dsm) != expected * 13:
+            self.kroot_rejected += 1
+            self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": line_utc_s, "message": "Warm-start [OSNMA-DSM] DSM-KROOT length/NB_DK invalid"})
+            return False
+        wn_k = ((dsm[4] & 0x0F) << 8) | dsm[5]
+        towh_k = dsm[6]
+        kroot_gst = wn_k * SECONDS_PER_WEEK + towh_k * 3600 - SUBFRAME_SECONDS
+        line_gst = utc_s_to_gst_total(line_utc_s + self.clock_offset_s)
+        age_s = line_gst - kroot_gst
+        if age_s < 0 or age_s > MAX_SAVED_KROOT_AGE_S:
+            self.kroot_rejected += 1
+            self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": line_utc_s, "message": f"Warm-start DSM-KROOT age out of range ({age_s / 3600:.1f} h)"})
+            return False
+        if self.has_verified_kroot and dsm == self.active_dsm_kroot:
+            return True
+        return self._verify_and_activate_dsm_kroot(dsm, line_utc_s, source="warm_start")
 
     def is_sv_authenticated_at(self, svid: int, utc_s: float) -> bool:
         """Check whether `svid` was OSNMA-authenticated (ADKD=0) and not invalidated by TagFailed at `utc_s`."""
@@ -502,20 +544,27 @@ class OsnmaLiveVerifier:
             if expected > 0 and all(have[: expected * 13]):
                 dsm = bytes(data[: expected * 13])
                 if not (self.has_verified_kroot and dsm == self.active_dsm_kroot):
-                    self._verify_and_activate_dsm_kroot(dsm, received_s)
+                    self._verify_and_activate_dsm_kroot(dsm, received_s, source="pages")
 
-    def _verify_and_activate_dsm_kroot(self, dsm: bytes, received_s: float) -> None:
+    def _verify_and_activate_dsm_kroot(self, dsm: bytes, received_s: float, source: str = "pages") -> bool:
+        pkid = dsm[0] & 0x0F
+        if pkid != self.anchors.public_key_id:
+            if dsm != self._last_rejected_dsm:
+                self._last_rejected_dsm = dsm
+                self.kroot_rejected += 1
+                self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": f"DSM-KROOT PKID {pkid} does not match local EUSPA key PKID {self.anchors.public_key_id}"})
+            return False
         ks_code = (dsm[2] >> 4) & 0x0F
         ts_code = dsm[2] & 0x0F
         key_bits = _KEY_SIZE_TABLE[ks_code] if 0 <= ks_code < len(_KEY_SIZE_TABLE) else 0
         tag_bits = _TAG_SIZE_MAP.get(ts_code, 0)
         if key_bits == 0 or tag_bits == 0:
-            return
+            return False
         kroot_off = 13
         ds_off = kroot_off + key_bits // 8
         pdk_off = ds_off + 64
         if pdk_off > len(dsm):
-            return
+            return False
         signature = dsm[ds_off:pdk_off]
         signed = bytearray(dsm[:ds_off])
         seen_hdr = self.latest_nma_header if self.latest_nma_header is not None else 0x82
@@ -530,7 +579,7 @@ class OsnmaLiveVerifier:
                 self._last_rejected_dsm = dsm
                 self.kroot_rejected += 1
                 self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": "DSM-KROOT ECDSA P-256 signature failed against local EUSPA key"})
-            return
+            return False
 
         self.latest_nma_header = hdr_ok
         expected_pdk = hashlib.sha256(bytes(signed) + signature).digest()
@@ -540,7 +589,7 @@ class OsnmaLiveVerifier:
                 self._last_rejected_dsm = dsm
                 self.kroot_rejected += 1
                 self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": "DSM-KROOT P_DK padding mismatch"})
-            return
+            return False
 
         wn_k = ((dsm[4] & 0x0F) << 8) | dsm[5]
         towh_k = dsm[6]
@@ -558,6 +607,10 @@ class OsnmaLiveVerifier:
         self.tag_size_bits = tag_bits
         self.mac_function = dsm[1] & 0x03
         self.has_verified_kroot = True
+        if source == "pages":
+            self.kroot_from_pages = True
+        elif source == "warm_start":
+            self.kroot_from_warm_start = True
 
         if not same_chain:
             self._verified_keys.clear()
@@ -570,6 +623,7 @@ class OsnmaLiveVerifier:
                     break
         for sf_s in sorted(self._pending_tags.keys()):
             self._process_pending_tags(sf_s, received_s)
+        return True
 
     def _tesla_step(self, key: bytes, gst_total: int) -> bytes:
         gw = gst_word(gst_total).to_bytes(4, "big")

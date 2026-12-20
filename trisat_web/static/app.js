@@ -132,7 +132,7 @@
           ["Fix Times", `Auth ${data.auth_fix_s}s | Approx/Weak ${data.approx_fix_s}s | No fix ${data.no_fix_s}s`],
           ["First Auth Fix", data.first_auth_fix_after_s != null ? `${data.first_auth_fix_after_s}s after start` : "-"],
           ["Galileo SVs Used", (data.authenticated_svs_used || []).join(", ") || "-"],
-          ["DSM-KROOT", `Verified=${data.kroot_verified} (ECDSA P-256, PKID ${data.kroot_pkid ?? "-"})`],
+          ["DSM-KROOT", `Verified=${data.kroot_verified} (PKID ${data.kroot_pkid ?? "-"}; ${data.kroot_source_label || "assembled from broadcast pages"})`],
           ["OSNMA Events", `Tags OK=${data.tags_authenticated} | TagFailed=${data.tags_failed} | KrootRej=${data.kroot_rejected} | TeslaRej=${data.tesla_keys_rejected}`],
           ["App / Platform", `${data.platform || "-"} (v${data.app_version || "-"})`],
           ["Log SHA-256", data.log_sha256],

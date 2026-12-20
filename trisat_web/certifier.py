@@ -976,12 +976,13 @@ def build_trajectory_pdf(
 
     first_after = evidence.get("first_auth_fix_after_s")
     sv_str = ", ".join(evidence.get("authenticated_svs_used", [])) or "-"
+    kroot_src = evidence.get("kroot_source_label") or "assembled from broadcast pages"
     sum_rows = [
         ("Window (UTC)", f"{evidence.get('start_utc', '-')}  →  {evidence.get('end_utc', '-')} ({_fmt_duration(evidence.get('duration_s', 0))})"),
         ("Fix Times", f"Auth: {_fmt_duration(evidence.get('auth_fix_s', 0))} | Approx/Weak: {_fmt_duration(evidence.get('approx_fix_s', 0))} | No fix: {_fmt_duration(evidence.get('no_fix_s', 0))}"),
         ("First Auth Fix", f"{_fmt_duration(first_after)} after start" if first_after is not None else "-"),
         ("Galileo SVs Used", f"{sv_str} ({evidence.get('ephemeris_count', 0)} broadcast eph. decoded)"),
-        ("DSM-KROOT", f"Verified={evidence.get('kroot_verified', False)} (ECDSA P-256, local EUSPA PKID {evidence.get('kroot_pkid', '-')})"),
+        ("DSM-KROOT", f"PKID {evidence.get('kroot_pkid', '-')} · {kroot_src}"),
         ("OSNMA Events", f"Tags OK: {evidence.get('tags_authenticated', 0)} | TagFailed: {evidence.get('tags_failed', 0)} | KrootRej: {evidence.get('kroot_rejected', 0)} | TeslaRej: {evidence.get('tesla_keys_rejected', 0)}"),
         ("App / Platform", f"{evidence.get('platform', '-')} (v{evidence.get('app_version', '-')})"),
         ("Log SHA-256", str(evidence.get("log_sha256", "-"))),
@@ -991,10 +992,17 @@ def build_trajectory_pdf(
         c.setFont(FONT_BOLD, 7.2)
         c.setFillColor(colors.HexColor("#475569"))
         c.drawString(44, ry, f"{lbl}:")
-        c.setFont(FONT_MONO if lbl == "Log SHA-256" else FONT_REG, 6.6 if lbl == "Log SHA-256" else 7.2)
+        c.setFont(FONT_MONO if lbl == "Log SHA-256" else FONT_REG, 6.6 if lbl == "Log SHA-256" else 7.0)
         c.setFillColor(colors.HexColor("#0F172A"))
-        c.drawString(128, ry, val[:66])
-        ry -= 13.5
+        if lbl == "DSM-KROOT" and len(val) > 64:
+            wrapped = textwrap.wrap(val, width=64)[:2]
+            c.drawString(128, ry, wrapped[0])
+            if len(wrapped) > 1:
+                ry -= 10.0
+                c.drawString(128, ry, wrapped[1])
+        else:
+            c.drawString(128, ry, val[:66])
+        ry -= 13.0
 
     if has_any_alerts or server_overrides > 0:
         bg_col = "#FEF2F2" if has_prominent else "#FFFBEB"

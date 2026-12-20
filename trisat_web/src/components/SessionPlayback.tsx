@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Map as MapIcon, Pause, Play, PlayCircle, RotateCcw } from 'lucide-react';
+import { Lock, Map as MapIcon, Maximize2, Minus, Pause, Play, PlayCircle, Plus, RotateCcw } from 'lucide-react';
 import { FixClass, PlaybackData, PlaybackFix, lastIndexAtOrBefore, utcToGstTow } from './playbackData';
 
 const COLORS: Record<FixClass | 'receiver' | 'none', string> = {
@@ -38,6 +38,17 @@ const worldY = (lat: number, z: number) => {
   const r = (lat * Math.PI) / 180;
   return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * TILE * 2 ** z;
 };
+const lonOf = (x: number, z: number) => (x / (TILE * 2 ** z)) * 360 - 180;
+const latOf = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / (TILE * 2 ** z)))) * 180) / Math.PI;
+const MIN_ZOOM = 3;
+const MAX_ZOOM = 19;
+
+/** What the map shows: tile zoom level and the centre. */
+interface MapView {
+  z: number;
+  lat: number;
+  lon: number;
+}
 const metersPerPixel = (lat: number, z: number) => (156543.03392 * Math.cos((lat * Math.PI) / 180)) / 2 ** z;
 
 interface Run {
@@ -104,7 +115,8 @@ export const SessionPlayback: React.FC<{ pb: PlaybackData }> = ({ pb }) => {
   // ---------------------------------------------------------------- map geometry
   const W = 640;
   const H = 420;
-  const map = useMemo(() => {
+  /** The view that frames the whole track; the user can zoom and pan from it. */
+  const fitView = useMemo((): MapView | null => {
     const pts = [...pb.fixes.map((f) => [f.lat, f.lon]), ...pb.receiver.map((r) => [r.lat, r.lon])];
     if (pts.length === 0) return null;
     let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
@@ -115,7 +127,7 @@ export const SessionPlayback: React.FC<{ pb: PlaybackData }> = ({ pb }) => {
       maxLon = Math.max(maxLon, lo);
     }
     let z = 18;
-    while (z > 3) {
+    while (z > MIN_ZOOM) {
       const w = worldX(maxLon, z) - worldX(minLon, z);
       const h = worldY(minLat, z) - worldY(maxLat, z);
       if (w <= W * 0.82 && h <= H * 0.82) break;
@@ -123,8 +135,17 @@ export const SessionPlayback: React.FC<{ pb: PlaybackData }> = ({ pb }) => {
     }
     const cx = (worldX(minLon, z) + worldX(maxLon, z)) / 2;
     const cy = (worldY(minLat, z) + worldY(maxLat, z)) / 2;
-    const ox = cx - W / 2;
-    const oy = cy - H / 2;
+    return { z, lat: latOf(cy, z), lon: lonOf(cx, z) };
+  }, [pb]);
+  const [userView, setUserView] = useState<MapView | null>(null);
+  useEffect(() => setUserView(null), [pb]);
+  const view = userView ?? fitView;
+
+  const map = useMemo(() => {
+    if (!view) return null;
+    const { z } = view;
+    const ox = worldX(view.lon, z) - W / 2;
+    const oy = worldY(view.lat, z) - H / 2;
     const px = (lat: number, lon: number) => ({ x: worldX(lon, z) - ox, y: worldY(lat, z) - oy });
     const tiles: { key: string; x: number; y: number; url: string }[] = [];
     const n = 2 ** z;
@@ -135,12 +156,93 @@ export const SessionPlayback: React.FC<{ pb: PlaybackData }> = ({ pb }) => {
         tiles.push({ key: `${z}/${tx}/${ty}`, x: tx * TILE - ox, y: ty * TILE - oy, url: `https://tile.openstreetmap.org/${z}/${wx}/${ty}.png` });
       }
     }
-    const midLat = (minLat + maxLat) / 2;
-    const mpp = metersPerPixel(midLat, z);
-    const nice = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
-    const barM = nice.find((m) => m / mpp >= 70) ?? 20000;
-    return { px, tiles, barM, barPx: barM / mpp };
-  }, [pb]);
+    const mpp = metersPerPixel(view.lat, z);
+    const nice = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000];
+    const barM = nice.find((m) => m / mpp >= 70) ?? 500000;
+    return { px, tiles, barM, barPx: barM / mpp, ox, oy, z };
+  }, [view]);
+
+  // ---------------------------------------------------------------- zoom and pan
+  const mapSvgRef = useRef<SVGSVGElement | null>(null);
+  const toViewBox = (clientX: number, clientY: number) => {
+    const rect = mapSvgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return { x: W / 2, y: H / 2, k: 1 };
+    const k = W / rect.width;
+    return { x: (clientX - rect.left) * k, y: (clientY - rect.top) * k, k };
+  };
+  /** Zooms by [steps] levels keeping the point (sx, sy) of the map where it is. */
+  const zoomAt = (steps: number, sx = W / 2, sy = H / 2) => {
+    if (!map || !view) return;
+    const z2 = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.z + steps));
+    if (z2 === view.z) return;
+    const f = 2 ** (z2 - view.z);
+    const px = (map.ox + sx) * f;
+    const py = (map.oy + sy) * f;
+    const cx = px - (sx - W / 2);
+    const cy = py - (sy - H / 2);
+    setUserView({ z: z2, lat: latOf(cy, z2), lon: lonOf(cx, z2) });
+  };
+  const panBy = (dx: number, dy: number) => {
+    if (!view) return;
+    const cx = worldX(view.lon, view.z) - dx;
+    const cy = Math.min(TILE * 2 ** view.z, Math.max(0, worldY(view.lat, view.z) - dy));
+    setUserView({ z: view.z, lat: latOf(cy, view.z), lon: lonOf(cx, view.z) });
+  };
+  // Mouse wheel: a non-passive listener, so the page does not scroll while zooming the map
+  const wheelAcc = useRef(0);
+  const zoomAtRef = useRef(zoomAt);
+  zoomAtRef.current = zoomAt;
+  useEffect(() => {
+    const el = mapSvgRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      wheelAcc.current += e.deltaY;
+      if (Math.abs(wheelAcc.current) < 60) return;
+      const rect = el.getBoundingClientRect();
+      const k = W / rect.width;
+      zoomAtRef.current(wheelAcc.current < 0 ? 1 : -1, (e.clientX - rect.left) * k, (e.clientY - rect.top) * k);
+      wheelAcc.current = 0;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [map !== null]);
+  // Drag with one pointer, pinch with two
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinchStart = useRef<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      pinchStart.current = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+    setDragging(true);
+  };
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 1) {
+      const { k } = toViewBox(e.clientX, e.clientY);
+      panBy((e.clientX - prev.x) * k, (e.clientY - prev.y) * k);
+    } else if (pointers.current.size === 2 && pinchStart.current) {
+      const [a, b] = [...pointers.current.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const ratio = d / pinchStart.current;
+      if (ratio > 1.6 || ratio < 0.625) {
+        const mid = toViewBox((a.x + b.x) / 2, (a.y + b.y) / 2);
+        zoomAt(ratio > 1 ? 1 : -1, mid.x, mid.y);
+        pinchStart.current = d;
+      }
+    }
+  };
+  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinchStart.current = null;
+    if (pointers.current.size === 0) setDragging(false);
+  };
 
   const fixXY = useMemo(() => (map ? pb.fixes.map((f) => ({ ...f, ...map.px(f.lat, f.lon) })) : []), [map, pb]);
   const rxXY = useMemo(() => (map ? pb.receiver.map((r) => ({ ...r, ...map.px(r.lat, r.lon) })) : []), [map, pb]);
@@ -342,7 +444,21 @@ export const SessionPlayback: React.FC<{ pb: PlaybackData }> = ({ pb }) => {
         {/* Map */}
         <div className="rounded-xl bg-slate-950/70 border border-slate-800/80 overflow-hidden relative">
           {map ? (
-            <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block">
+            <>
+            <svg
+              ref={mapSvgRef}
+              viewBox={`0 0 ${W} ${H}`}
+              className={`w-full h-auto block select-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+              style={{ touchAction: 'none' }}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              onDoubleClick={(e) => {
+                const p = toViewBox(e.clientX, e.clientY);
+                zoomAt(e.shiftKey ? -1 : 1, p.x, p.y);
+              }}
+            >
               <rect x={0} y={0} width={W} height={H} fill="#0b1220" />
               {showTiles &&
                 map.tiles.map((tl) => (
@@ -394,6 +510,27 @@ export const SessionPlayback: React.FC<{ pb: PlaybackData }> = ({ pb }) => {
                 </text>
               )}
             </svg>
+            {/* Zoom controls */}
+            <div className="absolute top-2 right-2 flex flex-col gap-1">
+              {[
+                { icon: <Plus className="w-4 h-4" />, title: 'Zoom in (mouse wheel, double click or pinch)', onClick: () => zoomAt(1), disabled: map.z >= MAX_ZOOM },
+                { icon: <Minus className="w-4 h-4" />, title: 'Zoom out (mouse wheel, Shift + double click or pinch)', onClick: () => zoomAt(-1), disabled: map.z <= MIN_ZOOM },
+                { icon: <Maximize2 className="w-3.5 h-3.5" />, title: 'Show the whole track', onClick: () => setUserView(null), disabled: userView === null },
+              ].map((b, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  title={b.title}
+                  aria-label={b.title}
+                  onClick={b.onClick}
+                  disabled={b.disabled}
+                  className="w-8 h-8 flex items-center justify-center rounded-md bg-slate-950/80 border border-slate-700 text-slate-200 hover:border-cyan-400 hover:text-cyan-200 disabled:opacity-40 disabled:hover:border-slate-700 disabled:hover:text-slate-200"
+                >
+                  {b.icon}
+                </button>
+              ))}
+            </div>
+            </>
           ) : (
             <p className="p-6 text-sm text-slate-400">No position in this log.</p>
           )}
@@ -516,7 +653,7 @@ export const SessionPlayback: React.FC<{ pb: PlaybackData }> = ({ pb }) => {
         themselves are not cryptographically protected, so it is a position computed from authenticated navigation data. Gaps and weak
         stretches are shown as they are in the log. Satellite tracks: Galileo only, computed in the browser from the {pb.ephemerisCount}{' '}
         broadcast ephemeris set(s) decoded from this log's I/NAV pages (dashed: whole session; solid: up to the current time; dashed ring:
-        10° elevation mask).{showTiles ? ' Map background from tile.openstreetmap.org, which sees the map area; the log itself is never uploaded.' : ''}
+        10° elevation mask). Zoom the map with the + / − buttons, the mouse wheel, a double click or a pinch, and drag it to move.{showTiles ? ' Map background from tile.openstreetmap.org, which sees the map area; the log itself is never uploaded.' : ''}
       </p>
     </div>
   );

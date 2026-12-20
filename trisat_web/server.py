@@ -360,6 +360,8 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
             "authenticated_svs_used": evidence.get("authenticated_svs_used", []),
             "kroot_verified": evidence.get("kroot_verified"),
             "kroot_pkid": evidence.get("kroot_pkid"),
+            "kroot_source": evidence.get("kroot_source", "broadcast_pages"),
+            "kroot_source_label": evidence.get("kroot_source_label", "assembled from broadcast pages"),
             "tags_authenticated": evidence.get("tags_authenticated"),
             "slow_mac_tags_authenticated": evidence.get("slow_mac_tags_authenticated", 0),
             "tags_failed": evidence.get("tags_failed"),
