@@ -236,14 +236,14 @@ public sealed class OsnmaLiveVerifier
         if (string.IsNullOrWhiteSpace(_publicKeyCompressedHex))
         {
             LastAssistRejectionReason =
-                "No locally trusted EUSPA Public Key loaded; remote Assisted OSNMA material cannot be authenticated.";
+                "No locally trusted Public Key loaded; remote Assisted OSNMA material cannot be authenticated.";
             return false;
         }
 
         if (!string.IsNullOrWhiteSpace(material.PublicKeyCompressedHex) &&
             !string.Equals(material.PublicKeyCompressedHex.Trim(), _publicKeyCompressedHex, StringComparison.OrdinalIgnoreCase))
         {
-            LastAssistRejectionReason = "Remote Public Key does not match the locally trusted EUSPA Public Key.";
+            LastAssistRejectionReason = "Remote Public Key does not match the locally trusted Public Key.";
             return false;
         }
 
@@ -251,7 +251,7 @@ public sealed class OsnmaLiveVerifier
             !string.IsNullOrWhiteSpace(_merkleRootHex) &&
             !string.Equals(material.MerkleRootHex.Trim(), _merkleRootHex, StringComparison.OrdinalIgnoreCase))
         {
-            LastAssistRejectionReason = "Remote Merkle Root does not match the locally trusted EUSPA Merkle Root.";
+            LastAssistRejectionReason = "Remote Merkle Root does not match the locally trusted Merkle Root.";
             return false;
         }
 
@@ -549,8 +549,8 @@ public sealed class OsnmaLiveVerifier
                 var anchorInfo = _hasVerifiedKroot
                     ? $"KROOT verified · {_verifiedTeslaKeys} TESLA key(s) verified · awaiting tags with complete navigation data"
                     : (_publicKeyCompressedHex is not null
-                        ? "EUSPA Public Key loaded · assembling DSM-KROOT"
-                        : "Load EUSPA XML keys or connect Assisted OSNMA for live authentication");
+                        ? "Public Key loaded · assembling DSM-KROOT"
+                        : "Load the public key files or connect Assisted OSNMA for live authentication");
                 var consistency = _consistentUnauthenticatedTags + _inconsistentUnauthenticatedTags > 0
                     ? $" · {_consistentUnauthenticatedTags}/{_consistentUnauthenticatedTags + _inconsistentUnauthenticatedTags} tag(s) HMAC-consistent with broadcast TESLA keys (not authenticated)"
                     : string.Empty;
@@ -1185,7 +1185,7 @@ public sealed class OsnmaLiveVerifier
 
         if (!sigOk)
         {
-            RecordKrootRejectionLocked(dsmBytes, "ECDSA P-256 signature does not verify with the local EUSPA public key", now);
+            RecordKrootRejectionLocked(dsmBytes, "ECDSA P-256 signature does not verify with the local public key", now);
             return false;
         }
 
@@ -1221,7 +1221,7 @@ public sealed class OsnmaLiveVerifier
         _hasVerifiedKroot = true;
         _isAssistedBootstrap = isAssistedSource;
         RecordEventLocked(OsnmaLiveEventKind.KrootVerified,
-            $"DSM-KROOT verified (ECDSA P-256 with local EUSPA PKID {_publicKeyId?.ToString() ?? "--"}) · source {(isAssistedSource ? "Assisted OSNMA" : "broadcast")} · KROOT {krootHex} · WN_K {wnK} TOWH_K {towhK} · key {keyBits} b · tag {tagBits} b",
+            $"DSM-KROOT verified (ECDSA P-256 with local public key PKID {_publicKeyId?.ToString() ?? "--"}) · source {(isAssistedSource ? "Assisted OSNMA" : "broadcast")} · KROOT {krootHex} · WN_K {wnK} TOWH_K {towhK} · key {keyBits} b · tag {tagBits} b",
             now);
         OnKrootActivatedLocked(sameChain, now);
         return true;

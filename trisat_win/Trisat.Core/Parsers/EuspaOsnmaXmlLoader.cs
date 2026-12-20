@@ -102,7 +102,7 @@ public static class EuspaOsnmaXmlLoader
         }
 
         if (string.IsNullOrEmpty(rootHex))
-            throw new FormatException("Could not locate a valid 256-bit (64 hex char) Merkle Root in the EUSPA XML file.");
+            throw new FormatException("Could not locate a valid 256-bit (64 hex char) Merkle Root in the key file.");
 
         var hashFn = elements
             .FirstOrDefault(e => e.Name.LocalName.Equals("HashFunction", StringComparison.OrdinalIgnoreCase))
@@ -186,7 +186,7 @@ public static class EuspaOsnmaXmlLoader
             e.Name.LocalName.Equals("Key", StringComparison.OrdinalIgnoreCase));
 
         if (pointEl is null)
-            throw new FormatException("Could not locate public key material (<point> or <NPK>) in the EUSPA XML file.");
+            throw new FormatException("Could not locate public key material (<point> or <NPK>) in the key file.");
 
         string rawValue = pointEl.Value.Trim();
         string compressedHex = NormalizeToCompressedP256Hex(rawValue);
@@ -282,7 +282,7 @@ public static class EuspaOsnmaXmlLoader
         }
         catch (Exception ex)
         {
-            throw new FormatException($"Unsupported EUSPA public key encoding: {ex.Message}", ex);
+            throw new FormatException($"Unsupported public key encoding: {ex.Message}", ex);
         }
     }
 

@@ -398,7 +398,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _gstClockBanner = "GST Clock: Unsynced (click Sync SNTP/GST)";
     public string GstClockBanner { get => _gstClockBanner; private set => SetProperty(ref _gstClockBanner, value); }
 
-    private string _liveOsnmaBanner = "Live OSNMA: Awaiting EUSPA XML keys or Assisted OSNMA bootstrap";
+    private string _liveOsnmaBanner = "Live OSNMA: Awaiting the public key files or Assisted OSNMA bootstrap";
     public string LiveOsnmaBanner { get => _liveOsnmaBanner; private set => SetProperty(ref _liveOsnmaBanner, value); }
 
     private string _bitwiseStatsBanner = "Bitwise Cross-Check: Standby (connect Assisted OSNMA client)";
@@ -1068,13 +1068,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (string.IsNullOrWhiteSpace(MerkleTreeXmlPath) && string.IsNullOrWhiteSpace(PublicKeyXmlPath))
         {
-            var pk = PickFile("EUSPA OSNMA Public Key XML (*.xml)|*.xml|All files (*.*)|*.*");
+            var pk = PickFile("OSNMA Public Key XML (*.xml)|*.xml|All files (*.*)|*.*");
             if (pk is not null) PublicKeyXmlPath = pk;
         }
 
         if (string.IsNullOrWhiteSpace(MerkleTreeXmlPath) && string.IsNullOrWhiteSpace(PublicKeyXmlPath))
         {
-            AppendSystemLog("[OSNMA] Select an EUSPA MerkleTree.xml and/or PublicKey.xml file first.");
+            AppendSystemLog("[OSNMA] Select a MerkleTree.xml and/or PublicKey.xml file first.");
             return;
         }
 
@@ -1084,13 +1084,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 string.IsNullOrWhiteSpace(MerkleTreeXmlPath) ? null : MerkleTreeXmlPath,
                 string.IsNullOrWhiteSpace(PublicKeyXmlPath) ? null : PublicKeyXmlPath);
             _assistStore.UpdateAssistMaterial(mat);
-            AppendSystemLog($"[OSNMA] Loaded EUSPA XML keys (PKID={mat.PublicKeyId?.ToString() ?? "--"}, MerkleRoot={(mat.MerkleRootHex is not null ? mat.MerkleRootHex[..12] + "..." : "--")}).");
+            AppendSystemLog($"[OSNMA] Loaded the public key files (PKID={mat.PublicKeyId?.ToString() ?? "--"}, MerkleRoot={(mat.MerkleRootHex is not null ? mat.MerkleRootHex[..12] + "..." : "--")}).");
             RefreshThreats();
             SaveEuspaKeyPaths();
         }
         catch (Exception ex)
         {
-            AppendSystemLog($"[OSNMA] Failed to load EUSPA XML: {ex.Message}");
+            AppendSystemLog($"[OSNMA] Failed to load the key files: {ex.Message}");
         }
     }
 
@@ -1104,7 +1104,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            AppendSystemLog($"[OSNMA] Could not remember the EUSPA XML paths: {ex.Message}");
+            AppendSystemLog($"[OSNMA] Could not remember the key file paths: {ex.Message}");
         }
     }
 
@@ -1115,7 +1115,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (saved is null) return;
         if (!saved.AllFilesExist)
         {
-            AppendSystemLog("[OSNMA] Saved EUSPA XML files not found; load the keys again.");
+            AppendSystemLog("[OSNMA] Saved key files not found; load the keys again.");
             return;
         }
 
@@ -1173,7 +1173,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 bool krootActivated = _liveOsnma.ApplyAssistMaterial(assistMat, isAssistedSource: true);
                 bootstrapNote = krootActivated
-                    ? "DSM-KROOT verified against local EUSPA Public Key"
+                    ? "DSM-KROOT verified against local Public Key"
                     : $"bootstrap rejected: {_liveOsnma.LastAssistRejectionReason}";
             }
 

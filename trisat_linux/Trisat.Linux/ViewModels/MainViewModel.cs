@@ -112,12 +112,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         });
         BrowseMerkleXmlCommand = new AsyncRelayCommand(async () =>
         {
-            var picked = await PickFileAsync("Select EUSPA MerkleTree.xml", ["*.xml", "*"]);
+            var picked = await PickFileAsync("Select MerkleTree.xml", ["*.xml", "*"]);
             if (picked is not null) MerkleTreeXmlPath = picked;
         });
         BrowsePublicKeyXmlCommand = new AsyncRelayCommand(async () =>
         {
-            var picked = await PickFileAsync("Select EUSPA PublicKey.xml", ["*.xml", "*"]);
+            var picked = await PickFileAsync("Select PublicKey.xml", ["*.xml", "*"]);
             if (picked is not null) PublicKeyXmlPath = picked;
         });
         ToggleSbfReplayCommand = new RelayCommand(ToggleSbfReplay);
@@ -401,7 +401,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public string AnnexASelfTestBanner => AnnexASelfTestResult is null
-        ? "Not executed yet · Click 'Run EUSPA Annex A Cryptographic Self-Test' to verify ECDSA P-256, TESLA K14→K0 & HMAC tags"
+        ? "Not executed yet · Click 'Run Annex A Cryptographic Self-Test' to verify ECDSA P-256, TESLA K14→K0 & HMAC tags"
         : AnnexASelfTestResult.Summary;
 
     // =========================================================================
@@ -427,7 +427,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _authPvtDetailText = "Needs UBX-RXM-RAWX pseudoranges (enabled automatically on ZED-F9P USB) and at least four Galileo satellites with OSNMA-authenticated ephemeris.";
     public string AuthPvtDetailText { get => _authPvtDetailText; private set => SetProperty(ref _authPvtDetailText, value); }
 
-    private string _liveOsnmaBanner = "Live OSNMA: Awaiting EUSPA XML keys or Assisted OSNMA bootstrap";
+    private string _liveOsnmaBanner = "Live OSNMA: Awaiting the public key files or Assisted OSNMA bootstrap";
     public string LiveOsnmaBanner { get => _liveOsnmaBanner; private set => SetProperty(ref _liveOsnmaBanner, value); }
 
     private string _bitwiseStatsBanner = "Bitwise Cross-Check: Standby (connect Assisted OSNMA client)";
@@ -1099,13 +1099,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         if (string.IsNullOrWhiteSpace(MerkleTreeXmlPath) && string.IsNullOrWhiteSpace(PublicKeyXmlPath))
         {
-            var pk = await PickFileAsync("Select EUSPA OSNMA Public Key XML", ["*.xml", "*"]);
+            var pk = await PickFileAsync("Select OSNMA Public Key XML", ["*.xml", "*"]);
             if (pk is not null) PublicKeyXmlPath = pk;
         }
 
         if (string.IsNullOrWhiteSpace(MerkleTreeXmlPath) && string.IsNullOrWhiteSpace(PublicKeyXmlPath))
         {
-            AppendSystemLog("[OSNMA] Select an EUSPA MerkleTree.xml and/or PublicKey.xml file first.");
+            AppendSystemLog("[OSNMA] Select a MerkleTree.xml and/or PublicKey.xml file first.");
             return;
         }
 
@@ -1115,12 +1115,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 string.IsNullOrWhiteSpace(MerkleTreeXmlPath) ? null : MerkleTreeXmlPath,
                 string.IsNullOrWhiteSpace(PublicKeyXmlPath) ? null : PublicKeyXmlPath);
             _assistStore.UpdateAssistMaterial(mat);
-            AppendSystemLog($"[OSNMA] Loaded EUSPA XML keys (PKID={mat.PublicKeyId?.ToString() ?? "--"}, MerkleRoot={(mat.MerkleRootHex is not null ? mat.MerkleRootHex[..12] + "..." : "--")}).");
+            AppendSystemLog($"[OSNMA] Loaded the public key files (PKID={mat.PublicKeyId?.ToString() ?? "--"}, MerkleRoot={(mat.MerkleRootHex is not null ? mat.MerkleRootHex[..12] + "..." : "--")}).");
             RefreshThreats();
         }
         catch (Exception ex)
         {
-            AppendSystemLog($"[OSNMA] Failed to load EUSPA XML: {ex.Message}");
+            AppendSystemLog($"[OSNMA] Failed to load the key files: {ex.Message}");
         }
     }
 
@@ -1173,7 +1173,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 bool krootActivated = _liveOsnma.ApplyAssistMaterial(assistMat, isAssistedSource: true);
                 bootstrapNote = krootActivated
-                    ? "DSM-KROOT verified against local EUSPA Public Key"
+                    ? "DSM-KROOT verified against local Public Key"
                     : $"bootstrap rejected: {_liveOsnma.LastAssistRejectionReason}";
             }
 

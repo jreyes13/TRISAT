@@ -682,7 +682,7 @@
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                         <Button Content="Sync SNTP / GST Clock" Command="{Binding SyncGstClockCommand}"
                                                 Style="{StaticResource SubtleButtonStyle}" Padding="10,4" Margin="0,0,6,0" />
-                                        <Button Content="Load EUSPA XML Keys" Command="{Binding LoadEuspaXmlKeysCommand}"
+                                        <Button Content="Load Public Key Files" Command="{Binding LoadEuspaXmlKeysCommand}"
                                                 Style="{StaticResource AccentButtonStyle}" Padding="10,4" />
                                     </StackPanel>
                                 </DockPanel>
@@ -748,7 +748,7 @@
                                         <RowDefinition Height="*" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Text="OSNMA CRYPTOGRAPHIC SELF-TEST (EUSPA ANNEX A)"
+                                    <TextBlock Grid.Row="0" Text="OSNMA CRYPTOGRAPHIC SELF-TEST (ANNEX A TEST VECTORS)"
                                                FontWeight="Bold" FontSize="13" Foreground="{StaticResource CyanAccentBrush}" Margin="0,0,0,6" />
                                     <TextBlock Grid.Row="1" Text="Checks the fixed official Galileo OSNMA Annex A reference test vector (ECDSA P-256 KROOT, SHA-256 Merkle padding, TESLA K14→K0 chain, HMAC-SHA-256 MACSEQ &amp; ADKD=4 Tag2). Reported separately from live session reception."
                                                FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
@@ -759,7 +759,7 @@
                                                        VerticalAlignment="Center" />
                                         </ScrollViewer>
                                     </Border>
-                                    <Button Grid.Row="3" Content="Run EUSPA Annex A Cryptographic Self-Test"
+                                    <Button Grid.Row="3" Content="Run Annex A Cryptographic Self-Test"
                                             Command="{Binding RunAnnexASelfTestCommand}"
                                             Style="{StaticResource AccentButtonStyle}" />
                                 </Grid>
@@ -1179,7 +1179,7 @@
                                     <TextBlock Text="TRISAT v2.5 · Native .NET 8 WPF + WinRT (Windows 10/11)" FontSize="11" Foreground="White" />
                                     <TextBlock Text="Supports u-blox ZED-F9P (USB COM + UBX-RXM-SFRBX), Geneq SXblue (COM), ESP32 Hybrid Bridge (BLE NUS + Wi-Fi UDP), Windows Location API, CelesTrak TLE SGP4, TRISAT-SDR, and Septentrio SBF Replay."
                                                FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,6" />
-                                    <TextBlock Text="Data provenance: Live Galileo I/NAV pages are displayed as unverified until checked offline with trusted EUSPA XML keys. The Annex A self-test checks a fixed reference vector separately from live session status."
+                                    <TextBlock Text="Data provenance: Live Galileo I/NAV pages are displayed as unverified until checked offline with the trusted public key files. The Annex A self-test checks a fixed reference vector separately from live session status."
                                                FontSize="10" Foreground="#FBBF24" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>

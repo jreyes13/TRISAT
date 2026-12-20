@@ -52,7 +52,7 @@ public sealed record PositionTrust(PositionTrustLevel Level, string Title, strin
 
         int count = summary.UsableSvids.Count;
         string reason =
-            !summary.HasTrustedPublicKey ? "Load the EUSPA keys in Settings" :
+            !summary.HasTrustedPublicKey ? "Load the public key in Settings" :
             !summary.HasVerifiedKroot ? "Waiting for the signed OSNMA root key" :
             count < MinSatellites ? $"{count} of {MinSatellites} satellites authenticated" :
             $"{count} satellites authenticated, no position: {noFixReason ?? "no pseudoranges received"}";

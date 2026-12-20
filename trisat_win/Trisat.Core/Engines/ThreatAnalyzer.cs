@@ -129,7 +129,7 @@ public sealed class ThreatAnalyzer
             osnmaStatusText = "I/NAV RECEIVED · UNVERIFIED";
             osnmaDetails = liveOsnma is not null
                 ? liveOsnma.DetailText
-                : $"{inavMessages.Count} navigation frames captured. Load EUSPA XML keys or connect Assisted OSNMA for live verification.";
+                : $"{inavMessages.Count} navigation frames captured. Load the public key files or connect Assisted OSNMA for live verification.";
         }
 
         // Card 2: Jamming & RF Interference
