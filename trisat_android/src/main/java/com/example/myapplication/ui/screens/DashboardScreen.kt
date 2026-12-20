@@ -99,6 +99,9 @@ fun DashboardScreen(
     val inavMessages by gnssViewModel.inavMessagesState.collectAsState()
     val positionHistory by gnssViewModel.positionHistoryState.collectAsState()
     val lastAGnssResetTime by gnssViewModel.lastAGnssResetTimeState.collectAsState()
+    val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
+    val udpState by gnssViewModel.udpReceiverState.collectAsState()
+    val usbState by gnssViewModel.usbReceiverState.collectAsState()
 
     val inavSvidSet = remember(inavMessages) {
         inavMessages.filter { it.isGalileoInav }.map { it.svid }.toSet()
@@ -174,6 +177,7 @@ fun DashboardScreen(
                     Text(
                         text = when {
                             !locationData.hasFix -> "Position: no fix"
+                            locationData.isNetworkLocation -> "Position: network location, not satellites"
                             locationData.isMock -> "Position: simulated"
                             else -> "Position: reported by device"
                         },
@@ -246,6 +250,16 @@ fun DashboardScreen(
             com.example.myapplication.ui.components.SkyplotCard(
                 satellites = gnssStatus.satellites,
                 inavSvidSet = inavSvidSet
+            )
+        }
+
+        // Galileo position from OSNMA-authenticated navigation data only
+        item {
+            com.example.myapplication.ui.components.AuthenticatedPositionCard(
+                state = liveOsnma,
+                receiverMode = receiverMode,
+                isWifiBridge = udpState.status == com.example.myapplication.data.gnss.net.UdpReceiverStatus.STREAMING &&
+                    usbState.status != com.example.myapplication.data.gnss.usb.UsbReceiverStatus.STREAMING
             )
         }
 

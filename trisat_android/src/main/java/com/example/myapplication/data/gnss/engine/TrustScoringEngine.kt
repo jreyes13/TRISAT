@@ -160,7 +160,7 @@ class TrustScoringEngine {
         warnings: MutableList<String>
     ): Pair<Float, List<IntelligenceLogEntry>> {
         val logs = mutableListOf<IntelligenceLogEntry>()
-        val sats = status.satellites
+        val sats = status.strongestSignals
         if (sats.isEmpty()) {
             return Pair(50f, listOf(IntelligenceLogEntry(tag = "C/N0_EVAL", severity = "WARNING", message = "No satellites currently tracked.")))
         }
@@ -322,7 +322,7 @@ class TrustScoringEngine {
         warnings: MutableList<String>
     ): DopEvaluationResult {
         val logs = mutableListOf<IntelligenceLogEntry>()
-        val sats = status.satellites.filter { it.usedInFix || it.elevationDegrees > 10f }
+        val sats = status.strongestSignals.filter { it.usedInFix || it.elevationDegrees > 10f }
 
         if (sats.size < 4) {
             logs.add(IntelligenceLogEntry(tag = "DOP_EVAL", severity = "WARNING", message = "Insufficient satellite count (< 4) for geometric DOP calculation."))
@@ -424,7 +424,7 @@ class TrustScoringEngine {
         warnings: MutableList<String>
     ): Triple<OsnmaStatus, Float, List<IntelligenceLogEntry>> {
         val logs = mutableListOf<IntelligenceLogEntry>()
-        val galileoCount = status.satellites.count { it.constellation == ConstellationType.GALILEO }
+        val galileoCount = status.strongestSignals.count { it.constellation == ConstellationType.GALILEO }
 
         val computedStatus = if (status.isMock) {
             if (osnmaOverride == OsnmaStatus.SIMULATED_FAILURE) {
@@ -437,7 +437,8 @@ class TrustScoringEngine {
         }
 
         val score = when (computedStatus) {
-            OsnmaStatus.VERIFIED -> 100f
+            OsnmaStatus.VERIFIED, OsnmaStatus.ASSISTED_AUTHENTICATED -> 100f
+            OsnmaStatus.BITWISE_VERIFIED -> 95f
             OsnmaStatus.UNAUTHENTICATED -> 75f
             OsnmaStatus.FAILED -> {
                 warnings.add("Galileo OSNMA cryptographic verification FAILED - potential signal tampering!")

@@ -7,4 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- Icon background and start-up screen -->
+    <color name="brand_background">#FF262E36</color>
 </resources>

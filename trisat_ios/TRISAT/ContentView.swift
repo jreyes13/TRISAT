@@ -21,3 +21,58 @@ struct ContentView: View {
         MainTabView()
     }
 }
+
+// MARK: - Readable font sizes on macOS
+//
+// SwiftUI text styles are small on macOS (caption2 is about 10 pt) and Dynamic Type does not
+// apply there, so a Mac window is hard to read from a normal desk distance. These helpers keep
+// the iOS/iPadOS sizes unchanged and use sizes close to the Windows/Linux apps on macOS
+// (base text 12-13 pt, section titles 15-16 pt).
+extension Font {
+    #if os(macOS)
+    static let macFontScale: CGFloat = 1.25
+    #else
+    static let macFontScale: CGFloat = 1.0
+    #endif
+
+    /// Fixed-size system font, enlarged on macOS.
+    static func scaled(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(size: size * macFontScale, weight: weight, design: design)
+    }
+
+    /// Text style with a design (for example monospaced), enlarged on macOS.
+    static func styled(_ style: Font.TextStyle, design: Font.Design = .default) -> Font {
+        #if os(macOS)
+        return .system(size: macPointSize(for: style), weight: style == .headline ? .semibold : .regular, design: design)
+        #else
+        return .system(style, design: design)
+        #endif
+    }
+
+    #if os(macOS)
+    static func macPointSize(for style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .caption2: return 12
+        case .caption: return 13
+        case .footnote: return 13
+        case .subheadline: return 14
+        case .callout: return 15
+        case .body: return 15
+        case .headline: return 16
+        case .title3: return 19
+        case .title2: return 22
+        case .title: return 26
+        default: return 15
+        }
+    }
+    #endif
+
+    static var tCaption2: Font { styled(.caption2) }
+    static var tCaption: Font { styled(.caption) }
+    static var tFootnote: Font { styled(.footnote) }
+    static var tSubheadline: Font { styled(.subheadline) }
+    static var tBody: Font { styled(.body) }
+    static var tHeadline: Font { styled(.headline) }
+    static var tTitle3: Font { styled(.title3) }
+    static var tTitle2: Font { styled(.title2) }
+}

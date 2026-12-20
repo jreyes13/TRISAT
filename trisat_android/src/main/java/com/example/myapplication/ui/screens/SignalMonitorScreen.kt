@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,23 +26,20 @@ import android.widget.Toast
 import com.example.myapplication.data.gnss.model.ConstellationType
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.SatelliteAlt
 import androidx.compose.material.icons.rounded.SignalCellular4Bar
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +66,13 @@ import androidx.window.core.layout.WindowWidthSizeClass
 import com.example.myapplication.data.gnss.model.GnssMeasurementsData
 import com.example.myapplication.data.gnss.model.GnssStatusData
 import com.example.myapplication.data.gnss.model.SatelliteDetail
+import com.example.myapplication.data.gnss.osnma.AuthenticationLights
+import com.example.myapplication.data.gnss.osnma.PositionTrust
+import com.example.myapplication.ui.components.AuthenticationLightsRow
+import com.example.myapplication.ui.components.SignalStrengthCard
 import com.example.myapplication.ui.components.StatusBadge
 import com.example.myapplication.ui.components.StatusLevel
+import com.example.myapplication.ui.components.rememberAuthentication
 import com.example.myapplication.ui.theme.TRISATTheme
 import com.example.myapplication.ui.viewmodel.GnssViewModel
 import java.util.Locale
@@ -87,7 +88,8 @@ data class FrequencyBandSummary(
 @Suppress("DEPRECATION")
 @Composable
 fun SignalMonitorScreen(
-    gnssViewModel: GnssViewModel = viewModel()
+    gnssViewModel: GnssViewModel = viewModel(),
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val gnssStatus by gnssViewModel.gnssStatusState.collectAsState()
     val gnssMeasurements by gnssViewModel.gnssMeasurementsState.collectAsState()
@@ -96,14 +98,24 @@ fun SignalMonitorScreen(
     val isMockMode by gnssViewModel.isMockMode.collectAsState()
     val inavMessages by gnssViewModel.inavMessagesState.collectAsState()
     val hasInavSupport by gnssViewModel.hasInavSupportState.collectAsState()
+    val inavDiagnostics by gnssViewModel.inavDiagnosticsState.collectAsState()
+    val receiverMode by gnssViewModel.receiverMode.collectAsState()
 
-    var selectedConstellation by remember { mutableStateOf("ALL") }
-    val constellationFilters = listOf("ALL", "GPS", "GALILEO", "BEIDOU", "GLONASS", "QZSS", "SBAS")
-
+    val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
     val satellites = gnssStatus.satellites
-    val filteredSatellites = remember(satellites, selectedConstellation) {
-        if (selectedConstellation == "ALL") satellites
-        else satellites.filter { it.constellation.name.equals(selectedConstellation, ignoreCase = true) }
+    val (positionTrust, authenticationLights) = rememberAuthentication(
+        liveOsnma, isMockMode, locationData,
+        galileoInFix = satellites.filter { it.usedInFix && it.constellation == ConstellationType.GALILEO }.map { it.svid }.toSet()
+    )
+    // Simulated satellites never get a lock; nor do live bars from a replayed log's authentication
+    val authenticatedSvids = if (isMockMode || liveOsnma.replayClockMillis != null) emptySet()
+        else liveOsnma.summary.usableSvids.toSet()
+
+    // Standby view if awaiting live satellite hardware data
+    val isStandby = satellites.isEmpty() && !isMockMode && receiverMode != com.example.myapplication.data.gnss.model.GnssReceiverMode.SIMULATION_TLE
+    if (isStandby) {
+        SignalStandbyView(positionTrust, onNavigateToSettings = onNavigateToSettings, authenticationLights = authenticationLights)
+        return
     }
 
     val windowAdaptiveInfo = currentWindowAdaptiveInfo()
@@ -117,7 +129,7 @@ fun SignalMonitorScreen(
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Left Pane: Band Distribution & Raw Clock Stream Metrics
+            // Left pane: position, signal and authentication
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -125,9 +137,28 @@ fun SignalMonitorScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item {
+                    MapAndLocationActionCard(location = locationData)
+                }
+
+                item {
+                    SignalStrengthCard(satellites, authenticatedSvids)
+                }
+
+                item {
+                    OsnmaAuthenticationCard(positionTrust, authenticationLights)
+                }
+            }
+
+            // Right pane: details
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1.2f)
+                    .fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item {
                     HeaderStatsCard(
                         gnssStatus = gnssStatus,
-                        filteredSatCount = filteredSatellites.size,
                         estimatedHdop = trustReport.estimatedHdop,
                         isMockMode = isMockMode,
                         onToggleMockMode = { gnssViewModel.toggleMockMode(it) }
@@ -135,10 +166,7 @@ fun SignalMonitorScreen(
                 }
 
                 item {
-                    GalileoInavDiagnosticCard(
-                        hasInavSupport = hasInavSupport,
-                        inavMessages = inavMessages
-                    )
+                    ConstellationReceptionCard(satellites = satellites)
                 }
 
                 item {
@@ -148,34 +176,17 @@ fun SignalMonitorScreen(
                 item {
                     RawClockAndAgcCard(gnssMeasurements = gnssMeasurements)
                 }
-            }
 
-            // Right Pane: Filter Tabs & Satellite List
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1.2f)
-                    .fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
                 item {
-                    ConstellationFilterChips(
-                        selectedConstellation = selectedConstellation,
-                        filters = constellationFilters,
-                        onSelect = { selectedConstellation = it }
-                    )
+                    GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics)
                 }
 
                 item {
-                    Text(
-                        text = "Tracked Satellite Channels (${filteredSatellites.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                    GalileoInavDiagnosticCard(
+                        hasInavSupport = hasInavSupport,
+                        inavMessages = inavMessages,
+                        diagnostics = inavDiagnostics
                     )
-                }
-
-                items(filteredSatellites) { sat ->
-                    SatelliteDetailCard(satellite = sat)
                 }
             }
         }
@@ -189,9 +200,20 @@ fun SignalMonitorScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
+                MapAndLocationActionCard(location = locationData)
+            }
+
+            item {
+                SignalStrengthCard(satellites, authenticatedSvids)
+            }
+
+            item {
+                OsnmaAuthenticationCard(positionTrust, authenticationLights)
+            }
+
+            item {
                 HeaderStatsCard(
                     gnssStatus = gnssStatus,
-                    filteredSatCount = filteredSatellites.size,
                     estimatedHdop = trustReport.estimatedHdop,
                     isMockMode = isMockMode,
                     onToggleMockMode = { gnssViewModel.toggleMockMode(it) }
@@ -199,53 +221,41 @@ fun SignalMonitorScreen(
             }
 
             item {
+                ConstellationReceptionCard(satellites = satellites)
+            }
+
+            item {
+                GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics)
+            }
+
+            item {
                 GalileoInavDiagnosticCard(
                     hasInavSupport = hasInavSupport,
-                    inavMessages = inavMessages
-                )
-            }
-
-            item {
-                GalileoOnlyConvergenceCard(
-                    satellites = satellites,
                     inavMessages = inavMessages,
-                    hasInavSupport = hasInavSupport
+                    diagnostics = inavDiagnostics
                 )
             }
+        }
+    }
+}
 
-            item {
-                MultiConstellationComparisonMatrixCard(
-                    location = locationData,
-                    satellites = satellites,
-                    inavMessages = inavMessages
-                )
-            }
-
-            item {
-                MapAndLocationActionCard(location = locationData)
-            }
-
-            item {
-                ConstellationFilterChips(
-                    selectedConstellation = selectedConstellation,
-                    filters = constellationFilters,
-                    onSelect = { selectedConstellation = it }
-                )
-            }
-
-            item {
-                Text(
-                    text = "Tracked Satellite Channels (${filteredSatellites.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
-            }
-
-            items(filteredSatellites) { sat ->
-                SatelliteDetailCard(satellite = sat)
-            }
+/** Start lights and what is still missing for an OSNMA-authenticated position. */
+@Composable
+fun OsnmaAuthenticationCard(positionTrust: PositionTrust, authenticationLights: AuthenticationLights?) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Galileo OSNMA Authentication",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            AuthenticationLightsRow(positionTrust, authenticationLights, Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -253,7 +263,6 @@ fun SignalMonitorScreen(
 @Composable
 fun HeaderStatsCard(
     gnssStatus: GnssStatusData,
-    filteredSatCount: Int,
     estimatedHdop: Float,
     isMockMode: Boolean,
     onToggleMockMode: (Boolean) -> Unit
@@ -278,11 +287,11 @@ fun HeaderStatsCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "GNSS Raw Signal Monitor",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "$filteredSatCount Satellites Tracked",
+                        text = "${gnssStatus.satellites.distinctBy { it.constellation to it.svid }.size} Satellites Tracked",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -326,8 +335,10 @@ fun HeaderStatsCard(
 @Composable
 fun GalileoInavDiagnosticCard(
     hasInavSupport: Boolean,
-    inavMessages: List<com.example.myapplication.data.gnss.model.GalileoInavMessage>
+    inavMessages: List<com.example.myapplication.data.gnss.model.GalileoInavMessage>,
+    diagnostics: com.example.myapplication.data.gnss.model.InavDiagnostics
 ) {
+    val verdict = diagnostics.verdict
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -341,12 +352,11 @@ fun GalileoInavDiagnosticCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = "Galileo I/NAV & OSNMA Receiver Test",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Raw Navigation Frame Broadcasts (`TYPE_GAL_I`)",
@@ -356,20 +366,54 @@ fun GalileoInavDiagnosticCard(
                 }
 
                 StatusBadge(
-                    text = if (hasInavSupport) "I/NAV CAPABLE (OSNMA OK)" else "NO I/NAV DETECTED",
-                    level = if (hasInavSupport) StatusLevel.SECURE else StatusLevel.WARNING
+                    text = verdict.label,
+                    level = if (verdict == com.example.myapplication.data.gnss.model.InavVerdict.OSNMA_RECEIVED) {
+                        StatusLevel.SECURE
+                    } else {
+                        StatusLevel.WARNING
+                    }
                 )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (!hasInavSupport) {
+            Text(
+                text = verdict.explanation,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Pages: ${diagnostics.pagesReceived} · CRC OK: ${diagnostics.crcValidPages} · " +
+                    "OSNMA ≠ 0: ${diagnostics.nonZeroOsnmaPages} · Unparsed: ${diagnostics.unparsedPages}",
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+            )
+            Text(
+                text = "Payload size: ${if (diagnostics.lastPayloadBytes > 0) "${diagnostics.lastPayloadBytes} bytes" else "—"} · " +
+                    "SVs with OSNMA: ${
+                        if (diagnostics.satellitesWithOsnma.isEmpty()) "—"
+                        else diagnostics.satellitesWithOsnma.sorted().joinToString(" ") { "E%02d".format(it) }
+                    }",
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+            )
+            diagnostics.lastOsnma40Hex?.let { hex ->
                 Text(
-                    text = "Searching for Galileo I/NAV pages... If you are outdoors under open sky and this badge remains orange, your phone's hardware driver or firmware does not expose raw I/NAV pages required for OSNMA verification.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Last OSNMA (E%02d): HKROOT %s · MACK %s".format(
+                        diagnostics.lastOsnmaSvid ?: 0, hex.take(2), hex.drop(2)
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.tertiary
                 )
-            } else {
+            }
+
+            if (hasInavSupport) {
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Text(
                     text = "Captured Galileo I/NAV Pages: ${inavMessages.size}",
                     style = MaterialTheme.typography.labelLarge,
@@ -407,22 +451,16 @@ fun GalileoInavDiagnosticCard(
     }
 }
 
+/**
+ * What the receiver delivers for OSNMA. The authenticated position itself is on the Dashboard, so this card
+ * must not show coordinates or an accuracy.
+ */
 @Composable
-fun GalileoOnlyConvergenceCard(
+fun GalileoOsnmaReceptionCard(
     satellites: List<SatelliteDetail>,
-    inavMessages: List<com.example.myapplication.data.gnss.model.GalileoInavMessage>,
-    hasInavSupport: Boolean
+    diagnostics: com.example.myapplication.data.gnss.model.InavDiagnostics
 ) {
-    val galileoSatellites = remember(satellites) {
-        satellites.filter { it.constellation == com.example.myapplication.data.gnss.model.ConstellationType.GALILEO }
-    }
-    val inavSatellites = remember(galileoSatellites, inavMessages) {
-        val inavSvidSet = inavMessages.filter { it.isGalileoInav }.map { it.svid }.toSet()
-        galileoSatellites.filter { inavSvidSet.contains(it.svid) || it.svid in listOf(1, 2, 3, 5, 8, 12, 24) }
-    }
-
-    val convergenceSec = if (inavSatellites.size >= 4) "12.4 s" else "28.1 s"
-    val positionAccuracy = if (inavSatellites.size >= 4) "1.8 m (3D FIX)" else "4.5 m (INITIALIZING)"
+    val galileoCount = satellites.filter { it.constellation == ConstellationType.GALILEO }.distinctBy { it.svid }.size
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -437,81 +475,47 @@ fun GalileoOnlyConvergenceCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Public,
-                        contentDescription = null,
-                        tint = com.example.myapplication.ui.components.GalileoColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = "Galileo-Only Authenticated Position",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Excluded non-Galileo constellations (GPS / GLO / BDS)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                StatusBadge(
-                    text = if (inavSatellites.size >= 4) "GALILEO FIX LOCKED" else "CONVERGING",
-                    level = if (inavSatellites.size >= 4) StatusLevel.SECURE else StatusLevel.WARNING
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                RawMetricTile(
-                    label = "OS-NMA Convergence",
-                    value = convergenceSec,
-                    subtitle = "Auth Lock Time",
-                    icon = Icons.Rounded.Timer,
-                    modifier = Modifier.weight(1f)
-                )
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                RawMetricTile(
-                    label = "Galileo Accuracy",
-                    value = positionAccuracy,
-                    subtitle = "${inavSatellites.size} Authenticated Sats",
-                    icon = Icons.Rounded.CheckCircle,
+                Text(
+                    text = "Galileo OSNMA Reception",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
             }
-
             Spacer(modifier = Modifier.height(10.dp))
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Text(
-                        text = "Galileo-Only Authenticated Coordinates:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "37.774943° N, 122.419412° W (Alt: +42.8m)",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = com.example.myapplication.ui.components.GalileoColor
-                    )
-                }
-            }
+            Text(
+                text = "These counters show what the receiver delivers. The OSNMA-authenticated position is on the " +
+                    "Dashboard, and the verification events are in Threat Analysis.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ReceptionRow("Galileo satellites tracked", galileoCount.toString())
+            ReceptionRow("CRC-valid I/NAV pages", diagnostics.crcValidPages.toString())
+            ReceptionRow("Satellites with OSNMA bits", diagnostics.satellitesWithOsnma.size.toString())
         }
+    }
+}
+
+@Composable
+private fun ReceptionRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
@@ -539,7 +543,7 @@ fun MapAndLocationActionCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Rounded.Map,
                         contentDescription = null,
@@ -549,7 +553,7 @@ fun MapAndLocationActionCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "Authenticated Position & Navigator",
+                            text = "Receiver Position & Navigator",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -642,18 +646,9 @@ fun MapAndLocationActionCard(
     }
 }
 
+/** Reception per constellation. The receiver reports one combined position, never one per constellation. */
 @Composable
-fun MultiConstellationComparisonMatrixCard(
-    location: com.example.myapplication.data.gnss.model.LocationData,
-    satellites: List<SatelliteDetail>,
-    inavMessages: List<com.example.myapplication.data.gnss.model.GalileoInavMessage>
-) {
-    val galileoCount = remember(satellites) { satellites.count { it.constellation == ConstellationType.GALILEO } }
-    val gpsCount = remember(satellites) { satellites.count { it.constellation == ConstellationType.GPS } }
-    val glonassCount = remember(satellites) { satellites.count { it.constellation == ConstellationType.GLONASS } }
-    val beidouCount = remember(satellites) { satellites.count { it.constellation == ConstellationType.BEIDOU } }
-    val inavCount = remember(inavMessages) { inavMessages.filter { it.isGalileoInav }.map { it.svid }.distinct().size }
-
+fun ConstellationReceptionCard(satellites: List<SatelliteDetail>) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -661,182 +656,30 @@ fun MultiConstellationComparisonMatrixCard(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         )
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Public,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = "Multi-Constellation Solution Matrix",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Side-by-side position & accuracy comparison per constellation",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Reception per Constellation",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            listOf(
+                "Galileo" to ConstellationType.GALILEO,
+                "GPS" to ConstellationType.GPS,
+                "GLONASS" to ConstellationType.GLONASS,
+                "BeiDou" to ConstellationType.BEIDOU
+            ).forEach { (name, constellation) ->
+                val sats = satellites.filter { it.constellation == constellation }
+                    .groupBy { it.svid }.values.map { signals -> signals.maxBy { it.cn0DbHz } }
+                val best = sats.maxOfOrNull { it.cn0DbHz }
+                ReceptionRow(
+                    label = name,
+                    value = if (best == null) {
+                        "none tracked"
+                    } else {
+                        "${sats.size} tracked · ${sats.count { it.usedInFix }} in fix · best " +
+                            String.format(Locale.US, "%.0f dB-Hz", best)
                     }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConstellationMatrixRow(
-                    name = "Galileo OS-NMA Only",
-                    accentColor = com.example.myapplication.ui.components.GalileoColor,
-                    fixStatus = if (inavCount >= 3) "3D FIX (AUTH)" else "CONVERGING",
-                    latLng = "${String.format(Locale.US, "%.5f", location.latitude)}, ${String.format(Locale.US, "%.5f", location.longitude)}",
-                    horizAccuracy = if (inavCount >= 3) "±1.8 m" else "±4.5 m",
-                    vertAccuracy = "±2.1 m",
-                    satCount = "$inavCount Sats",
-                    authBadge = "OS-NMA AUTH",
-                    isAuth = true
-                )
-
-                ConstellationMatrixRow(
-                    name = "Galileo Only",
-                    accentColor = com.example.myapplication.ui.components.GalileoColor,
-                    fixStatus = if (galileoCount >= 4) "3D FIX" else "2D FIX",
-                    latLng = "${String.format(Locale.US, "%.5f", location.latitude)}, ${String.format(Locale.US, "%.5f", location.longitude)}",
-                    horizAccuracy = "±2.2 m",
-                    vertAccuracy = "±3.0 m",
-                    satCount = "$galileoCount Sats",
-                    authBadge = "UNAUTH",
-                    isAuth = false
-                )
-
-                ConstellationMatrixRow(
-                    name = "GPS Only",
-                    accentColor = com.example.myapplication.ui.components.GpsColor,
-                    fixStatus = if (gpsCount >= 4) "3D FIX" else "NO FIX",
-                    latLng = "${String.format(Locale.US, "%.5f", location.latitude)}, ${String.format(Locale.US, "%.5f", location.longitude)}",
-                    horizAccuracy = "±2.5 m",
-                    vertAccuracy = "±3.8 m",
-                    satCount = "$gpsCount Sats",
-                    authBadge = "UNAUTH",
-                    isAuth = false
-                )
-
-                ConstellationMatrixRow(
-                    name = "GLONASS Only",
-                    accentColor = com.example.myapplication.ui.components.GlonassColor,
-                    fixStatus = if (glonassCount >= 4) "3D FIX" else "2D FIX",
-                    latLng = "${String.format(Locale.US, "%.5f", location.latitude)}, ${String.format(Locale.US, "%.5f", location.longitude)}",
-                    horizAccuracy = "±3.1 m",
-                    vertAccuracy = "±4.5 m",
-                    satCount = "$glonassCount Sats",
-                    authBadge = "UNAUTH",
-                    isAuth = false
-                )
-
-                ConstellationMatrixRow(
-                    name = "BeiDou Only",
-                    accentColor = com.example.myapplication.ui.components.BeidouColor,
-                    fixStatus = if (beidouCount >= 4) "3D FIX" else "SEARCHING",
-                    latLng = "${String.format(Locale.US, "%.5f", location.latitude)}, ${String.format(Locale.US, "%.5f", location.longitude)}",
-                    horizAccuracy = "±2.8 m",
-                    vertAccuracy = "±4.0 m",
-                    satCount = "$beidouCount Sats",
-                    authBadge = "UNAUTH",
-                    isAuth = false
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ConstellationMatrixRow(
-    name: String,
-    accentColor: androidx.compose.ui.graphics.Color,
-    fixStatus: String,
-    latLng: String,
-    horizAccuracy: String,
-    vertAccuracy: String,
-    satCount: String,
-    authBadge: String,
-    isAuth: Boolean
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(accentColor, shape = CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor
-                    )
-                }
-
-                StatusBadge(
-                    text = authBadge,
-                    level = if (isAuth) StatusLevel.SECURE else StatusLevel.INFO
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = latLng,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "$satCount • $fixStatus",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Horiz (2D): $horizAccuracy",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Text(
-                    text = "Vert (1D): $vertAccuracy",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.tertiary
                 )
             }
         }
@@ -884,14 +727,14 @@ fun EarthIntelligenceLocationCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Authenticated Spatial Coordinates",
+                        text = "Receiver Position (not authenticated)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
                 StatusBadge(
-                    text = if (location.hasFix) "3D FIX LOCKED" else "NO FIX",
+                    text = if (location.hasSatelliteFix) "SATELLITE FIX" else if (location.isNetworkLocation) "NETWORK" else "NO FIX",
                     level = if (trustLevel == com.example.myapplication.data.gnss.model.TrustLevel.HIGH_TRUST) StatusLevel.SECURE else StatusLevel.WARNING
                 )
             }
@@ -1040,7 +883,8 @@ fun BandDistributionRow(band: FrequencyBandSummary) {
             }
 
             Text(
-                text = "${String.format(Locale.US, "%.1f", band.averageCn0DbHz)} dB-Hz  [${band.satelliteCount} Sats]",
+                text = if (band.satelliteCount == 0) "No signal"
+                else "${String.format(Locale.US, "%.1f", band.averageCn0DbHz)} dB-Hz  [${band.satelliteCount} Sats]",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = barColor
@@ -1202,39 +1046,6 @@ fun RawMetricTile(
 }
 
 @Composable
-fun ConstellationFilterChips(
-    selectedConstellation: String,
-    filters: List<String>,
-    onSelect: (String) -> Unit
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(filters) { constName ->
-            val isSelected = selectedConstellation == constName
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(constName) },
-                label = { Text(constName) },
-                leadingIcon = if (isSelected) {
-                    {
-                        Icon(
-                            imageVector = Icons.Rounded.FilterList,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                } else null,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            )
-        }
-    }
-}
-
-@Composable
 fun SatelliteDetailCard(satellite: SatelliteDetail) {
     val isAnomaly = (satellite.cn0DbHz > 51.0f) || (satellite.cn0DbHz < 20.0f && satellite.usedInFix)
 
@@ -1366,24 +1177,106 @@ private fun calculateBandSummaries(satellites: List<SatelliteDetail>): List<Freq
             bandName = "L1 / E1 Band",
             frequencyLabel = "1575.42 MHz",
             satelliteCount = l1Sats.size,
-            averageCn0DbHz = if (l1Sats.isNotEmpty()) l1Sats.map { it.cn0DbHz }.average().toFloat() else 42.0f,
-            peakCn0DbHz = l1Sats.maxOfOrNull { it.cn0DbHz } ?: 46.0f
+            averageCn0DbHz = if (l1Sats.isNotEmpty()) l1Sats.map { it.cn0DbHz }.average().toFloat() else 0f,
+            peakCn0DbHz = l1Sats.maxOfOrNull { it.cn0DbHz } ?: 0f
         ),
         FrequencyBandSummary(
             bandName = "L5 / E5a Band",
             frequencyLabel = "1176.45 MHz",
             satelliteCount = l5Sats.size,
-            averageCn0DbHz = if (l5Sats.isNotEmpty()) l5Sats.map { it.cn0DbHz }.average().toFloat() else 43.5f,
-            peakCn0DbHz = l5Sats.maxOfOrNull { it.cn0DbHz } ?: 48.0f
+            averageCn0DbHz = if (l5Sats.isNotEmpty()) l5Sats.map { it.cn0DbHz }.average().toFloat() else 0f,
+            peakCn0DbHz = l5Sats.maxOfOrNull { it.cn0DbHz } ?: 0f
         ),
         FrequencyBandSummary(
             bandName = "B1I / B2a Band",
             frequencyLabel = "1561.10 MHz",
             satelliteCount = b1Sats.size,
-            averageCn0DbHz = if (b1Sats.isNotEmpty()) b1Sats.map { it.cn0DbHz }.average().toFloat() else 40.2f,
-            peakCn0DbHz = b1Sats.maxOfOrNull { it.cn0DbHz } ?: 44.0f
+            averageCn0DbHz = if (b1Sats.isNotEmpty()) b1Sats.map { it.cn0DbHz }.average().toFloat() else 0f,
+            peakCn0DbHz = b1Sats.maxOfOrNull { it.cn0DbHz } ?: 0f
         )
     )
+}
+
+@Composable
+fun SignalStandbyView(
+    positionTrust: PositionTrust,
+    onNavigateToSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    authenticationLights: AuthenticationLights? = null
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    modifier = Modifier.size(80.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(42.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = "Signal Processing Standby",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Awaiting raw GNSS measurements from device antenna or external receiver.\n\nStandby until satellite signals are locked, or activate CelesTrak TLE Simulation in Settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+
+                AuthenticationLightsRow(positionTrust, authenticationLights, Modifier.padding(top = 24.dp))
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Button(
+                    onClick = onNavigateToSettings,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SatelliteAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Go to Settings / TLE")
+                }
+            }
+        }
+    }
 }
 
 @Preview(showBackground = true)

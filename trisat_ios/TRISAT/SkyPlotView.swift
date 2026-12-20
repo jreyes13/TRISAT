@@ -102,7 +102,10 @@ struct SatelliteInfo: Identifiable {
 /// Custom view rendering the celestial dome (polar Skyplot)
 struct SkyPlotView: View {
     let satellites: [SatelliteInfo]
-    var height: CGFloat = 220
+    /// Fixed height, or nil to fill the height the parent offers (minimum 250 pt).
+    var height: CGFloat? = 220
+    /// Marker size follows the larger macOS fonts.
+    private let marker: CGFloat = 20 * Font.macFontScale
 
     var body: some View {
         GeometryReader { geometry in
@@ -133,10 +136,10 @@ struct SkyPlotView: View {
                 .stroke(Color.gray.opacity(0.3), lineWidth: 1)
                 
                 // Cardinal Direction Labels
-                Text("N").font(.caption2).bold().position(x: center.x, y: center.y - radius - 12)
-                Text("S").font(.caption2).bold().position(x: center.x, y: center.y + radius + 12)
-                Text("E").font(.caption2).bold().position(x: center.x + radius + 12, y: center.y)
-                Text("W").font(.caption2).bold().position(x: center.x - radius - 12, y: center.y)
+                Text("N").font(.tCaption2).bold().position(x: center.x, y: center.y - radius - 12)
+                Text("S").font(.tCaption2).bold().position(x: center.x, y: center.y + radius + 12)
+                Text("E").font(.tCaption2).bold().position(x: center.x + radius + 12, y: center.y)
+                Text("W").font(.tCaption2).bold().position(x: center.x - radius - 12, y: center.y)
                 
                 // 3. Draw each satellite in its polar position as a unified circle
                 ForEach(satellites, id: \.id) { sat in
@@ -147,30 +150,30 @@ struct SkyPlotView: View {
                             // Outer glowing ring indicating dual-frequency (E1+E5b / L1+L2) carrier lock
                             Circle()
                                 .stroke(Color.white.opacity(0.85), lineWidth: 1.5)
-                                .frame(width: 27, height: 27)
+                                .frame(width: marker + 7, height: marker + 7)
                         }
 
                         Circle()
                             .stroke(sat.constellation.color, lineWidth: 2)
                             .background(Circle().fill(sat.constellation.color.opacity(0.35)))
-                            .frame(width: 20, height: 20)
+                            .frame(width: marker, height: marker)
 
                         if sat.isDualFrequency {
                             Text("2F")
-                                .font(.system(size: 6.5, weight: .black))
+                                .font(.scaled(size: 6.5, weight: .black))
                                 .foregroundColor(.white)
                         }
 
                         Text(sat.formattedLabel)
-                            .font(.system(size: 8, weight: .bold, design: .monospaced))
+                            .font(.scaled(size: 8, weight: .bold, design: .monospaced))
                             .foregroundColor(.white)
-                            .offset(y: 16)
+                            .offset(y: marker * 0.8)
                     }
                     .position(point)
                 }
             }
         }
-        .frame(height: height)
+        .frame(minHeight: height ?? 250, maxHeight: height ?? .infinity)
     }
     
     private func pointForSatellite(_ sat: SatelliteInfo, center: CGPoint, radius: CGFloat) -> CGPoint {

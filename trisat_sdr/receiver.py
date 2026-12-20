@@ -22,6 +22,11 @@ from .nav.osnma_engine import GalileoOsnmaEngine
 from .nav.pvt_solver import PvtSolution, PvtSolver
 
 
+def _fft_input(samples: List[complex]) -> List[complex]:
+    """Pad only the temporary search input for the minimum 256-point FFT."""
+    return samples if len(samples) >= 256 else samples + [0j] * (256 - len(samples))
+
+
 class TrisatSdrReceiver:
     """
     Full-pipeline Software-Defined GNSS Receiver supporting Single or Dual HackRF
@@ -111,7 +116,7 @@ class TrisatSdrReceiver:
             b_id = "GPS_L1" if const == "GPS" else p_band
             b_spec = GNSS_BANDS[b_id]
             acq = self.acq_primary.acquire_satellite(
-                iq_samples=iq_primary,
+                iq_samples=_fft_input(iq_primary),
                 band_id=b_id,
                 constellation=const,
                 svid=svid,
@@ -143,7 +148,7 @@ class TrisatSdrReceiver:
             candidate_sats = SIMULATED_SATELLITES.get(s_band, []) if iq_sec else []
             for const, svid, sim_fd, sim_delay, sim_cn0 in candidate_sats:
                 acq = self.acq_secondary.acquire_satellite(
-                    iq_samples=iq_sec,
+                    iq_samples=_fft_input(iq_sec),
                     band_id=s_band,
                     constellation=const,
                     svid=svid,

@@ -29,7 +29,8 @@ class GnssTelemetryBridge: ObservableObject {
     init(viewModel: GnssViewModel? = nil, bluetoothManager: BluetoothManager? = nil) {
         self.viewModel = viewModel
         self.bluetoothManager = bluetoothManager
-        startUdpListener(port: 9090)
+        // No discovery pings yet: they are only useful in UDP mode (Mode 2), which starts them.
+        startUdpListener(port: 9090, discoveryPings: false)
     }
 
     func configure(viewModel: GnssViewModel, bluetoothManager: BluetoothManager) {
@@ -40,6 +41,7 @@ class GnssTelemetryBridge: ObservableObject {
     // MARK: - Native macOS & In-Process TRISAT-SDR Engine (E1 OSNMA + E6 HAS-UA)
 
     func startTrisatSdrEngine(band2: String? = nil) {
+        guard viewModel?.isReplayActive != true else { return }
         let targetBand = band2 ?? selectedSdrBand2
         selectedSdrBand2 = targetBand
 
@@ -315,10 +317,12 @@ class GnssTelemetryBridge: ObservableObject {
         #endif
     }
 
-    func startUdpListener(port: UInt16 = 9090) {
+    func startUdpListener(port: UInt16 = 9090, discoveryPings: Bool = true) {
+        // A session log replay owns the UDP mode until it stops
+        guard viewModel?.isReplayActive != true else { return }
         stopUdpListener()
         self.listenerPort = port
-        startPingEngine()
+        if discoveryPings { startPingEngine() }
 
         do {
             let params = NWParameters.udp
@@ -332,7 +336,7 @@ class GnssTelemetryBridge: ObservableObject {
                     switch state {
                     case .ready:
                         self?.isListening = true
-                        self?.statusText = "Listening on UDP 127.0.0.1:\(port) [SXblue Bridge Active]"
+                        self?.statusText = "Listening on UDP :\(port) (all interfaces: localhost and Wi-Fi)"
                     case .failed(let err):
                         self?.isListening = false
                         self?.statusText = "UDP Bridge Failed: \(err.localizedDescription)"
@@ -367,6 +371,24 @@ class GnssTelemetryBridge: ObservableObject {
             self.isListening = false
             self.statusText = "UDP Bridge Stopped"
         }
+    }
+
+    // MARK: - Background power saving
+
+    private var suspendedListener = false
+
+    /// Closes the UDP listener and stops the discovery pings while the app is in the background.
+    func suspendForBackground() {
+        guard listener != nil, !suspendedListener else { return }
+        suspendedListener = true
+        stopUdpListener()
+    }
+
+    /// Reopens what `suspendForBackground` closed. Pings restart only in UDP mode.
+    func resumeFromBackground() {
+        guard suspendedListener else { return }
+        suspendedListener = false
+        startUdpListener(port: listenerPort, discoveryPings: viewModel?.selectedMode == 2)
     }
 
     // MARK: - UDP Local Network Probing & ESP32 Auto-Registration
@@ -429,6 +451,13 @@ class GnssTelemetryBridge: ObservableObject {
     private func processIncomingTelemetryData(_ data: Data) {
         // If native in-process simulator is running, ignore incoming UDP packets to avoid duplicate stream collisions
         guard !isSdrEngineRunning else { return }
+
+        // f9p_bridge.py sends each binary UBX frame as "RAW:" + frame (SFRBX pages, RAWX, MON-VER...)
+        let bytes = [UInt8](data)
+        if bytes.starts(with: UbxFrameDecoder.bridgeRawPrefix) {
+            handleBridgeUbxFrame(Array(bytes.dropFirst(UbxFrameDecoder.bridgeRawPrefix.count)))
+            return
+        }
 
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let payload = json["data"] as? String {
@@ -501,9 +530,31 @@ class GnssTelemetryBridge: ObservableObject {
         }
     }
 
+    /// Binary UBX frame relayed by f9p_bridge.py: Galileo SFRBX pages go to the OSNMA pipeline and
+    /// RAWX epochs to the authenticated-position solver, as with direct USB on the Mac.
+    private func handleBridgeUbxFrame(_ frame: [UInt8]) {
+        guard let vm = viewModel, vm.selectedMode == 2,
+              let ubx = UbxFrameDecoder.parse(frame) else { return }
+        if ubx.msgClass == UbxGalileoSfrbx.msgClass && ubx.msgId == UbxGalileoSfrbx.msgId {
+            if let msg = UbxGalileoSfrbx.message(from: ubx.payload) {
+                vm.handleInavMessage(msg)
+            }
+        } else if ubx.msgClass == UbxRawxParser.msgClass && ubx.msgId == UbxRawxParser.msgId {
+            if let epoch = UbxRawxParser.parsePayload(ubx.payload, receivedAt: Date()) {
+                vm.handleRawxEpoch(epoch)
+            }
+        }
+    }
+
     private func parseNmeaOrBinText(_ text: String) {
         // Only ingest UDP telemetry if the user selected Mode 2 (UDP / Simulator)
         guard let vm = viewModel, vm.selectedMode == 2 else { return }
+
+        // RAWX relay lines are long hex payloads: solve with them, keep them out of the NMEA terminal
+        if text.hasPrefix(UbxRawxParser.relaySentencePrefix) {
+            vm.processIncomingNmea(text)
+            return
+        }
 
         if bluetoothManager?.nmeaSentences.count ?? 0 >= 100 {
             bluetoothManager?.nmeaSentences.removeFirst()
