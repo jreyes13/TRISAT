@@ -43,3 +43,19 @@ export TRISAT_TSA_URL="http://timestamp.digicert.com"
 * `POST /api/v1/demo-certify` — Issues a sample certificate for testing.
 * `GET /api/v1/verify/{csv_code}` — Returns official TRISAT registry metadata & `pdf_sha256`.
 * `GET /api/v1/certificates/{csv_code}/pdf` — Downloads the generated PDF.
+
+## 4. Verification portal
+
+Editing a CSV clears the previous result, map and local PDF check. A new search or language change supersedes the earlier lookup. A lookup times out after 30 seconds.
+
+Uploads and demo issuance allow one submission at a time. If you start another lookup during issuance, the receipt stays in the upload area without changing the selected CSV. A lost response or a two-minute timeout can leave the outcome unknown. Check whether a certificate was issued before sending the same request again. The portal never retries a submission automatically.
+
+Run the optional browser regressions from `trisat_web/` with Python Playwright and Chromium. They intercept all requests locally, including maps, and do not issue certificates.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python tests/verification_ui.py -v
+```
+
+Set `BROWSER_CHANNEL=msedge` to use an installed Edge browser instead of bundled Chromium.

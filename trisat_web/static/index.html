@@ -49,12 +49,12 @@
           <button type="submit" class="btn btn-primary" data-i18n="btn_check">Verify CSV</button>
         </form>
 
-        <div id="verifyError" class="alert alert-error hidden"></div>
+        <div id="verifyError" role="alert" class="alert alert-error hidden"></div>
 
         <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Drop TRISAT log or JSON file">
           <input id="trajFileInput" type="file" accept=".log,.txt,.json" hidden />
           <div class="drop-title">Drop a TRISAT <code>.log</code> (trajectory / point cloud) or <code>.json</code> (single fix) here, or click to select</div>
-          <div id="dropStatus" class="drop-status">Server re-verifies OSNMA from [INAV] pages and auto-detects static point cloud vs. moving trajectory.</div>
+          <div id="dropStatus" role="status" class="drop-status">Server re-verifies OSNMA from [INAV] pages and auto-detects static point cloud vs. moving trajectory.</div>
           <p class="traj-privacy-note">
             <strong>Privacy notice:</strong> A session certificate embeds the coordinates/route from your file and makes them publicly visible to anyone with the QR code or CSV.
           </p>
@@ -80,7 +80,7 @@
           <div class="file-check">
             <label for="pdfFileInput" data-i18n="file_label"></label>
             <input id="pdfFileInput" type="file" accept="application/pdf" />
-            <div id="fileHashResult" class="alert hidden"></div>
+            <div id="fileHashResult" role="status" class="alert hidden"></div>
           </div>
         </div>
       </div>
@@ -172,7 +172,7 @@
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/verify/assets/i18n.js?v=20261218c"></script>
-  <script src="/verify/assets/app.js?v=20261218c"></script>
+  <script src="/verify/assets/i18n.js?v=20261220a"></script>
+  <script src="/verify/assets/app.js?v=20261220a"></script>
 </body>
 </html>

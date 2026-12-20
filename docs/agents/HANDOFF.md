@@ -760,3 +760,8 @@ Template (newest first):
   - ESP32 bridge drops ~80 % of I/NAV pages over BLE (1 page / 1.2 s pacing), does not filter E1-B by `sigId`, and probably extracts the word type from the wrong bits.
   - Android "Galileo-Only Authenticated Position" card shows hard-coded values.
   - Merkle Root is not yet used to authenticate over-the-air Public Key renewals (DSM-PKR).
+
+### 2026-12-20 · Codex · Web verification request lifecycle
+- Changed the static verifier to discard superseded CSV and PDF results. A separate submission state preserves the receipt during another lookup. An unknown issuance outcome never triggers an automatic retry.
+- Verified with 12 offline Edge tests, six Python tests and the web production build on Windows. The browser suite uses intercepted traffic, simulated responses and a map test double.
+- Pending live deployment checks with actual map tiles and the production issuer. No server API changes.

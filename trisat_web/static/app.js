@@ -20,6 +20,10 @@
 
   let currentLang = "es";
   let currentRecord = null;
+  let activeLookup = null;
+  let revision = 0;
+  let fileCheck = 0;
+  let issuing = false;
   let verifyMap = null;
   let verifyMapLayer = null;
 
@@ -59,9 +63,7 @@
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
       el.placeholder = t(el.getAttribute("data-i18n-placeholder"));
     });
-    if (currentRecord) {
-      statusBadge.textContent = currentRecord.status === "VALID" ? t("status_valid") : t("status_revoked");
-    }
+    if (issuing) dropStatus.textContent = t("issuing");
   }
 
   // Populate 24 EU languages
@@ -80,28 +82,79 @@
     return ["en", "es", "fr", "it", "cs"].includes(currentLang) ? currentLang : "en";
   }
 
-  langSelect.addEventListener("change", (e) => {
-    applyLanguage(e.target.value);
-    if (currentRecord && currentRecord.csv_code) {
-      lookupCsv(currentRecord.csv_code);
-    }
-  });
-
-  async function lookupCsv(csv) {
-    verifyError.classList.add("hidden");
+  // A lookup is replaceable. A submitted issuance may already have reached the server.
+  function resetVerification() {
+    revision++;
+    activeLookup?.abort();
+    activeLookup = null;
+    currentRecord = null;
+    verifyForm.removeAttribute("aria-busy");
     verifyResult.classList.add("hidden");
+    verifyError.classList.add("hidden");
+    downloadPdfLink.removeAttribute("href");
+    statusBadge.textContent = "";
+    metaGrid.replaceChildren();
     fileHashResult.classList.add("hidden");
     pdfFileInput.value = "";
+    verifyMapLayer?.clearLayers();
+    verifySkyplot?.replaceChildren();
+  }
 
-    const res = await fetch(`/api/v1/verify/${encodeURIComponent(csv.trim())}?lang=${pdfLang()}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: "Not found" }));
-      verifyError.textContent = err.detail || "Certificate not found";
-      verifyError.classList.remove("hidden");
-      return;
+  csvInput.addEventListener("input", resetVerification);
+  langSelect.addEventListener("change", (e) => {
+    applyLanguage(e.target.value);
+    if (activeLookup || currentRecord) lookupCsv(csvInput.value);
+  });
+
+  async function requestJson(url, options, controller, timeout) {
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      if (!res.ok) {
+        const error = await res.json().catch(() => null);
+        const detail = typeof error?.detail === "string" ? error.detail : "";
+        throw Object.assign(new Error(detail), { status: res.status });
+      }
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
     }
+  }
 
-    const data = await res.json();
+  function httpDetail(error) {
+    return error.status ? ` (HTTP ${error.status}) ${error.message}` : "";
+  }
+
+  async function lookupCsv(csv) {
+    resetVerification();
+    const code = csv.trim().toUpperCase();
+    if (!code) return;
+    const controller = new AbortController();
+    activeLookup = controller;
+    verifyForm.setAttribute("aria-busy", "true");
+    try {
+      const url = `/api/v1/verify/${encodeURIComponent(code)}?lang=${pdfLang()}`;
+      const data = await requestJson(url, {}, controller, 30000);
+      // A response can finish parsing after cancellation, even for the same CSV.
+      if (activeLookup !== controller) return;
+      if (controller.signal.aborted || data?.csv_code !== code || !data.pdf_url || !data.status) {
+        throw new Error("Invalid verification response");
+      }
+      showRecord(data);
+    } catch (error) {
+      if (activeLookup !== controller) return;
+      resetVerification();
+      verifyError.textContent = t("verify_failed") + httpDetail(error);
+      verifyError.classList.remove("hidden");
+    } finally {
+      if (activeLookup === controller) {
+        activeLookup = null;
+        verifyForm.removeAttribute("aria-busy");
+      }
+    }
+  }
+
+  function showRecord(data) {
     currentRecord = data;
     statusBadge.textContent = data.status === "VALID" ? t("status_valid") : t("status_revoked");
     statusBadge.classList.toggle("revoked", data.status !== "VALID");
@@ -156,7 +209,9 @@
     verifyResult.classList.remove("hidden");
 
     // Interactive Leaflet map
-    if (window.L && typeof data.latitude === "number" && typeof data.longitude === "number") {
+    const hasMap = !!window.L && Number.isFinite(data.latitude) && Number.isFinite(data.longitude);
+    document.getElementById("verifyMap").classList.toggle("hidden", !hasMap);
+    if (hasMap) {
       const lat = data.latitude;
       const lon = data.longitude;
       if (!verifyMap) {
@@ -166,8 +221,6 @@
           attribution: "&copy; OpenStreetMap contributors"
         }).addTo(verifyMap);
         verifyMapLayer = L.layerGroup().addTo(verifyMap);
-      } else {
-        verifyMapLayer.clearLayers();
       }
 
       if (isTrajectory) {
@@ -214,7 +267,9 @@
           .bindPopup(`<b>${data.csv_code}</b><br/>${lat.toFixed(6)}, ${lon.toFixed(6)}<br/>±${errM.toFixed(1)} m (est.)`)
           .addTo(verifyMapLayer);
       }
-      setTimeout(() => verifyMap.invalidateSize(), 80);
+      setTimeout(() => {
+        if (currentRecord === data) verifyMap.invalidateSize();
+      }, 80);
     }
 
     if (isTrajectory) {
@@ -289,60 +344,74 @@
 
   verifyForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (csvInput.value.trim()) lookupCsv(csvInput.value);
+    lookupCsv(csvInput.value);
   });
 
   pdfFileInput.addEventListener("change", async (e) => {
+    const check = ++fileCheck;
+    const record = currentRecord;
     const file = e.target.files?.[0];
-    if (!file || !currentRecord) return;
-    const buffer = await file.arrayBuffer();
-    const digest = await crypto.subtle.digest("SHA-256", buffer);
-    const hex = Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-
-    fileHashResult.classList.remove("hidden", "alert-ok", "alert-error");
-    if (hex === currentRecord.pdf_sha256) {
-      fileHashResult.classList.add("alert-ok");
-      fileHashResult.textContent = t("hash_match");
-    } else {
-      fileHashResult.classList.add("alert-error");
-      fileHashResult.textContent = t("hash_mismatch");
+    fileHashResult.classList.add("hidden");
+    if (!file || !record) return;
+    let message;
+    try {
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      const hex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      message = hex === record.pdf_sha256 ? "hash_match" : "hash_mismatch";
+    } catch {
+      message = "file_error";
     }
+    if (record !== currentRecord || check !== fileCheck) return;
+    fileHashResult.classList.remove("hidden", "alert-ok", "alert-error");
+    fileHashResult.classList.add(message === "hash_match" ? "alert-ok" : "alert-error");
+    fileHashResult.textContent = t(message);
   });
 
-  async function handleDroppedFile(file) {
-    if (!file) return;
-    verifyError.classList.add("hidden");
-    const name = (file.name || "").toLowerCase();
-    if (dropStatus) dropStatus.textContent = `Processing ${file.name} (verifying OSNMA & generating certificate)...`;
-
-    let res;
-    if (name.endsWith(".json")) {
-      const txt = await file.text();
-      res = await fetch("/api/v1/certify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: txt
-      });
-    } else {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("lang", pdfLang());
-      res = await fetch("/api/v1/certify-trajectory", { method: "POST", body: fd });
+  async function issueCertificate(file) {
+    if (issuing) return;
+    issuing = true;
+    demoBtn.disabled = true;
+    trajFileInput.disabled = true;
+    dropZone.setAttribute("aria-disabled", "true");
+    dropStatus.textContent = t("issuing");
+    resetVerification();
+    const startedAt = revision;
+    let submitted = false;
+    try {
+      let url = "/api/v1/demo-certify";
+      const options = { method: "POST" };
+      if (file?.name.toLowerCase().endsWith(".json")) {
+        url = "/api/v1/certify";
+        options.headers = { "Content-Type": "application/json" };
+        options.body = await file.text();
+      } else if (file) {
+        url = "/api/v1/certify-trajectory";
+        options.body = new FormData();
+        options.body.append("file", file);
+        options.body.append("lang", pdfLang());
+      }
+      submitted = true;
+      const data = await requestJson(url, options, new AbortController(), 120000);
+      const code = data?.csv_code?.trim();
+      if (!code) throw new Error("Missing CSV");
+      // Keep the receipt even if the user moved on to another lookup.
+      dropStatus.textContent = `CSV · ${code}`;
+      if (startedAt === revision) {
+        csvInput.value = code;
+        lookupCsv(code);
+      }
+    } catch (error) {
+      const rejected = error.status >= 400 && error.status < 500 && error.status !== 408;
+      const key = !submitted ? "file_error" : rejected ? "issue_failed" : "issue_unknown";
+      dropStatus.textContent = t(key) + httpDetail(error);
+    } finally {
+      issuing = false;
+      demoBtn.disabled = false;
+      trajFileInput.disabled = false;
+      dropZone.removeAttribute("aria-disabled");
     }
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: `HTTP ${res.status} (${res.status === 413 ? "File exceeds server upload limit" : res.statusText || "Error"})` }));
-      verifyError.textContent = err.detail || `HTTP ${res.status}: Could not certify file`;
-      verifyError.classList.remove("hidden");
-      if (dropStatus) dropStatus.textContent = "Certification failed — see details below.";
-      return;
-    }
-    const data = await res.json();
-    if (dropStatus) dropStatus.textContent = `Certified: ${data.csv_code}`;
-    csvInput.value = data.csv_code;
-    await lookupCsv(data.csv_code);
   }
 
   if (dropZone && trajFileInput) {
@@ -365,17 +434,17 @@
       e.preventDefault();
       dropZone.classList.remove("drag-over");
       const file = e.dataTransfer?.files?.[0];
-      handleDroppedFile(file);
+      if (file) issueCertificate(file);
     });
-    trajFileInput.addEventListener("change", (e) => handleDroppedFile(e.target.files?.[0]));
+    trajFileInput.addEventListener("change", () => {
+      const file = trajFileInput.files?.[0];
+      trajFileInput.value = "";
+      if (file) issueCertificate(file);
+    });
   }
 
-  demoBtn.addEventListener("click", async () => {
-    const res = await fetch("/api/v1/demo-certify", { method: "POST" });
-    if (!res.ok) return;
-    const data = await res.json();
-    csvInput.value = data.csv_code;
-    await lookupCsv(data.csv_code);
+  demoBtn.addEventListener("click", () => {
+    issueCertificate();
     document.getElementById("verify").scrollIntoView({ behavior: "smooth" });
   });
 
