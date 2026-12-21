@@ -1,5 +1,6 @@
 package com.example.myapplication
 
+import com.example.myapplication.data.gnss.osnma.ClockEvidence
 import com.example.myapplication.data.gnss.osnma.SessionLog
 import com.example.myapplication.data.gnss.osnma.SessionLogParser
 import org.junit.After
@@ -39,12 +40,13 @@ class SessionLogTest {
         second.write("SYS", "run two")
 
         val secondText = text(second)
+        waitFor { "# session closed" in first.file.readText() } // close() finishes on the writer thread
         val firstText = first.file.readText()
         assertNotEquals(first.file.name, second.file.name)
         assertTrue(second.file.name.endsWith("_2_TRISAT.log"))
         assertNotEquals(first.sessionId, second.sessionId)
-        assertTrue(firstText.contains("· session ${first.sessionId}\n"))
-        assertTrue(secondText.contains("· session ${second.sessionId}\n"))
+        assertTrue(firstText.contains("· session ${first.sessionId} · format 2\n"))
+        assertTrue(secondText.contains("· session ${second.sessionId} · format 2\n"))
         assertFalse("run one" in secondText)
         assertFalse("run two" in firstText)
         assertEquals(1, SessionLogParser.parse(secondText).sessionStarts)
@@ -133,5 +135,43 @@ class SessionLogTest {
         assertTrue(text.contains("[SYS] after the error"))
         assertTrue(log.statusText().startsWith("Recording to "))
         log.close()
+    }
+
+    /** Audit F18: one line at the start, one a minute, one at once when the clock is moved. The same text as on iOS. */
+    @Test
+    fun clockLines_sayWhatIsKnownAboutTheClock() {
+        var wall = 1_800_000_000_000L
+        var monotonic = 100_000L
+        var reference: ClockEvidence.Reference? = null
+        val clock = ClockEvidence({ wall }, { monotonic }, { reference })
+        fun step(wallMillis: Long, monotonicMillis: Long = wallMillis): String? {
+            wall += wallMillis
+            monotonic += monotonicMillis
+            return clock.next()?.second
+        }
+        assertEquals("source device clock · offset unknown · uncertainty unknown · monotonic 100.000 s · keys checked against the device clock", step(0))
+        assertEquals(null, step(59_000))
+        reference = ClockEvidence.Reference("Android network time", 12, null)
+        assertEquals("source Android network time · offset +0.012 s · uncertainty unknown · monotonic 160.000 s · keys checked against the device clock", step(1_000))
+        assertTrue(step(4_000, 1_000)!!.endsWith(" · JUMP +3.000 s"))
+        assertEquals(null, step(1_000))
+    }
+
+    /** Audit F28: a file from a later TRISAT says so; F18: the replay does not vouch for the log's clock. */
+    @Test
+    fun replay_readsTheFormatVersionAndTheClock() {
+        val old = SessionLogParser.parse("2026-12-18T17:42:25.000Z [SYS] old")
+        assertEquals(1, old.formatVersion)
+        assertTrue(old.clockNote.endsWith("The log does not say how good that clock was."))
+        val newer = SessionLogParser.parse(
+            "# TRISAT Test session log · started 2026-12-18 18:42:11 local (+01:00) · timestamps below are UTC · session 0123abcd · format 3\n" +
+                "2026-12-18T17:42:24.000Z [CLOCK] source SNTP (time.example) · offset +0.012 s · uncertainty 0.020 s · monotonic 5.000 s · JUMP +3.000 s"
+        )
+        assertTrue(newer.isNewerFormat)
+        assertEquals(
+            "The replay runs on the log's own clock, which it cannot check. Recorded: source SNTP (time.example) · offset +0.012 s · " +
+                "uncertainty 0.020 s. The clock was moved 1 time(s) during the session.",
+            newer.clockNote
+        )
     }
 }

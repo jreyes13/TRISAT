@@ -52,7 +52,9 @@ class LiveOsnmaSession(
     /** Wall clock, or the log clock during a replay. */
     private val clock: () -> Long = System::currentTimeMillis,
     /** False for a replay: it starts cold and never saves a DSM-KROOT for the next live start. */
-    private val persistent: Boolean = true
+    private val persistent: Boolean = true,
+    /** Records the quality of the device clock in the log (audit F18); null in a replay. */
+    private val clockEvidence: ClockEvidence? = null
 ) {
     private val lock = Any()
     private var profile = PvtProfile.PHONE
@@ -151,6 +153,7 @@ class LiveOsnmaSession(
     /** One live Galileo E1-B I/NAV page; [payloadHex] is the page as received, for the log. */
     fun onInavPage(page: ParsedGalileoINavPage, payloadHex: String, receivedAtMillis: Long) = synchronized(lock) {
         hasPages = true
+        logClock()
         log.write("INAV", SessionLog.inavLine(page, payloadHex), receivedAtMillis)
         verifier.ingest(page, receivedAtMillis)
         _state.value = _state.value.copy(
@@ -162,6 +165,7 @@ class LiveOsnmaSession(
     /** One epoch of pseudoranges. [rawText] is what the log keeps, so that fixes can be recomputed offline. */
     fun onRawxEpoch(epoch: RawxEpoch, reference: ReferencePosition?, rawText: String) = synchronized(lock) {
         val at = epoch.receivedAtMillis
+        logClock()
         log.write("RAWX", rawText, at)
         val state = _state.value.copy(rawxEpochs = _state.value.rawxEpochs + 1)
         val authenticated = verifier.authenticatedEphemerides()
@@ -254,6 +258,10 @@ class LiveOsnmaSession(
         }
     }
 
+    private fun logClock() {
+        clockEvidence?.next()?.let { (at, line) -> log.write("CLOCK", line, at) }
+    }
+
     private fun logNoFix(reason: String, ephemerides: Int, atMillis: Long) {
         if (reason == lastLoggedNoFixReason) return
         lastLoggedNoFixReason = reason
@@ -288,7 +296,8 @@ class LiveOsnmaSession(
 
         /** Directories under the app's private, never backed up storage: the logs contain positions. */
         fun create(baseDirectory: File, minCnoDbHz: Int) = LiveOsnmaSession(
-            EuspaKeyFileStore(File(baseDirectory, "euspa")), SessionLog(File(baseDirectory, "Logs")), minCnoDbHz
+            EuspaKeyFileStore(File(baseDirectory, "euspa")), SessionLog(File(baseDirectory, "Logs")), minCnoDbHz,
+            clockEvidence = ClockEvidence.device()
         )
     }
 }

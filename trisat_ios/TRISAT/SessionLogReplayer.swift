@@ -28,6 +28,24 @@ nonisolated struct ParsedSessionLog: Sendable {
                       ("summary", "summaries without ranges (not replayable)"), ("unreadable", "unreadable (not replayable)")]
         return labels.compactMap { key, label in rawxKinds[key].map { "\($0) \(label)" } }.joined(separator: " · ")
     }
+    /// Format version in the header (audit F28); 1 when the header has none.
+    var formatVersion = 1
+    /// Written by a later TRISAT: lines this version does not know are left out.
+    var isNewerFormat: Bool { formatVersion > SessionLogWriter.format }
+    /// The latest `[CLOCK]` line (audit F18): what the recording device knew about its clock.
+    var clockText: String?
+    var clockJumps = 0
+    /// A replay runs on the times in the log. It cannot show that they were right.
+    var clockNote: String {
+        let recorded: String
+        if let clockText {
+            recorded = "Recorded: " + (clockText.components(separatedBy: " · monotonic").first ?? clockText)
+                + (clockJumps > 0 ? ". The clock was moved \(clockJumps) time(s) during the session." : ".")
+        } else {
+            recorded = "The log does not say how good that clock was."
+        }
+        return "The replay runs on the log's own clock, which it cannot check. " + recorded
+    }
     /// Simulated I/NAV pages (`[INAV-SIMULATED]`): never replayed, so simulated data can never look authenticated.
     var skippedSimulated = 0
     /// "session log · started" headers: logs written before audit F30 could append two runs to one file.
@@ -68,6 +86,9 @@ nonisolated enum SessionLogParser {
             if line.hasPrefix("#") {
                 if log.header == nil { log.header = String(line.dropFirst().trimmingCharacters(in: .whitespaces)) }
                 if line.contains(" session log · started ") { log.sessionStarts += 1 }
+                if let r = line.range(of: #" · format \d+"#, options: .regularExpression), let v = Int(line[r].split(separator: " ").last ?? "") {
+                    log.formatVersion = max(log.formatVersion, v)
+                }
                 continue
             }
             // "<timestamp> [<category>] <message>"
@@ -98,16 +119,19 @@ nonisolated enum SessionLogParser {
                 }
                 log.entries.append(ReplayEntry(time: time, payload: .inav(svid: svid, band: band, wordType: wt, hex: String(f[f.count - 1]))))
                 log.galileoPages += 1
+            case "CLOCK":
+                log.clockText = message
+                if message.contains(" · JUMP ") { log.clockJumps += 1 }
             case "INAV-SIMULATED":
                 log.skippedSimulated += 1
             case "RAWX":
                 // Audit F28: a UBX frame or a bare payload in hex, or Android's PHONE text; summaries have no ranges
                 let kind: String
-                if message.hasPrefix("PHONE WN ") {
+                if GnssViewModel.parsePhoneRawx(message, at: time) != nil {
                     kind = "phone"
                     log.entries.append(ReplayEntry(time: time, payload: .phone(message)))
                     log.rawxEpochs += 1
-                } else if !message.isEmpty, message.count.isMultiple(of: 2), message.allSatisfy({ $0.isHexDigit }) {
+                } else if UbxRawxParser.parseLogHex(message, at: time) != nil {
                     kind = message.uppercased().hasPrefix("B562") ? "frame" : "payload"
                     log.entries.append(ReplayEntry(time: time, payload: .rawx(hex: message)))
                     log.rawxEpochs += 1

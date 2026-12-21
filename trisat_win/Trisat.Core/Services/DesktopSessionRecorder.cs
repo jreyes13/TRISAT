@@ -15,7 +15,20 @@ public sealed class DesktopSessionRecorder : IDisposable
     private string? _lastOsnmaStatus;
     private string? _lastNoFixReason;
 
-    public DesktopSessionRecorder(SessionLogWriter writer) => Writer = writer;
+    private readonly GstClockService? _clock;
+    private readonly Func<(DateTimeOffset Wall, double MonotonicSeconds)> _now;
+    private string? _lastClock;
+    private (DateTimeOffset Wall, double MonotonicSeconds) _lastMark;
+
+    /// <param name="clock">The clock the OSNMA verifier checks keys against: its quality goes to the log (audit F18).</param>
+    /// <param name="now">For tests: wall clock and a clock that never jumps.</param>
+    public DesktopSessionRecorder(SessionLogWriter writer, GstClockService? clock = null,
+        Func<(DateTimeOffset Wall, double MonotonicSeconds)>? now = null)
+    {
+        Writer = writer;
+        _clock = clock;
+        _now = now ?? (() => (DateTimeOffset.UtcNow, Environment.TickCount64 / 1000.0));
+    }
 
     public SessionLogWriter Writer { get; }
 
@@ -24,15 +37,41 @@ public sealed class DesktopSessionRecorder : IDisposable
         ? $"[LOG] Session log: {Writer.FilePath}"
         : $"[LOG] Session log disabled: {Writer.LastError}";
 
+    /// <summary>
+    /// What is known about the clock that stamps the other lines: one <c>[CLOCK]</c> line when data starts, one a minute,
+    /// and one at once when the clock is moved or synchronised. The same text on every platform. The monotonic time never
+    /// jumps, so the reception time of each line can be checked against its neighbours.
+    /// </summary>
+    private void Clock()
+    {
+        if (_clock is null) return;
+        var now = _now();
+        string state = _clock.DescribeForLog();
+        double jump = _lastClock is null ? 0
+            : (now.Wall - _lastMark.Wall).TotalSeconds - (now.MonotonicSeconds - _lastMark.MonotonicSeconds);
+        bool jumped = Math.Abs(jump) >= 0.5;
+        if (state == _lastClock && !jumped && now.MonotonicSeconds - _lastMark.MonotonicSeconds < 60) return;
+        _lastClock = state;
+        _lastMark = now;
+        Writer.Write("CLOCK", state + FormattableString.Invariant($" · monotonic {now.MonotonicSeconds:F3} s")
+            + (state.StartsWith("source device clock", StringComparison.Ordinal)
+                ? " · keys checked against the device clock" : " · keys checked against the network time")
+            + (jumped ? FormattableString.Invariant($" · JUMP {jump:+0.000;-0.000} s") : string.Empty), now.Wall);
+    }
+
     /// <summary>Every received line, even while the terminal view is paused.</summary>
     public void Rx(string line) => Writer.Write("RX", line);
 
     public void Sys(string line) => Writer.Write("SYS", line);
 
-    public void Inav(GalileoINavMessage msg) => Writer.Write(
-        msg.IsSimulated ? "INAV-SIMULATED" : "INAV",
-        $"E{msg.Svid:D2} {msg.Band} WT{msg.SubmessageId} {(msg.CrcValid ? "CRC OK" : "CRC FAIL")} {Convert.ToHexString(msg.Data)}",
-        msg.Timestamp);
+    public void Inav(GalileoINavMessage msg)
+    {
+        Clock();
+        Writer.Write(
+            msg.IsSimulated ? "INAV-SIMULATED" : "INAV",
+            $"E{msg.Svid:D2} {msg.Band} WT{msg.SubmessageId} {(msg.CrcValid ? "CRC OK" : "CRC FAIL")} {Convert.ToHexString(msg.Data)}",
+            msg.Timestamp);
+    }
 
     public void OsnmaEvents(IEnumerable<OsnmaLiveEvent> events)
     {
@@ -53,7 +92,10 @@ public sealed class DesktopSessionRecorder : IDisposable
     /// <c>$PTRSRAWX</c> relay. Both replay (audit F28), so authenticated fixes can be recomputed offline.
     /// </summary>
     public void Rawx(byte[] frameOrPayload, DateTimeOffset receivedUtc)
-        => Writer.Write("RAWX", Convert.ToHexString(frameOrPayload), receivedUtc);
+    {
+        Clock();
+        Writer.Write("RAWX", Convert.ToHexString(frameOrPayload), receivedUtc);
+    }
 
     /// <summary>Writes why there is no fix, once per distinct reason.</summary>
     public void NoFix(string reason, int authenticatedEphemerides, DateTimeOffset utc)

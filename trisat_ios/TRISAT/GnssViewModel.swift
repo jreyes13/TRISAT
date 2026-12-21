@@ -135,7 +135,8 @@ class GnssViewModel: ObservableObject {
     /// Lines dropped because their NMEA checksum did not match (audit F25), whatever transport carried them.
     @Published var rejectedTransportCount: Int = 0
     // Per-session text log in the TRISAT for Windows format (read by the web Log Analyzer)
-    let sessionLog = SessionLogWriter(appLabel: "TRISAT \(SessionLogWriter.platformLabel)")
+    let sessionLog: SessionLogWriter
+    private var clockEvidence = ClockEvidence()
     private var lastLoggedOsnmaStatus: String?
     private var lastLoggedAuthPvtReason: String?
     private var authFixCount = 0
@@ -221,13 +222,14 @@ class GnssViewModel: ObservableObject {
 
     // Defaults are created inside the initializer: default-argument expressions run outside the
     // main actor, and both types are main-actor isolated (SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor).
-    init(repository: GnssRepository? = nil, bluetoothManager: BluetoothManager? = nil) {
+    init(repository: GnssRepository? = nil, bluetoothManager: BluetoothManager? = nil, sessionLog: SessionLogWriter? = nil) {
+        self.sessionLog = sessionLog ?? SessionLogWriter(appLabel: "TRISAT \(SessionLogWriter.platformLabel)")
         self.repository = repository ?? GnssRepository()
         self.bluetoothManager = bluetoothManager ?? BluetoothManager()
         applyCnoThreshold()
-        logSystem(sessionLog.isActive
-            ? "[LOG] Session log: \(sessionLog.fileURL.path)"
-            : "[LOG] Session log disabled: \(sessionLog.lastError ?? "unknown error")")
+        logSystem(self.sessionLog.isActive
+            ? "[LOG] Session log: \(self.sessionLog.fileURL.path)"
+            : "[LOG] Session log disabled: \(self.sessionLog.lastError ?? "unknown error")")
         if acceptWeakSignals {
             logSystem("[AUTH-PVT] Weak-signal mode on: minimum E1 C/N0 \(pvtSolver.minCnoDbHz) dB-Hz")
         }
@@ -235,6 +237,12 @@ class GnssViewModel: ObservableObject {
         startTrackingEngine()
         updateSatellites()
         restoreEuspaKeys()
+    }
+
+    /// Audit F18: the quality of the device clock, next to the data it stamps. Not during a replay.
+    private func logClock() {
+        guard !isReplayActive, let line = clockEvidence.next() else { return }
+        sessionLog.write("CLOCK", line)
     }
 
     /// Writes a `[SYS]` line to the session log.
@@ -313,6 +321,7 @@ class GnssViewModel: ObservableObject {
     func handleRawxEpoch(_ epoch: RawxEpoch, rawHex: String? = nil) {
         guard selectedMode == 1 || selectedMode == 2 else { return }
         rawxEpochCount += 1
+        logClock()
         sessionLog.write("RAWX", rawHex ?? String(format: "SUMMARY WN %d TOW %.3f · %d measurements", epoch.week, epoch.rcvTowSeconds, epoch.measurements.count),
                          at: epoch.receivedAt)
         let authenticated = osnmaVerifier.currentAuthenticatedEphemerides()
@@ -935,6 +944,7 @@ class GnssViewModel: ObservableObject {
     }
 
     func handleInavMessage(_ msg: GalileoINavMessage) {
+        logClock()
         var enriched = msg
         if !msg.isSimulated {
             let parsed: ParsedGalileoINavPage?
@@ -942,6 +952,8 @@ class GnssViewModel: ObservableObject {
                 parsed = GalileoINavBitParser.parseUbxSfrbx228(svid: msg.svid, data: msg.data)
             } else if msg.data.count >= 30 {
                 parsed = GalileoINavBitParser.parseFull240Bit(svid: msg.svid, data: msg.data)
+            } else if msg.data.count == 29 { // a replayed TRISAT for Android log
+                parsed = GalileoINavBitParser.parseAndroid228(svid: msg.svid, data: msg.data)
             } else {
                 parsed = nil
             }
@@ -1270,17 +1282,9 @@ extension GnssViewModel {
     }
 
     func replayRawx(hex: String, at time: Date) {
-        guard isReplayActive, let bytes = OsnmaHex.decode(hex) else { return }
+        guard isReplayActive, let epoch = UbxRawxParser.parseLogHex(hex, at: time) else { return }
         replayClock = time
-        var payload = bytes
-        if bytes.starts(with: [0xB5, 0x62]) {
-            guard let frame = UbxFrameDecoder.parse(bytes),
-                  frame.msgClass == UbxRawxParser.msgClass, frame.msgId == UbxRawxParser.msgId else { return }
-            payload = frame.payload
-        }
-        if let epoch = UbxRawxParser.parsePayload(payload, receivedAt: time) {
-            handleRawxEpoch(epoch, rawHex: hex)
-        }
+        handleRawxEpoch(epoch, rawHex: hex)
     }
 
     /// Forgets everything received so far (OSNMA keys and tags, fixes, satellites, messages); keeps the EUSPA keys.

@@ -66,7 +66,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         string? sessionLogDirectory = null)
     {
         _desktopHost = desktopHost;
-        _session = new DesktopSessionRecorder(new SessionLogWriter(sessionLogDirectory, appLabel: "TRISAT Linux"));
+        _session = new DesktopSessionRecorder(new SessionLogWriter(sessionLogDirectory, appLabel: "TRISAT Linux"), _gstClock);
         _useUiDispatcher = useUiDispatcher;
         _liveOsnma = new OsnmaLiveVerifier(_gstClock);
         _assistServer = new TrisatAssistServer(_assistStore, _gstClock, _liveOsnma);

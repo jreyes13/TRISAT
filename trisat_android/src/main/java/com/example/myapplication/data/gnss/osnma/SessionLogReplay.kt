@@ -65,8 +65,24 @@ data class ParsedSessionLog(
      */
     val lastLineMillis: Long? = null,
     /** `[RAWX]` lines by form, replayed or not (audit F28). */
-    val rawxKinds: Map<RawxLineKind, Int> = emptyMap()
+    val rawxKinds: Map<RawxLineKind, Int> = emptyMap(),
+    /** Format version in the header (audit F28); 1 when the header has none. */
+    val formatVersion: Int = 1,
+    /** The latest `[CLOCK]` line (audit F18): what the recording device knew about its clock. */
+    val clockText: String? = null,
+    val clockJumps: Int = 0
 ) {
+    /** Written by a later TRISAT: lines this version does not know are left out. */
+    val isNewerFormat: Boolean get() = formatVersion > SessionLog.FORMAT
+
+    /** A replay runs on the times in the log. It cannot show that they were right. */
+    val clockNote: String
+        get() = "The replay runs on the log's own clock, which it cannot check. " + when (clockText) {
+            null -> "The log does not say how good that clock was."
+            else -> "Recorded: " + clockText.substringBefore(" · monotonic") +
+                if (clockJumps > 0) ". The clock was moved $clockJumps time(s) during the session." else "."
+        }
+
     /** For the card: "412 UBX frames · 3 summaries without ranges (not replayable)". */
     val rawxKindsText: String
         get() = RawxLineKind.entries.mapNotNull { k ->
@@ -94,6 +110,7 @@ object SessionLogParser {
     private val phoneMeasurement =
         Regex("""E(\d{1,2}) sig (\d+) (-?[\d.]+) m (-?[\d.]+) dB-Hz sigma (-?[\d.]+) m""")
     private val phoneHeader = Regex("""^PHONE WN (\d+) TOW (-?[\d.]+)""")
+    private val formatInHeader = Regex(""" · format (\d+)""")
     private val rawxSummary = Regex("""^(SUMMARY )?WN \d+ TOW -?[\d.]+ · \d+ measurements""")
 
     fun parse(text: String): ParsedSessionLog {
@@ -108,6 +125,9 @@ object SessionLogParser {
         var unreadable = 0
         var starts = 0
         var lastLine: Long? = null
+        var format = 1
+        var clockText: String? = null
+        var clockJumps = 0
         val kinds = java.util.EnumMap<RawxLineKind, Int>(RawxLineKind::class.java)
 
         text.lineSequence().forEach { raw ->
@@ -115,6 +135,7 @@ object SessionLogParser {
             if (line.startsWith("#")) {
                 if (header == null) header = line.drop(1).trim()
                 if (line.contains(" session log · started ")) starts++
+                formatInHeader.find(line)?.let { format = maxOf(format, it.groupValues[1].toIntOrNull() ?: 1) }
                 return@forEach
             }
             val space = line.indexOf(' ')
@@ -134,6 +155,7 @@ object SessionLogParser {
                     else -> { entries += entry; pages++ }
                 }
                 "INAV-SIMULATED" -> simulated++
+                "CLOCK" -> { clockText = message; if (" · JUMP " in message) clockJumps++ }
                 "RAWX" -> {
                     val entry = parseRawx(at, message)
                     val kind = when {
@@ -156,7 +178,7 @@ object SessionLogParser {
         }
         // Lines come from several threads: keep the log's own time order (stable sort)
         entries.sortBy { it.atMillis }
-        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable, starts, lastLine, kinds)
+        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable, starts, lastLine, kinds, format, clockText, clockJumps)
     }
 
     /** `E25 GAL_E1 WT1 CRC OK <hex>`; E5b pages carry no OSNMA and are left out. */

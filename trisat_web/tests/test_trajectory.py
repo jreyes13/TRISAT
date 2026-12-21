@@ -244,11 +244,32 @@ class TestTrajectory(unittest.TestCase):
         self.assertIn("1 fix(es) used an ephemeris authenticated earlier", certifier._tag_age_text(ev))
         self.assertIn("1 fix(es) used a satellite with no verified tag", certifier._tag_age_text(ev))
 
+        # A log without [CLOCK] lines (older apps) says so instead of looking like a good clock
+        self.assertEqual(ev["log_clock"], {"recorded": False, "sources": [], "max_uncertainty_s": None, "max_offset_s": None, "jumps": 0})
+
         pdf = certifier.build_trajectory_pdf(ev, "TRAJTEST12345678", "https://trisat.jreyes13.net/verify/TRAJTEST12345678", "a" * 64)
         reader = PdfFileReader(io.BytesIO(pdf))
         self.assertEqual(len(reader.root["/Pages"]["/Kids"]), 1)
         self.assertEqual(ev["kroot_source"], "broadcast_pages")
         self.assertEqual(ev["kroot_source_label"], "assembled from broadcast pages")
+
+    def test_the_log_clock_evidence_is_summarised(self):
+        # Audit F18: sources, largest uncertainty and offset, and jumps, as the apps write them
+        lines, last_ts = _fixture_inav_lines()
+        lines[1:1] = [
+            f"{lines[1].split()[0]} [CLOCK] {text}" for text in (
+                "source device clock · offset unknown · uncertainty unknown · monotonic 1.000 s · keys checked against the device clock",
+                "source network time · offset -7.700 s · uncertainty 0.045 s · monotonic 2.000 s · keys checked against the network time",
+                "source network time · offset +0.300 s · uncertainty 0.120 s · monotonic 3.000 s · keys checked against the network time · JUMP +8.000 s",
+            )
+        ]
+        lines.append(f"{last_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · 4 SVs E03,E05,E13,E27 · PDOP 3.2 · residual check passed")
+        ev = trajectory.parse_trajectory_log("\n".join(lines).encode("utf-8"), clock_offset_s=-7.7)
+        self.assertEqual(ev["log_clock"], {
+            "recorded": True, "sources": ["device clock", "network time"],
+            "max_uncertainty_s": 0.12, "max_offset_s": 7.7, "jumps": 1,
+        })
+        self.assertEqual(ev["auth_fix_count"], 1)
 
     def test_warm_start_osnma_dsm_kroot_line(self):
         # Extract the real 104-byte signed DSM-KROOT from zedf9p_e1b_sfrbx_live.csv

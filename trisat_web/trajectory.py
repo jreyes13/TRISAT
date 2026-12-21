@@ -354,6 +354,9 @@ def parse_trajectory_log(
     app_kroot_rejected = 0
     app_tesla_keys_rejected = 0
 
+    # Audit F18: what the app wrote about the clock that stamped the log ([CLOCK] lines, apps from 2026-12-22)
+    clock: dict[str, Any] = {"recorded": False, "sources": [], "max_uncertainty_s": None, "max_offset_s": None, "jumps": 0}
+
     raw_fixes: list[dict[str, Any]] = []
     settings_floor: int | None = None
     gga_points: list[dict[str, Any]] = []
@@ -418,6 +421,17 @@ def parse_trajectory_log(
                             except ValueError:
                                 alt = 0.0
                             gga_points.append({"utc_s": round(utc_s, 3), "lat": lat, "lon": lon, "alt": alt})
+        elif cat == "CLOCK":
+            clock["recorded"] = True
+            source = msg.split(" · ")[0].removeprefix("source ").strip()
+            if source not in clock["sources"]:
+                clock["sources"].append(source)
+            for key, pattern in (("max_uncertainty_s", r"uncertainty ([\d.]+) s"), ("max_offset_s", r"offset [+-]([\d.]+) s")):
+                value = re.search(pattern, msg)
+                if value:
+                    clock[key] = max(clock[key] or 0.0, float(value.group(1)))
+            if " · JUMP " in msg:
+                clock["jumps"] += 1
         elif cat == "OSNMA-DSM":
             if msg.startswith("DSM-KROOT "):
                 hex_part = msg[len("DSM-KROOT "):].split()[0]
@@ -675,6 +689,7 @@ def parse_trajectory_log(
         "slow_mac_tags_authenticated": verifier.verified_slow_mac_tags,
         "tags_failed": verifier.failed_tags,
         "kroot_rejected": verifier.kroot_rejected,
+        "log_clock": clock,
         "tesla_keys_rejected": verifier.rejected_tesla_keys,
         "alerts": detailed_alerts,
         "prominent_warning": prominent_warning,

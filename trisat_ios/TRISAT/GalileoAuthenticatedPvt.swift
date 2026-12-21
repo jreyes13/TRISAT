@@ -206,6 +206,18 @@ enum UbxRawxParser {
         return RawxEpoch(rcvTowSeconds: rcvTow, week: week, leapSeconds: leapS, measurements: list, receivedAt: receivedAt)
     }
 
+    /// A `[RAWX]` log line in hex: a complete UBX-RXM-RAWX frame, or the bare payload with exactly the measurements its
+    /// header announces. Nil for anything else (audit F28).
+    nonisolated static func parseLogHex(_ hex: String, at time: Date) -> RawxEpoch? {
+        guard let bytes = OsnmaHex.decode(hex) else { return nil }
+        if bytes.starts(with: [0xB5, 0x62]) {
+            guard let frame = UbxFrameDecoder.parse(bytes), frame.msgClass == msgClass, frame.msgId == msgId else { return nil }
+            return parsePayload(frame.payload, receivedAt: time)
+        }
+        guard bytes.count >= 16, bytes.count == 16 + 32 * Int(bytes[11]) else { return nil }
+        return parsePayload(bytes, receivedAt: time)
+    }
+
     /// Parses a $PTRSRAWX relay sentence (checksum verified when present).
     static func parseRelaySentence(_ line: String, receivedAt: Date) -> RawxEpoch? {
         guard line.hasPrefix(relaySentencePrefix) else { return nil }

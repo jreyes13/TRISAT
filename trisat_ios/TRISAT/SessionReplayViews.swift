@@ -220,6 +220,13 @@ struct SessionReplayCard: View {
                     .font(.tCaption2)
                     .foregroundColor(.secondary)
             }
+            if log.isNewerFormat {
+                warning("Written by a newer TRISAT (log format \(log.formatVersion)). Lines this version does not know are left out.")
+            }
+            Text(log.clockNote)
+                .font(.tCaption2)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if log.trailingSilence >= 1 {
                 warning("The last measurement is \(durationText(log.trailingSilence)) before the end of the log; the replay runs on to the end, so its final state is the state when the log ended.")
             }

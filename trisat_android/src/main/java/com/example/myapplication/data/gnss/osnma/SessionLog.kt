@@ -88,7 +88,7 @@ class SessionLog(
             out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())) // UTF-8 BOM, as on Windows
             val start = Date(startMillis)
             val zone = local("Z").format(start).let { it.take(3) + ":" + it.drop(3) }
-            emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(start)} local ($zone) · timestamps below are UTC · session $sessionId\n")
+            emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(start)} local ($zone) · timestamps below are UTC · session $sessionId · format $FORMAT\n")
             flushNow()
         }
         // At most two seconds are lost if the app is killed
@@ -133,7 +133,7 @@ class SessionLog(
         out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
         val now = Date()
         val zone = local("Z").format(now).let { it.take(3) + ":" + it.drop(3) }
-        emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(now)} local ($zone) · timestamps below are UTC · session $sessionId (part $part)\n")
+        emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(now)} local ($zone) · timestamps below are UTC · session $sessionId · format $FORMAT (part $part)\n")
         flushNow()
     }
 
@@ -174,7 +174,7 @@ class SessionLog(
                 out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 val now = Date()
                 val zone = local("Z").format(now).let { it.take(3) + ":" + it.drop(3) }
-                emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(now)} local ($zone) · timestamps below are UTC · session $sessionId (new file after a write error)\n")
+                emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(now)} local ($zone) · timestamps below are UTC · session $sessionId · format $FORMAT (new file after a write error)\n")
                 flushNow()
             }
         }
@@ -256,6 +256,12 @@ class SessionLog(
     }
 
     companion object {
+        /**
+         * Version of the line formats, in the header (audit F28). 2: `[RAWX]` is a UBX frame or a RAWX payload in hex,
+         * `PHONE WN ...` text, or `SUMMARY WN ...` without ranges; `[CLOCK]` lines. Files without it are version 1.
+         */
+        const val FORMAT = 2
+
         private const val FLUSH_SECONDS = 2L
         private const val MAX_TOTAL_BYTES = 200L * 1024 * 1024
         /** About 10 hours of a ZED-F9P session with RAWX; also the largest file a replay reads (audit F32). */

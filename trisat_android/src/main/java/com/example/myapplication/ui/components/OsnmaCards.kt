@@ -556,6 +556,10 @@ fun SessionLogReplayCard(
                 if (log.unreadable > 0) " · ${log.unreadable} unreadable lines" else ""
         )
         if (log.rawxKindsText.isNotEmpty()) Note("Pseudorange lines: ${log.rawxKindsText}")
+        if (log.isNewerFormat) {
+            Note("Warning: written by a newer TRISAT (log format ${log.formatVersion}). Lines this version does not know are left out.")
+        }
+        Note(log.clockNote)
         if (log.trailingSilenceMillis >= 1_000) {
             Note(
                 "The last measurement is ${duration(log.trailingSilenceMillis)} before the end of the log; the replay runs " +

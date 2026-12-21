@@ -9,9 +9,13 @@ import UIKit
 /// One file per run, `YYYYMMDD_HHMMSS_TRISAT.log` after the local start time, created exclusively (a run started in
 /// the same second gets `YYYYMMDD_HHMMSS_2_TRISAT.log`) with a session id in its header (audit F30), in `Documents/Logs`
 /// (visible in the Files app under "On My iPad › TRISAT › Logs"). Each line is `UTC timestamp [CATEGORY] message`:
-/// `RX`, `INAV` / `INAV-SIMULATED`, `RAWX`, `OSNMA`, `OSNMA-STATUS`, `AUTH-PVT` and `SYS`.
+/// `RX`, `CLOCK`, `INAV` / `INAV-SIMULATED`, `RAWX`, `OSNMA`, `OSNMA-STATUS`, `AUTH-PVT` and `SYS`.
 /// Writing never throws: if the file cannot be written the log disables itself and `lastError` says why.
 final class SessionLogWriter {
+    /// Version of the line formats, in the header (audit F28). 2: `[RAWX]` is a UBX frame or a RAWX payload in hex,
+    /// Android's `PHONE WN ...` text, or `SUMMARY WN ...` without ranges; `[CLOCK]` lines. Files without it are version 1.
+    nonisolated static let format = 2
+
     private let queue = DispatchQueue(label: "trisat.session-log", qos: .utility)
     private var handle: FileHandle?
 
@@ -79,7 +83,7 @@ final class SessionLogWriter {
             lastSavedAt = Date()
             let local = Self.localFormatter("yyyy-MM-dd HH:mm:ss").string(from: start)
             let zone = Self.localFormatter("xxx").string(from: start)
-            append("# \(appLabel) session log · started \(local) local (\(zone)) · timestamps below are UTC · session \(sessionId)\(note)\n")
+            append("# \(appLabel) session log · started \(local) local (\(zone)) · timestamps below are UTC · session \(sessionId) · format \(Self.format)\(note)\n")
         } catch {
             lastError = error.localizedDescription
             stoppedAt = Date()
@@ -208,5 +212,37 @@ final class SessionLogWriter {
     static func cnoText(_ fix: AuthenticatedPositionFix) -> String {
         (fix.minCnoDbHz > 0 ? " · min C/N0 \(fix.minCnoDbHz) dB-Hz" : "")
             + (fix.weakSvids.isEmpty ? "" : " · weak signals used: " + fix.weakSvids.map { String(format: "E%02d", $0) }.joined(separator: ","))
+    }
+}
+
+/// `[CLOCK]` lines of the session log (audit F18): what is known about the clock that stamps the other lines. OSNMA
+/// rejects keys that arrive too late, so its result is worth no more than this clock; without a record, a log cannot
+/// show how good it was. One line when data starts, one a minute, and one at once when the clock is moved. The same
+/// text on every platform; "unknown" is written when nothing measured it. Apple's systems set the clock from the network
+/// but do not tell apps how well, so here it is "unknown". A replay writes none: it runs on the log's clock.
+///
+/// The monotonic time never jumps, so the reception time of each line can be checked against its neighbours.
+struct ClockEvidence {
+    static let interval: TimeInterval = 60
+    static let jumpThreshold: TimeInterval = 0.5
+
+    private var last: (wall: Date, monotonic: TimeInterval)?
+
+    /// Seconds since the device started, sleep included.
+    static func monotonicNow() -> TimeInterval {
+        Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9
+    }
+
+    /// The next line, or nil while none is due.
+    mutating func next(wall: Date = Date(), monotonic: TimeInterval = ClockEvidence.monotonicNow()) -> String? {
+        var jump = 0.0
+        if let last {
+            jump = wall.timeIntervalSince(last.wall) - (monotonic - last.monotonic)
+            if abs(jump) < Self.jumpThreshold && monotonic - last.monotonic < Self.interval { return nil }
+        }
+        last = (wall, monotonic)
+        return String(format: "source device clock · offset unknown · uncertainty unknown · monotonic %.3f s", monotonic)
+            + " · keys checked against the device clock"
+            + (abs(jump) >= Self.jumpThreshold ? String(format: " · JUMP %+.3f s", jump) : "")
     }
 }

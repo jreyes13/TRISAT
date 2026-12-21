@@ -91,6 +91,12 @@ enum GalileoINavBitParser {
         return parseLayout(svid: svid, bits: [UInt8](data.prefix(30)), oddOffsetBits: 120)
     }
 
+    /// Android's 29-byte page (2 × 114 bits, no tail bits), as in the logs of TRISAT for Android.
+    static func parseAndroid228(svid: Int, data: Data) -> ParsedGalileoINavPage? {
+        guard (1...36).contains(svid), data.count == 29 else { return nil }
+        return parseLayout(svid: svid, bits: [UInt8](data), oddOffsetBits: 114)
+    }
+
     private static func parseLayout(svid: Int, bits: [UInt8], oddOffsetBits: Int) -> ParsedGalileoINavPage {
         let evenFlag = getBit(bits, 0)
         let oddFlag = getBit(bits, oddOffsetBits)

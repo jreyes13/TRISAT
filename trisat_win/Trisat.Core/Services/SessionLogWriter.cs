@@ -14,6 +14,13 @@ namespace Trisat.Core.Services;
 /// </summary>
 public sealed class SessionLogWriter : IDisposable
 {
+    /// <summary>
+    /// Version of the line formats, in the header (audit F28). 2: <c>[RAWX]</c> is a UBX frame or a RAWX payload in hex,
+    /// Android's <c>PHONE WN ...</c> text, or <c>SUMMARY WN ...</c> without ranges; <c>[CLOCK]</c> lines. Files without
+    /// it are version 1.
+    /// </summary>
+    public const int Format = 2;
+
     private readonly object _sync = new();
     private StreamWriter? _writer;
 
@@ -84,7 +91,7 @@ public sealed class SessionLogWriter : IDisposable
                 }
             }
             _writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)) { AutoFlush = true };
-            _writer.WriteLine($"# {_appLabel} session log · started {start:yyyy-MM-dd HH:mm:ss} local ({DateTimeOffset.Now:zzz}) · timestamps below are UTC · session {SessionId}{note}");
+            _writer.WriteLine($"# {_appLabel} session log · started {start:yyyy-MM-dd HH:mm:ss} local ({DateTimeOffset.Now:zzz}) · timestamps below are UTC · session {SessionId} · format {Format}{note}");
             LastSavedUtc = DateTimeOffset.UtcNow;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)

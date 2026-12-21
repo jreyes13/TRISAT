@@ -36,7 +36,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly ProcessBridgeService _sdrProcess = new();
     private readonly ProcessBridgeService _sbfProcess = new();
     private readonly EuspaKeyPathStore _euspaKeyPathStore = new();
-    private readonly DesktopSessionRecorder _session = new(new SessionLogWriter(appLabel: "TRISAT Windows"));
+    private readonly DesktopSessionRecorder _session;
     private readonly GalileoPvtSolver _pvtSolver = new();
     private string? _lastAuthPvtReason;
 
@@ -55,6 +55,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(Dispatcher dispatcher)
     {
         _dispatcher = dispatcher;
+        _session = new DesktopSessionRecorder(new SessionLogWriter(appLabel: "TRISAT Windows"), _gstClock);
         _positionTrustTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => RefreshPositionTrust(), dispatcher);
         _liveOsnma = new OsnmaLiveVerifier(_gstClock);
         _assistServer = new TrisatAssistServer(_assistStore, _gstClock, _liveOsnma);

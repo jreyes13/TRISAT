@@ -51,4 +51,49 @@ public sealed class DesktopSessionRecorderTests
             if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
         }
     }
+
+    /// <summary>
+    /// Audit F18: the clock's source, offset and uncertainty go to the log with the data: at the start, when it is
+    /// synchronised, once a minute, and at once when the clock is moved. The same text as on Android and iPad/Mac.
+    /// </summary>
+    [Fact]
+    public void WritesWhatIsKnownAboutTheClock()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"trisat-clock-{Guid.NewGuid():N}");
+        try
+        {
+            var clock = new GstClockService();
+            var now = (Wall: new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero), Mono: 100.0);
+            string path;
+            using (var recorder = new DesktopSessionRecorder(new SessionLogWriter(dir, appLabel: "TRISAT Test"), clock, () => now))
+            {
+                path = recorder.Writer.FilePath;
+                void Step(double wall, double mono)
+                {
+                    now = (now.Wall.AddSeconds(wall), now.Mono + mono);
+                    recorder.Rawx(new byte[] { 0xB5, 0x62 }, now.Wall);
+                }
+                Step(0, 0);
+                Step(59, 59);   // nothing new
+                Step(1, 1);     // a minute
+                clock.ApplyExternalNetworkUtc(DateTimeOffset.UtcNow.AddSeconds(2), "SNTP (time.example)", 0.02);
+                Step(1, 1);     // synchronised
+                Step(4, 1);     // moved by 3 s
+                Step(1, 1);
+            }
+            var lines = File.ReadAllLines(path).Where(l => l.Contains("[CLOCK]")).Select(l => l[(l.IndexOf(']') + 2)..]).ToArray();
+            Assert.Equal(4, lines.Length);
+            Assert.Equal("source device clock · offset unknown · uncertainty unknown · monotonic 100.000 s · keys checked against the device clock", lines[0]);
+            Assert.Contains("monotonic 160.000 s", lines[1]);
+            Assert.StartsWith("source SNTP (time.example) · offset +", lines[2]);
+            Assert.EndsWith("uncertainty 0.020 s · monotonic 161.000 s · keys checked against the network time", lines[2]);
+            Assert.EndsWith(" · JUMP +3.000 s", lines[3]);
+            Assert.Contains($"· session ", File.ReadLines(path).First());
+            Assert.EndsWith(" · format 2", File.ReadLines(path).First());
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
 }

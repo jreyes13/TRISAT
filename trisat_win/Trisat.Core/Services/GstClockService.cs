@@ -26,6 +26,7 @@ public sealed class GstClockService
     private readonly object _sync = new();
     private readonly int _leapSeconds;
     private double _networkClockOffsetSeconds;
+    private double? _uncertaintySeconds;
     private bool _isNetworkSynced;
     private string _clockSource = "SystemUTC (Unsynced)";
     private DateTimeOffset _lastSyncedUtc = DateTimeOffset.MinValue;
@@ -55,16 +56,31 @@ public sealed class GstClockService
     /// <summary>
     /// Records an independently obtained network UTC timestamp (e.g., from NTP, HTTPS, or TRISAT-Assist /api/osnma/gst).
     /// </summary>
-    public void ApplyExternalNetworkUtc(DateTimeOffset networkUtc, string source)
+    /// <param name="uncertaintySeconds">Largest error of that timestamp, or null when it is not known.</param>
+    public void ApplyExternalNetworkUtc(DateTimeOffset networkUtc, string source, double? uncertaintySeconds = null)
     {
         var now = DateTimeOffset.UtcNow;
         lock (_sync)
         {
             _networkClockOffsetSeconds = (networkUtc.ToUniversalTime() - now).TotalSeconds;
+            _uncertaintySeconds = uncertaintySeconds;
             _isNetworkSynced = true;
             _clockSource = source;
             _lastSyncedUtc = now;
         }
+    }
+
+    /// <summary>
+    /// What is known about the clock, for the session log (audit F18): source, offset of the network time from this
+    /// computer's clock, and its uncertainty. "unknown" when nothing measured them.
+    /// </summary>
+    public string DescribeForLog()
+    {
+        lock (_sync)
+            return _isNetworkSynced
+                ? FormattableString.Invariant($"source {_clockSource} · offset {_networkClockOffsetSeconds:+0.000;-0.000} s · uncertainty ")
+                    + (_uncertaintySeconds is { } u ? FormattableString.Invariant($"{u:F3} s") : "unknown")
+                : "source device clock · offset unknown · uncertainty unknown";
     }
 
     /// <summary>
@@ -94,7 +110,8 @@ public sealed class GstClockService
                 var ntpUtc = await QuerySntpUtcAsync(host, TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
                 if (ntpUtc.HasValue)
                 {
-                    ApplyExternalNetworkUtc(ntpUtc.Value, $"SNTP ({host})");
+                    // The answer can have taken anything from none to all of the round trip: half of it either way
+                    ApplyExternalNetworkUtc(ntpUtc.Value.Utc, $"SNTP ({host})", ntpUtc.Value.RoundTripSeconds / 2);
                     return GetStatus();
                 }
             }
@@ -109,10 +126,12 @@ public sealed class GstClockService
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
             using var req = new HttpRequestMessage(HttpMethod.Head, "https://cloudflare.com");
+            var sw = Stopwatch.StartNew();
             using var resp = await http.SendAsync(req, cancellationToken).ConfigureAwait(false);
             if (resp.Headers.Date.HasValue)
             {
-                ApplyExternalNetworkUtc(resp.Headers.Date.Value, "HTTPS Date");
+                // The header has whole seconds only, and its age is anything up to the round trip
+                ApplyExternalNetworkUtc(resp.Headers.Date.Value, "HTTPS Date", 1 + sw.Elapsed.TotalSeconds);
                 return GetStatus();
             }
         }
@@ -183,9 +202,9 @@ public sealed class GstClockService
     }
 
     /// <summary>
-    /// Performs a minimal RFC 4330 SNTPv4 client request over UDP port 123 and returns the midpoint-compensated UTC time.
+    /// Performs a minimal RFC 4330 SNTPv4 client request over UDP port 123 and returns the midpoint-compensated UTC time and the round trip.
     /// </summary>
-    public static async Task<DateTimeOffset?> QuerySntpUtcAsync(string host, TimeSpan timeout, CancellationToken cancellationToken)
+    public static async Task<(DateTimeOffset Utc, double RoundTripSeconds)?> QuerySntpUtcAsync(string host, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var addresses = await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
         var ipv4 = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
@@ -224,6 +243,6 @@ public sealed class GstClockService
         // NTP epoch: 1900-01-01 00:00:00 UTC
         double seconds = intPart + (fracPart / 4294967296.0) + (sw.Elapsed.TotalSeconds * 0.5);
         var ntpEpoch = new DateTimeOffset(1900, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        return ntpEpoch.AddSeconds(seconds);
+        return (ntpEpoch.AddSeconds(seconds), sw.Elapsed.TotalSeconds);
     }
 }
