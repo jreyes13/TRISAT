@@ -26,6 +26,13 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 **Open**: no revocation endpoint (status `REVOKED` is a manual database change with no reason or date); the landing page in 24 languages still describes "eIDAS PAdES" seals; `hash_match_other_lang`/`hash_scope` are translated to Spanish only (others fall back to English).
 
+### 2026-12-21 · Codex · Android session timing
+
+- **Changed** Added app callback times for I/NAV and RAWX, optional phone GNSS clock uncertainty and a replay clock description. Timing records do not feed verification.
+- **Verified** Android debug build and 86 unit tests passed, including injected clocks, missing and zero uncertainty, and older logs.
+- **Not verified** Private S22 log unavailable (one skipped test). No device or field tests.
+- **Follow-up** Compare phone, USB and UDP delivery timestamps against an independent time reference in the field.
+
 ### 2026-12-21 · Claude Code · Audit F07 (certificate tag age) and F10 (PDOP 20 cutoff)
 
 **Changed**

@@ -4,6 +4,9 @@ This guide covers the Android app in `trisat_android/` (Kotlin, Jetpack Compose)
 GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticated position**. The screens are
 described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
 
+> **Timing metadata (software only):** Session logs identify the Android wall clock. Replay labels the recorded
+> clock separately. UTC accuracy and receiver latency have not been measured in the field.
+
 > **Status (verified on hardware):**
 > - **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden and the app never contacts an
 >   Assisted OSNMA server, so `BITWISE_VERIFIED` cannot appear. OSNMA verification on the phone is unchanged. To turn
@@ -129,6 +132,17 @@ the firmware strips the field. The Exynos S22 works; the Snapdragon S22 does not
 Every run writes `YYYYMMDD_HHMMSS_TRISAT.log` (local start time in the name, UTC in each line) in the app's private
 storage (`no_backup/Logs/`). **Settings → Session Logs → Save a session log…** saves a copy where you choose; the
 website's **Logs** tab analyses it in the browser without uploading it. Logs contain your position.
+
+The header identifies the Android wall clock and marks UTC uncertainty as unknown. Each live `[INAV]` or
+`[RAWX]` line with callback metadata is followed by a `[TIMING]` line with the same timestamp. It records the
+input (PHONE, USB or UDP), the app callback time in Unix milliseconds and elapsed nanoseconds since boot.
+These times describe delivery to the app. They cannot establish antenna reception time or UTC synchronization.
+
+For phone RAWX only, `gnssClockUncertaintyNs` is the optional one-sigma uncertainty reported by
+[GnssClock](https://developer.android.com/reference/android/location/GnssClock#getTimeUncertaintyNanos()).
+Zero is a reported value. Missing or invalid values are marked `unknown`. This field does not measure the
+wall clock's UTC error. Replay uses the original event timestamps and ignores timing records for verification.
+Older logs without clock metadata show an unknown source.
 
 To list them over USB debugging (debug builds only):
 
