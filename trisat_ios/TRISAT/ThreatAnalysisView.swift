@@ -83,8 +83,10 @@ struct ThreatAnalysisView: View {
                     }
 
                     // MARK: - Assisted OSNMA Control Card (Independent GST + 2s Bitwise Cross-Check)
-                    assistedOsnmaCard
-                        .padding(.horizontal, isWideLayout ? 16 : 16)
+                    if AssistedOsnmaFeature.enabled {
+                        assistedOsnmaCard
+                            .padding(.horizontal, isWideLayout ? 16 : 16)
+                    }
 
                     // MARK: - Live OSNMA verification on the device (local EUSPA keys)
                     OsnmaLiveEventsCard(viewModel: viewModel)

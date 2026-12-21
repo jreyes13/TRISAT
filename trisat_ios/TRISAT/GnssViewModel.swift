@@ -876,6 +876,7 @@ class GnssViewModel: ObservableObject {
     }
 
     func connectAssistedOsnma() {
+        guard AssistedOsnmaFeature.enabled else { return }
         let targetUrl = assistedOsnmaUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !targetUrl.isEmpty else { return }
         DispatchQueue.main.async {

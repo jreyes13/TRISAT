@@ -679,7 +679,7 @@
                                 </Grid.RowDefinitions>
 
                                 <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
-                                    <TextBlock DockPanel.Dock="Left" Text="ASSISTED OSNMA, LIVE CRYPTOGRAPHIC VERIFIER &amp; INDEPENDENT GST CLOCK"
+                                    <TextBlock DockPanel.Dock="Left" Text="LIVE CRYPTOGRAPHIC VERIFIER &amp; INDEPENDENT GST CLOCK"
                                                FontWeight="Bold" FontSize="13" Foreground="{DynamicResource GoodBrush}" VerticalAlignment="Center" />
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                         <Button Content="Sync SNTP / GST Clock" Command="{Binding SyncGstClockCommand}"
@@ -693,11 +693,12 @@
                                     <StackPanel>
                                         <TextBlock Text="{Binding GstClockBanner}" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{DynamicResource CyanAccentBrush}" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding LiveOsnmaBanner}" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{DynamicResource GoodBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                                        <TextBlock Text="{Binding BitwiseStatsBanner}" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{DynamicResource WarnBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                        <TextBlock Text="{Binding BitwiseStatsBanner}" IsVisible="False" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{DynamicResource WarnBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Border>
 
-                                <Grid Grid.Row="2">
+                                <!-- Assisted OSNMA server and client: hidden while AssistedOsnmaFeature.Enabled is false -->
+                                <Grid Grid.Row="2" IsVisible="False">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="12" />
@@ -1171,7 +1172,7 @@
                                     <TextBlock Text="TRISAT v2.4 · Native .NET 8 Avalonia + Linux TTY / BlueZ / gpsd / GeoClue2" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
                                     <TextBlock Text="Supports u-blox ZED-F9P (/dev/ttyACM* + UBX-RXM-SFRBX), Geneq SXblue (/dev/ttyUSB*), ESP32 Hybrid Bridge (BlueZ BLE NUS + Wi-Fi UDP), gpsd/GeoClue2, CelesTrak TLE SGP4, Assisted OSNMA (:8095), TRISAT-SDR, and Septentrio SBF Replay."
                                                FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,6" />
-                                    <TextBlock Text="Data provenance: Live Galileo I/NAV pages are displayed as unverified until checked cryptographically with the trusted public key files or bitwise cross-checked against Assisted OSNMA. The Annex A self-test checks a fixed reference vector separately from live session status."
+                                    <TextBlock Text="Data provenance: Live Galileo I/NAV pages are displayed as unverified until checked cryptographically with the trusted public key files. The Annex A self-test checks a fixed reference vector separately from live session status."
                                                FontSize="10" Foreground="{DynamicResource WarnBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>

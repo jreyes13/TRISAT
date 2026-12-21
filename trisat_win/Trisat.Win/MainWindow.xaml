@@ -709,7 +709,7 @@
                                 </Grid.RowDefinitions>
 
                                 <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
-                                    <TextBlock DockPanel.Dock="Left" Text="ASSISTED OSNMA, LIVE CRYPTOGRAPHIC VERIFIER &amp; INDEPENDENT GST CLOCK"
+                                    <TextBlock DockPanel.Dock="Left" Text="LIVE CRYPTOGRAPHIC VERIFIER &amp; INDEPENDENT GST CLOCK"
                                                FontWeight="Bold" FontSize="13" Foreground="{DynamicResource GoodBrush}" VerticalAlignment="Center" />
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                         <Button Content="Sync SNTP / GST Clock" Command="{Binding SyncGstClockCommand}"
@@ -723,11 +723,12 @@
                                     <StackPanel>
                                         <TextBlock Text="{Binding GstClockBanner}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource CyanAccentBrush}" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding LiveOsnmaBanner}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource GoodBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                                        <TextBlock Text="{Binding BitwiseStatsBanner}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource WarnBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                        <TextBlock Text="{Binding BitwiseStatsBanner}" Visibility="Collapsed" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource WarnBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Border>
 
-                                <Grid Grid.Row="2">
+                                <!-- Assisted OSNMA server and client: hidden while AssistedOsnmaFeature.Enabled is false -->
+                                <Grid Grid.Row="2" Visibility="Collapsed">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="12" />

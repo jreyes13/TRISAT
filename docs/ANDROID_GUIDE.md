@@ -5,6 +5,9 @@ GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticate
 described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
 
 > **Status (verified on hardware):**
+> - **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden and the app never contacts an
+>   Assisted OSNMA server, so `BITWISE_VERIFIED` cannot appear. OSNMA verification on the phone is unchanged. To turn
+>   it back on, set `AssistedOsnmaFeature.ENABLED` in `AssistedOsnmaClient.kt`.
 > - **Samsung Galaxy S22 (Exynos) + u-blox ZED-F9P on USB-C:** OSNMA verified on the phone and Galileo-only
 >   authenticated fixes. On 2026-12-17 (log `field_logs/S22/20261217_202113_TRISAT.log`, git-ignored): DSM-KROOT
 >   verified 3.5 min after the receiver was connected, first authenticated fix 1 s later, 256 fixes with 4–6 SVs, median

@@ -10,6 +10,10 @@ on an M-series iPad (works today with TRISAT's DriverKit driver and a paid devel
 
 Be clear about this before a field test (AGENTS.md rule 2):
 
+> **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden in Threats and the app never
+> contacts an Assisted OSNMA server, so the bitwise cross-check row below is unavailable for now. On-device OSNMA
+> verification is unchanged. Switch: `AssistedOsnmaFeature.enabled` in `trisat_ios/TRISAT/OsnmaEngine.swift`.
+
 | Capability | Windows (`trisat_win`) | iOS / iPadOS / macOS (`trisat_ios`) |
 | :--- | :--- | :--- |
 | Receive Galileo I/NAV pages, CRC-24Q check, GST | Yes | Yes |

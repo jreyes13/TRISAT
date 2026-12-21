@@ -240,6 +240,12 @@ struct AssistedOsnmaIngestRequest: Codable {
     let osnmaHex: String
 }
 
+/// Assisted OSNMA (remote GST and 40-bit bitwise cross-check) is switched off for now: the card is
+/// hidden and the app never contacts the server. The client stays so it can be switched back on here.
+enum AssistedOsnmaFeature {
+    static let enabled = false
+}
+
 /// Lightweight HTTP JSON client for TRISAT Assisted OSNMA (independent GST sync,
 /// fast cold-start KROOT bootstrap, and 2-second 40-bit OSNMA bitwise anti-spoofing).
 final class AssistedOsnmaClient {

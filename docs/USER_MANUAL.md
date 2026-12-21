@@ -307,6 +307,11 @@ Use `trisat_ios/TRISAT.xcodeproj` for iPhone, iPad and Mac (`trisat_mac/` is an 
 
 ## 6. Assisted OSNMA & Independent GST Clock
 
+> **Switched off for now (2026-12-21):** the Assisted OSNMA server and client controls are hidden in every app
+> (Android, iOS/macOS, Windows, Linux) and the apps never contact an Assisted OSNMA server. The independent GST clock
+> and on-device OSNMA verification with the local public key files work as before. The description below is kept for
+> when the feature is switched back on.
+
 **Assisted OSNMA** is TRISAT's open-source, zero-database architecture for fast cold-start Galileo OSNMA authentication and **2-second bitwise anti-spoofing** across Windows, macOS, iOS, and Android.
 
 ### Architecture Overview

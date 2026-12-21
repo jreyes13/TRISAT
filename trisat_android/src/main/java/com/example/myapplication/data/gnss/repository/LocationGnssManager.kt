@@ -693,6 +693,7 @@ class LocationGnssManager(private val context: Context) {
     }
 
     fun connectAssistedOsnma() {
+        if (!com.example.myapplication.data.gnss.engine.AssistedOsnmaFeature.ENABLED) return
         val targetUrl = _assistedOsnmaState.value.serverUrl.trim()
         if (targetUrl.isEmpty()) return
         _assistedOsnmaState.value = _assistedOsnmaState.value.copy(statusText = "Connecting...")

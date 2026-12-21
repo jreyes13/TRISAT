@@ -405,7 +405,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _gstClockBanner = "GST Clock: Unsynced (click Sync SNTP/GST)";
     public string GstClockBanner { get => _gstClockBanner; private set => SetProperty(ref _gstClockBanner, value); }
 
-    private string _liveOsnmaBanner = "Live OSNMA: Awaiting the public key files or Assisted OSNMA bootstrap";
+    private string _liveOsnmaBanner = "Live OSNMA: Awaiting the public key files";
     public string LiveOsnmaBanner { get => _liveOsnmaBanner; private set => SetProperty(ref _liveOsnmaBanner, value); }
 
     private string _bitwiseStatsBanner = "Bitwise Cross-Check: Standby (connect Assisted OSNMA client)";
@@ -1230,6 +1230,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void ToggleAssistServer()
     {
+        if (!AssistedOsnmaFeature.Enabled) return;
         if (_assistServer.IsRunning)
         {
             _assistServer.Stop();
@@ -1248,6 +1249,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task ToggleAssistClientAsync()
     {
+        if (!AssistedOsnmaFeature.Enabled) return;
         if (IsAssistClientConnected)
         {
             IsAssistClientConnected = false;

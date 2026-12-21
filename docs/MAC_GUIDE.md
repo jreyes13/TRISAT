@@ -5,6 +5,9 @@ a u-blox receiver, and how to reach a **Galileo-only, OSNMA-authenticated positi
 [`IPAD_IPHONE_GUIDE.md`](IPAD_IPHONE_GUIDE.md) and [`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md).
 
 > **Status:**
+> - **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden in Threats and the app never
+>   contacts an Assisted OSNMA server. On-device OSNMA verification is unchanged. Switch: `AssistedOsnmaFeature.enabled`
+>   in `trisat_ios/TRISAT/OsnmaEngine.swift`.
 > - The macOS build of `trisat_ios` compiles after every change (Apple Silicon). It contains the live OSNMA verifier,
 >   the authenticated position and the session log, the same code that reached an authenticated fix on the iPad
 >   (2026-12-11).

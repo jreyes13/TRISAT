@@ -5,6 +5,9 @@ u-blox ZED-F9P, load the public key and reach a **Galileo-only, OSNMA-authentica
 the Assisted OSNMA API are in [`trisat_win/README.md`](../trisat_win/README.md) and [`USER_MANUAL.md`](USER_MANUAL.md) §6.
 
 > **Status:**
+> - **Assisted OSNMA switched off (2026-12-21):** the reference server and client controls are hidden in Threats and
+>   the app never starts the server on `:8095` or contacts one. Live OSNMA verification with the public key files and
+>   the GST clock are unchanged. Switch: `AssistedOsnmaFeature.Enabled` in `Trisat.Core/Services/TrisatAssistClient.cs`.
 > - **Verified live (2026-12-08, ZED-F9P on `COM3`):** DSM-KROOT verified, first authenticated fix 1 s after it
 >   (216 s after connecting); replaying that session gave a median of 9 m horizontal (max 18 m) against the receiver's
 >   own fix, with 4 SVs on an obstructed terrace.

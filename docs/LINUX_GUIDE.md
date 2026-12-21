@@ -4,6 +4,9 @@ This guide covers the Linux desktop app in `trisat_linux/` (.NET, Avalonia 11, X
 and position engine (`Trisat.Core`) with Windows. Architecture: [`trisat_linux/README.md`](../trisat_linux/README.md).
 
 > **Status:**
+> - **Assisted OSNMA switched off (2026-12-21):** the reference server and client controls are hidden in Threats and
+>   the app never starts the server on `:8095` or contacts one. Live OSNMA verification with the public key files and
+>   the GST clock are unchanged. Switch: `AssistedOsnmaFeature.Enabled` in `Trisat.Core/Services/TrisatAssistClient.cs`.
 > - **Tested:** the unit tests (`Trisat.Core.Tests` + `Trisat.Linux.Tests`) passed on Ubuntu up to 2026-12-08.
 > - **Not tested live on Linux:** no Linux session has verified a DSM-KROOT or produced an authenticated fix. The
 >   RAWX reading and the authenticated position were added on 2026-12-15 without a compiler (no .NET on the Mac used):

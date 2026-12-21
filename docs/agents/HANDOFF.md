@@ -24,6 +24,12 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
   - Platform guides and `USER_MANUAL.md` not updated (same reason: uncommitted edits by another session). Screens not checked on devices. Certifier change not deployed.
   - No Swift unit tests exist for this code.
 
+### 2026-12-21 · Claude Code · Assisted OSNMA switched off in every app
+
+- **What changed:** at the maintainer's request, Assisted OSNMA is hidden and disabled (code kept) on Android, iOS/macOS, Windows and Linux. One switch per code base, all `false`: `AssistedOsnmaFeature.ENABLED` (`trisat_android/.../engine/AssistedOsnmaClient.kt`), `AssistedOsnmaFeature.enabled` (`trisat_ios/TRISAT/OsnmaEngine.swift`), `AssistedOsnmaFeature.Enabled` (`trisat_win/Trisat.Core/Services/TrisatAssistClient.cs`, used by Windows and Linux). The cards / server and client rows are hidden, and connect (and, on desktop, starting the `:8095` reference server) returns at once, so `BITWISE_VERIFIED` cannot appear. The desktop card is now titled "Live cryptographic verifier & independent GST clock"; its bitwise banner is hidden. Guides and `USER_MANUAL.md` §6 say it is switched off. `trisat_mac/` (old separate project) and the web were not touched.
+- **Verified:** Android unit tests and debug build, installed on a Pixel 6 (not looked at on screen); iOS simulator build; `Trisat.Core.Tests` 54/54 and `Trisat.Linux.Tests` 9/9; the Windows C# compile check against the WPF reference assemblies.
+- **Not verified:** the Windows XAML compile and a run on Windows; the screens on any device.
+
 ### 2026-12-21 · Claude Code · Certifier: audit P0 fixes (F01, F02, F03), stored XSS on /verify
 
 Requested by the maintainer after the external functional audit (local only, `audit/`, revision `bde3ca5`). Antigravity owns the certifier; these are scoped fixes, please review.

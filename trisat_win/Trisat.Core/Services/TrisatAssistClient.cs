@@ -5,6 +5,16 @@ using Trisat.Core.Models;
 namespace Trisat.Core.Services;
 
 /// <summary>
+/// Assisted OSNMA (reference server and client: remote GST, KROOT bootstrap, 40-bit bitwise cross-check)
+/// is switched off for now: the controls are hidden and the apps never start the server or contact one.
+/// The code stays so it can be switched back on here.
+/// </summary>
+public static class AssistedOsnmaFeature
+{
+    public static readonly bool Enabled = false;
+}
+
+/// <summary>
 /// Open-source HTTP JSON client for consuming a TRISAT-Assist server (GST sync, Assisted OSNMA bootstrap,
 /// and 2-second Bitwise anti-spoofing cross-checks).
 /// </summary>

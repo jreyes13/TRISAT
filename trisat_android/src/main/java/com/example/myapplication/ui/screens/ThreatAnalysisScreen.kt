@@ -143,7 +143,7 @@ fun ThreatAnalysisScreen(
                     }
                 }
 
-                item {
+                if (com.example.myapplication.data.gnss.engine.AssistedOsnmaFeature.ENABLED) item {
                     AssistedOsnmaControlCard(
                         state = assistedOsnma,
                         onUrlChanged = { gnssViewModel.updateAssistedOsnmaUrl(it) },
@@ -260,7 +260,7 @@ fun ThreatAnalysisScreen(
                 }
             }
 
-            item {
+            if (com.example.myapplication.data.gnss.engine.AssistedOsnmaFeature.ENABLED) item {
                 AssistedOsnmaControlCard(
                     state = assistedOsnma,
                     onUrlChanged = { gnssViewModel.updateAssistedOsnmaUrl(it) },

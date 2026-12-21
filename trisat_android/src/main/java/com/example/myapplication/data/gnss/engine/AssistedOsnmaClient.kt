@@ -9,6 +9,14 @@ import java.net.URL
 import java.util.Locale
 
 /**
+ * Assisted OSNMA (remote GST and 40-bit bitwise cross-check) is switched off for now: the card is hidden
+ * and the app never contacts the server. The client code stays so it can be switched back on here.
+ */
+object AssistedOsnmaFeature {
+    val ENABLED = false
+}
+
+/**
  * Galileo System Time (GST: Week Number since 1999-08-22 00:00:00 UTC + Time of Week in seconds).
  */
 data class GstTime(
