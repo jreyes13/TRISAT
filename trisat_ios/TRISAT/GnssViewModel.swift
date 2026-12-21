@@ -132,6 +132,8 @@ class GnssViewModel: ObservableObject {
     @Published var lastReceiverFixAt: Date? = nil
     @Published var receiverGalileoSvidsInFix: Set<Int> = []
     @Published var rawxEpochCount: Int = 0
+    /// Lines dropped because their NMEA checksum did not match (audit F25), whatever transport carried them.
+    @Published var rejectedTransportCount: Int = 0
     // Per-session text log in the TRISAT for Windows format (read by the web Log Analyzer)
     let sessionLog = SessionLogWriter(appLabel: "TRISAT \(SessionLogWriter.platformLabel)")
     private var lastLoggedOsnmaStatus: String?
@@ -729,6 +731,15 @@ class GnssViewModel: ObservableObject {
     func processIncomingNmea(_ line: String) {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        // Audit F25: the bridges only carry text, so a $ sentence whose checksum does not match is never used.
+        // Sentences without a checksum still pass here, as in the serial framer (in-app simulator, some vendors).
+        guard SerialStreamFramer.lineIsValid(trimmed) else {
+            rejectedTransportCount += 1
+            if rejectedTransportCount <= 5 || rejectedTransportCount.isMultiple(of: 100) {
+                sessionLog.write("RX-DROPPED", "bad checksum · \(trimmed.prefix(24)) · \(rejectedTransportCount) dropped so far")
+            }
+            return
+        }
 
         // Galileo pseudoranges relayed by TRISAT for Windows over Wi-Fi ($PTRSRAWX, UBX-RXM-RAWX payload)
         if trimmed.hasPrefix(UbxRawxParser.relaySentencePrefix) {

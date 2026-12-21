@@ -211,13 +211,15 @@ enum UbxRawxParser {
         guard line.hasPrefix(relaySentencePrefix) else { return nil }
         let body = line.dropFirst(1)
         let parts = body.split(separator: "*", maxSplits: 1, omittingEmptySubsequences: false)
-        if parts.count == 2 {
-            var sum: UInt8 = 0
-            for byte in parts[0].utf8 { sum ^= byte }
-            guard let expected = UInt8(parts[1].prefix(2), radix: 16), expected == sum else { return nil }
-        }
+        // Audit F25: every relay writes a checksum, so one is required, and the payload must hold every
+        // measurement its header announces (a datagram cut short is dropped, not half-read)
+        guard parts.count == 2 else { return nil }
+        var sum: UInt8 = 0
+        for byte in parts[0].utf8 { sum ^= byte }
+        guard parts[1].count == 2, let expected = UInt8(parts[1], radix: 16), expected == sum else { return nil }
         let hex = String(parts[0].dropFirst(relaySentencePrefix.count - 1))
-        guard let payload = OsnmaHex.decode(hex) else { return nil }
+        guard let payload = OsnmaHex.decode(hex), payload.count >= 16,
+              payload.count == 16 + 32 * Int(payload[11]) else { return nil }
         return parsePayload(payload, receivedAt: receivedAt)
     }
 
