@@ -20,7 +20,9 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 **Verified**: web unittest 18 OK (signing config switched on and off between language lookups, altered stored copy, pre-registry files, a real signature with a throwaway self-signed test certificate shows `ETSI.CAdES.detached`); `/verify` in the browser pane against a local server (variant row, Spanish file recognised, altered file rejected); `Trisat.Core.Tests` 66/66 (new synthetic test: 30/34 dB-Hz satellites at a 30 floor give an approximate fix, at 35 they are left out); `Trisat.Linux.Tests` 9/9; Android `testDebugUnitTest` 84/84; iOS simulator build.
 
-**Not verified**: no independent PAdES validation (DSS) was run, so the profile stays "not validated"; the production signer was not exercised with the new subfilter; `Trisat.Win` not built on macOS; no field log with the new FIX suffix yet. Not deployed.
+**Not verified**: no independent PAdES validation (DSS) was run, so the profile stays "not validated"; the production signer was not exercised with the new subfilter; `Trisat.Win` not built on macOS; no field log with the new FIX suffix yet.
+
+**Deployed** 2026-12-21 at `d8090a2` (backup `backup_2026-12-21_before_d8090a2/`, database included); hashes match, service active. Live check: a real certificate from 2026-12-18 had no `{code}_en.pdf`, so its EN and ES variants were made at that lookup with the production signer and TSA; both report `ETSI.CAdES.detached, with an RFC 3161 timestamp`. Gap: the issue-time file `{code}.pdf` is not looked at when backfilling, so such a certificate's registered variants are new renderings, not the file issued on 2026-12-18.
 
 **Open**: no revocation endpoint (status `REVOKED` is a manual database change with no reason or date); the landing page in 24 languages still describes "eIDAS PAdES" seals; `hash_match_other_lang`/`hash_scope` are translated to Spanish only (others fall back to English).
 
