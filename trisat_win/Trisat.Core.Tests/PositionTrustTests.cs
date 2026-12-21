@@ -52,6 +52,33 @@ public class PositionTrustTests
         Assert.StartsWith("Ranges cross-checked · ", Evaluate(Fix()).Detail);
     }
 
+    [Theory]
+    [InlineData(9.995, true)]
+    [InlineData(10.0, true)]
+    [InlineData(10.004, false)]
+    [InlineData(10.01, false)]
+    [InlineData(10.04, false)]
+    [InlineData(10.06, false)]
+    public void PdopAtTheLimit_KeepsItsCategoryInTheLog(double pdop, bool green)
+    {
+        // Audit F09: the logged value must land on the same side of PDOP 10 as the computed one
+        double logged = double.Parse(PositionTrust.LogPdop(pdop), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(green, logged <= PositionTrust.MaxPdop);
+        Assert.Equal(green, PositionTrust.IsAdmissible(Fix(pdop)));
+        Assert.Equal(green ? PositionTrustLevel.Authenticated : PositionTrustLevel.Caution, Evaluate(Fix(pdop)).Level);
+    }
+
+    [Fact]
+    public void OnlyAGreenFix_CountsAsTheFirstAuthenticatedPosition()
+    {
+        // Audit F12: a computed fix with a warning is not the session's first authenticated position
+        Assert.True(PositionTrust.IsAdmissible(Fix()));
+        Assert.True(PositionTrust.IsAdmissible(Fix(consistency: PvtConsistency.NotTestable)));
+        Assert.False(PositionTrust.IsAdmissible(Fix(consistency: PvtConsistency.Failed)));
+        Assert.False(PositionTrust.IsAdmissible(Fix(consistency: PvtConsistency.Ambiguous)));
+        Assert.Equal("10.01", PositionTrust.LogPdop(10.004));
+    }
+
     [Fact]
     public void AnAmbiguousExclusion_IsAmber()
     {

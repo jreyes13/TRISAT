@@ -41,6 +41,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly GalileoPvtSolver _pvtSolver = new();
     private string? _lastAuthPvtReason;
     private int _authFixCount;
+    private bool _hadAdmissibleFix;
 
     private IReadOnlyList<TleData> _cachedTles = Array.Empty<TleData>();
     private IReadOnlyList<SatelliteInfo> _externalSatellites = Array.Empty<SatelliteInfo>();
@@ -68,7 +69,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DownloadTleCommand = new AsyncRelayCommand(DownloadTlesAsync);
         ClearNmeaCommand = new RelayCommand(() => NmeaLines.Clear());
         ExportNmeaCommand = new RelayCommand(ExportNmeaLog, () => NmeaLines.Count > 0);
-        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _lastAuthPvtReason = null; ResetBitwiseStats(); RefreshThreats(); });
+        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _hadAdmissibleFix = false; _lastAuthPvtReason = null; ResetBitwiseStats(); RefreshThreats(); });
         RunAnnexASelfTestCommand = new RelayCommand(RunAnnexASelfTest);
         ResetThreatSimulationCommand = new RelayCommand(ResetThreatSimulation);
         SyncGstClockCommand = new AsyncRelayCommand(SyncGstClockAsync);
@@ -1630,9 +1631,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             $"{sats}{excludedText} · {fix.ModeLabel} · PDOP {fix.Pdop:F1} · RMS {fix.ResidualRmsM:F1} m · {fix.ConsistencyLabel}{offset}. OSNMA authenticates the navigation data; the ranges are receiver measurements.");
 
         if (_authFixCount++ == 0)
+            _sessionLog.Write("AUTH-PVT", "FIRST fix from authenticated navigation data", epoch.ReceivedUtc);
+        if (!_hadAdmissibleFix && PositionTrust.IsAdmissible(fix))
+        {
+            _hadAdmissibleFix = true;
             _sessionLog.Write("AUTH-PVT", "FIRST authenticated Galileo fix of the session", epoch.ReceivedUtc);
+        }
         _sessionLog.Write("AUTH-PVT", FormattableString.Invariant(
-            $"FIX {fix.LatitudeDeg:F7},{fix.LongitudeDeg:F7},{fix.HeightM:F2} · {fix.Gst} · {fix.SatelliteCount} SVs {sats}{excludedText} · {fix.ModeLabel} · PDOP {fix.Pdop:F1} HDOP {fix.Hdop:F1} VDOP {fix.Vdop:F1} · RMS {fix.ResidualRmsM:F2} m · {fix.ConsistencyLabel}{offset}"),
+            $"FIX {fix.LatitudeDeg:F7},{fix.LongitudeDeg:F7},{fix.HeightM:F2} · {fix.Gst} · {fix.SatelliteCount} SVs {sats}{excludedText} · {fix.ModeLabel} · PDOP {PositionTrust.LogPdop(fix.Pdop)} HDOP {fix.Hdop:F2} VDOP {fix.Vdop:F2} · RMS {fix.ResidualRmsM:F2} m · {fix.ConsistencyLabel}{offset}"),
             epoch.ReceivedUtc);
     }
 

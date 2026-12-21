@@ -27,6 +27,20 @@ public sealed record PositionTrust(PositionTrustLevel Level, string Title, strin
     public const string NoRedundancy = "No redundancy check (4 satellites)";
     public const string CrossChecked = "Ranges cross-checked";
 
+    /// <summary>
+    /// True when this fix, while fresh, is green: the first such fix is the session's first authenticated
+    /// position. A fix that is computed but amber does not count (audit F12).
+    /// </summary>
+    public static bool IsAdmissible(AuthenticatedPositionFix fix) =>
+        fix.Consistency is not (PvtConsistency.Failed or PvtConsistency.Ambiguous) && fix.Pdop <= MaxPdop;
+
+    /// <summary>
+    /// PDOP for the session log: rounded up to hundredths, so the logged value passes PDOP &lt;= 10 exactly when
+    /// the fix did (audit F09). Plain rounding would log 10.004 as 10.00 and let the server call it green.
+    /// </summary>
+    public static string LogPdop(double pdop) =>
+        (Math.Ceiling(pdop * 100) / 100).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+
     public static string AmbiguityText(AuthenticatedPositionFix fix) => fix.AlternativeSeparationM is { } d
         ? FormattableString.Invariant($"Another set of satellites also fits, {d:F0} m away")
         : "Too many satellites removed to tell which one was wrong";
@@ -53,7 +67,7 @@ public sealed record PositionTrust(PositionTrustLevel Level, string Title, strin
                 return new(PositionTrustLevel.Caution, NotAuthenticatedTitle, $"The satellite ranges are not consistent · {detail}");
             if (fix.Consistency == PvtConsistency.Ambiguous)
                 return new(PositionTrustLevel.Caution, $"{AuthenticatedTitle} · AMBIGUOUS", $"{AmbiguityText(fix)} · {detail}");
-            if (fix.Pdop > MaxPdop)
+            if (!IsAdmissible(fix))
                 return new(PositionTrustLevel.Caution, $"{AuthenticatedTitle} · WEAK GEOMETRY", detail);
             // Green also with four satellites, but the detail says that nothing could cross-check the ranges
             string check = fix.Consistency == PvtConsistency.NotTestable ? NoRedundancy : CrossChecked;

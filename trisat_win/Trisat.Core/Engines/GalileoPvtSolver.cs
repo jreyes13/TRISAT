@@ -174,7 +174,7 @@ public sealed class GalileoPvtSolver
         }
         var x = sol.Position;
         var final = Geodesy.EcefToLlh(x);
-        var (pdop, hdop, vdop) = Dops(sol.Covariance, final.Item1, final.Item2);
+        var (pdop, hdop, vdop) = Dops(sol.Used, x, final.Item1, final.Item2);
 
         double? hOff = null, vOff = null;
         if (receiverReference is { } rf)
@@ -460,8 +460,21 @@ public sealed class GalileoPvtSolver
         return inv;
     }
 
-    private static (double Pdop, double Hdop, double Vdop) Dops(double[,] q, double lat, double lon)
+    /// <summary>
+    /// Geometric PDOP, HDOP and VDOP: unit weights, line-of-sight geometry only (the ESA/Navipedia definition),
+    /// the same on every platform. The weighted least-squares covariance is a different quantity and is not used.
+    /// </summary>
+    private static (double Pdop, double Hdop, double Vdop) Dops(List<Sat> used, double[] x, double lat, double lon)
     {
+        var h = used.Select(s =>
+        {
+            var p = RotateEarth(s.Pos, OmegaEarth * Distance(s.Pos, x) / SpeedOfLight);
+            double rho = Distance(p, x);
+            return new[] { (x[0] - p[0]) / rho, (x[1] - p[1]) / rho, (x[2] - p[2]) / rho, 1.0 };
+        }).ToList();
+        var (_, q) = LeastSquares(h, h.Select(_ => 0.0).ToList(), h.Select(_ => 1.0).ToList());
+        if (q is null)
+            return (0, 0, 0);
         // Rotate the position block of the cofactor matrix to East-North-Up
         var r = Geodesy.EnuRotation(lat, lon);
         var qe = new double[3, 3];

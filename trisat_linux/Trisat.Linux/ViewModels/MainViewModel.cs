@@ -48,6 +48,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer? _positionTrustTimer;
     private string? _lastAuthPvtReason;
     private int _authFixCount;
+    private bool _hadAdmissibleFix;
 
     private IReadOnlyList<TleData> _cachedTles = Array.Empty<TleData>();
     private IReadOnlyList<SatelliteInfo> _externalSatellites = Array.Empty<SatelliteInfo>();
@@ -82,7 +83,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DownloadTleCommand = new AsyncRelayCommand(DownloadTlesAsync);
         ClearNmeaCommand = new RelayCommand(() => NmeaLines.Clear());
         ExportNmeaCommand = new AsyncRelayCommand(ExportNmeaLogAsync, () => NmeaLines.Count > 0);
-        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _lastAuthPvtReason = null; ResetBitwiseStats(); RefreshThreats(); });
+        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _hadAdmissibleFix = false; _lastAuthPvtReason = null; ResetBitwiseStats(); RefreshThreats(); });
         RunAnnexASelfTestCommand = new RelayCommand(RunAnnexASelfTest);
         ResetThreatSimulationCommand = new RelayCommand(ResetThreatSimulation);
         SyncGstClockCommand = new AsyncRelayCommand(SyncGstClockAsync);
@@ -1063,7 +1064,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             _lastAuthPvtReason = null;
             if (_authFixCount++ == 0)
+                AppendSystemLog("[AUTH-PVT] First fix from authenticated navigation data");
+            if (!_hadAdmissibleFix && PositionTrust.IsAdmissible(fix))
+            {
+                _hadAdmissibleFix = true;
                 AppendSystemLog("[AUTH-PVT] First OSNMA-authenticated Galileo position of the session");
+            }
             AuthPvtLocationText = FormattableString.Invariant($"{fix.LatitudeDeg:F6}°, {fix.LongitudeDeg:F6}°, h {fix.HeightM:F1} m");
             AuthPvtDetailText = FormattableString.Invariant(
                 $"{string.Join(",", fix.UsedSvids.Select(s => $"E{s:D2}"))} · {fix.ModeLabel} · PDOP {fix.Pdop:F1} · RMS {fix.ResidualRmsM:F1} m · {fix.ConsistencyLabel}. OSNMA authenticates the navigation data; the ranges are receiver measurements.");
