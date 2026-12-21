@@ -7,6 +7,8 @@ nonisolated struct ReplayEntry: Sendable {
         case nmea(String)
         case inav(svid: Int, band: String, wordType: Int, hex: String)
         case rawx(hex: String)
+        /// Android's own measurements: `PHONE WN <week> TOW <s> · E<sv> sig <id> <m> m <dB-Hz> dB-Hz sigma <m> m ...`
+        case phone(String)
     }
     let time: Date
     let payload: Payload
@@ -19,6 +21,13 @@ nonisolated struct ParsedSessionLog: Sendable {
     var nmeaLines = 0
     var galileoPages = 0
     var rawxEpochs = 0
+    /// `[RAWX]` lines by form (audit F28): "frame", "payload", "phone", "summary" (no ranges), "unreadable".
+    var rawxKinds: [String: Int] = [:]
+    var rawxKindsText: String {
+        let labels = [("frame", "UBX frames"), ("payload", "RAWX payloads"), ("phone", "phone epochs"),
+                      ("summary", "summaries without ranges (not replayable)"), ("unreadable", "unreadable (not replayable)")]
+        return labels.compactMap { key, label in rawxKinds[key].map { "\($0) \(label)" } }.joined(separator: " · ")
+    }
     /// Simulated I/NAV pages (`[INAV-SIMULATED]`): never replayed, so simulated data can never look authenticated.
     var skippedSimulated = 0
     /// "session log · started" headers: logs written before audit F30 could append two runs to one file.
@@ -92,11 +101,20 @@ nonisolated enum SessionLogParser {
             case "INAV-SIMULATED":
                 log.skippedSimulated += 1
             case "RAWX":
-                // Hex only; summary lines ("WN 1424 TOW ...") cannot be replayed
-                guard !message.isEmpty, message.count.isMultiple(of: 2),
-                      message.allSatisfy({ $0.isHexDigit }) else { continue }
-                log.entries.append(ReplayEntry(time: time, payload: .rawx(hex: message)))
-                log.rawxEpochs += 1
+                // Audit F28: a UBX frame or a bare payload in hex, or Android's PHONE text; summaries have no ranges
+                let kind: String
+                if message.hasPrefix("PHONE WN ") {
+                    kind = "phone"
+                    log.entries.append(ReplayEntry(time: time, payload: .phone(message)))
+                    log.rawxEpochs += 1
+                } else if !message.isEmpty, message.count.isMultiple(of: 2), message.allSatisfy({ $0.isHexDigit }) {
+                    kind = message.uppercased().hasPrefix("B562") ? "frame" : "payload"
+                    log.entries.append(ReplayEntry(time: time, payload: .rawx(hex: message)))
+                    log.rawxEpochs += 1
+                } else {
+                    kind = message.range(of: #"^(SUMMARY )?WN \d+ TOW"#, options: .regularExpression) != nil ? "summary" : "unreadable"
+                }
+                log.rawxKinds[kind, default: 0] += 1
             default:
                 continue
             }
@@ -256,6 +274,8 @@ final class SessionLogReplayer: ObservableObject {
                 viewModel.replayNmea(line, at: entry.time)
             case .inav(let svid, let band, let wordType, let hex):
                 viewModel.replayInavPage(svid: svid, band: band, wordType: wordType, hex: hex, at: entry.time)
+            case .phone(let text):
+                viewModel.replayPhoneRawx(text, at: entry.time)
             case .rawx(let hex):
                 viewModel.replayRawx(hex: hex, at: entry.time)
             }

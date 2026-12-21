@@ -311,7 +311,7 @@ class GnssViewModel: ObservableObject {
     func handleRawxEpoch(_ epoch: RawxEpoch, rawHex: String? = nil) {
         guard selectedMode == 1 || selectedMode == 2 else { return }
         rawxEpochCount += 1
-        sessionLog.write("RAWX", rawHex ?? String(format: "WN %d TOW %.3f · %d measurements", epoch.week, epoch.rcvTowSeconds, epoch.measurements.count),
+        sessionLog.write("RAWX", rawHex ?? String(format: "SUMMARY WN %d TOW %.3f · %d measurements", epoch.week, epoch.rcvTowSeconds, epoch.measurements.count),
                          at: epoch.receivedAt)
         let authenticated = osnmaVerifier.currentAuthenticatedEphemerides()
         guard !authenticated.isEmpty else {
@@ -1235,6 +1235,29 @@ extension GnssViewModel {
     }
 
     /// `[RAWX]` lines hold either a complete UBX frame (USB) or the RAWX payload (Windows relay), in hex.
+    /// Android's `PHONE WN ... TOW ... · E<sv> sig <id> <range> m <cno> dB-Hz sigma <m> m` epochs (audit F28).
+    func replayPhoneRawx(_ text: String, at time: Date) {
+        guard isReplayActive, let epoch = Self.parsePhoneRawx(text, at: time) else { return }
+        replayClock = time
+        handleRawxEpoch(epoch, rawHex: nil)
+    }
+
+    nonisolated static func parsePhoneRawx(_ text: String, at time: Date) -> RawxEpoch? {
+        guard let head = text.range(of: #"^PHONE WN (\d+) TOW (-?[\d.]+)"#, options: .regularExpression) else { return nil }
+        let fields = text[head].split(separator: " ")
+        guard fields.count >= 5, let week = Int(fields[2]), let tow = Double(fields[4]) else { return nil }
+        let pattern = try! NSRegularExpression(pattern: #"E(\d{1,2}) sig (\d+) (-?[\d.]+) m (-?[\d.]+) dB-Hz sigma (-?[\d.]+) m"#)
+        let ns = text as NSString
+        let measurements = pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { m -> RawxMeasurement? in
+            func g(_ i: Int) -> String { ns.substring(with: m.range(at: i)) }
+            guard let sv = Int(g(1)), let sig = Int(g(2)), let range = Double(g(3)), let cno = Double(g(4)), let sigma = Double(g(5))
+            else { return nil }
+            return RawxMeasurement(gnssId: 2, svId: sv, sigId: sig, pseudorangeM: range, cnoDbHz: Int(cno.rounded()),
+                                   pseudorangeStdevM: sigma, pseudorangeValid: true)
+        }
+        return RawxEpoch(rcvTowSeconds: tow, week: week, leapSeconds: 18, measurements: measurements, receivedAt: time)
+    }
+
     func replayRawx(hex: String, at time: Date) {
         guard isReplayActive, let bytes = OsnmaHex.decode(hex) else { return }
         replayClock = time
