@@ -17,6 +17,18 @@ struct PositionTrust: Equatable {
     static let noRedundancy = "No redundancy check (4 satellites)"
     static let crossChecked = "Ranges cross-checked"
 
+    /// True when this fix, while fresh, is green: the first such fix is the session's first authenticated
+    /// position. A fix that is computed but amber does not count (audit F12).
+    static func isAdmissible(_ fix: AuthenticatedPositionFix) -> Bool {
+        fix.consistency != .failed && fix.consistency != .ambiguous && fix.pdop <= maxPdop
+    }
+
+    /// PDOP for the session log: rounded up to hundredths, so the logged value passes PDOP <= 10 exactly when
+    /// the fix did (audit F09). Plain rounding would log 10.004 as 10.00 and let the server call it green.
+    static func logPdop(_ pdop: Double) -> String {
+        String(format: "%.2f", (pdop * 100).rounded(.up) / 100)
+    }
+
     static func ambiguityText(_ fix: AuthenticatedPositionFix) -> String {
         fix.alternativeSeparationM.map { String(format: "Another set of satellites also fits, %.0f m away", $0) }
             ?? "Too many satellites removed to tell which one was wrong"
@@ -49,7 +61,7 @@ struct PositionTrust: Equatable {
                     return PositionTrust(level: .caution, title: "\(authenticatedTitle) · AMBIGUOUS",
                                          detail: "\(ambiguityText(fix)) · \(detail)")
                 }
-                if fix.pdop > maxPdop {
+                if !isAdmissible(fix) {
                     return PositionTrust(level: .caution, title: "\(authenticatedTitle) · WEAK GEOMETRY", detail: detail)
                 }
                 // Green also with four satellites, but the detail says that nothing could cross-check the ranges

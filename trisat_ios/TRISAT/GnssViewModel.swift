@@ -121,7 +121,10 @@ class GnssViewModel: ObservableObject {
     // Galileo position computed only from OSNMA-authenticated ephemerides (pseudoranges from UBX-RXM-RAWX)
     @Published var authenticatedFix: AuthenticatedPositionFix? = nil
     @Published var authPvtStatusText: String = "Waiting for OSNMA-authenticated ephemerides and UBX-RXM-RAWX pseudoranges."
+    /// First fix computed from authenticated navigation data, green or not.
     @Published var firstAuthenticatedFixAt: Date? = nil
+    /// First green fix (PositionTrust.isAdmissible): the session's first authenticated position.
+    @Published var firstAdmissibleFixAt: Date? = nil
     /// First and latest Galileo E1-B page given to the OSNMA verifier (start lights: wait time and signal).
     @Published var firstOsnmaPageAt: Date? = nil
     @Published var lastOsnmaPageAt: Date? = nil
@@ -269,6 +272,7 @@ class GnssViewModel: ObservableObject {
         euspaKeyStatusText = "No public key loaded: live OSNMA authentication is off."
         authenticatedFix = nil
         firstAuthenticatedFixAt = nil
+        firstAdmissibleFixAt = nil
         firstOsnmaPageAt = nil
         lastOsnmaPageAt = nil
         osnmaLiveEvents.removeAll()
@@ -324,6 +328,10 @@ class GnssViewModel: ObservableObject {
             authPvtStatusText = "\(fix.usedSvids.count) authenticated SVs · \(fix.modeLabel) · \(fix.consistencyLabel)"
             lastLoggedAuthPvtReason = nil
             if authFixCount == 0 {
+                sessionLog.write("AUTH-PVT", "FIRST fix from authenticated navigation data (minimum E1 C/N0 \(pvtSolver.minCnoDbHz) dB-Hz)", at: epoch.receivedAt)
+            }
+            if firstAdmissibleFixAt == nil && PositionTrust.isAdmissible(fix) {
+                firstAdmissibleFixAt = fix.receivedAt
                 sessionLog.write("AUTH-PVT", "FIRST authenticated Galileo fix of the session (minimum E1 C/N0 \(pvtSolver.minCnoDbHz) dB-Hz)", at: epoch.receivedAt)
             }
             authFixCount += 1
@@ -1249,6 +1257,7 @@ extension GnssViewModel {
         }
         authenticatedFix = nil
         firstAuthenticatedFixAt = nil
+        firstAdmissibleFixAt = nil
         firstOsnmaPageAt = nil
         lastOsnmaPageAt = nil
         lastReceiverFixAt = nil

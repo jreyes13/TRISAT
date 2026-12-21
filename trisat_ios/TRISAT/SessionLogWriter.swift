@@ -150,8 +150,8 @@ final class SessionLogWriter {
         if let h = fix.horizontalOffsetToReceiverM, let v = fix.verticalOffsetToReceiverM {
             offset = String(format: " · vs receiver: %.1f m horizontal, %+.1f m vertical", h, v)
         }
-        return String(format: "FIX %.7f,%.7f,%.2f · %@ · %d SVs %@%@ · %@ · PDOP %.1f HDOP %.1f VDOP %.1f · RMS %.2f m · %@%@",
+        return String(format: "FIX %.7f,%.7f,%.2f · %@ · %d SVs %@%@ · %@ · PDOP %@ HDOP %.2f VDOP %.2f · RMS %.2f m · %@%@",
                       fix.latitudeDeg, fix.longitudeDeg, fix.heightM, fix.gst.formatted, fix.usedSvids.count, sats, excluded + removed,
-                      fix.modeLabel, fix.pdop, fix.hdop, fix.vdop, fix.residualRmsM, fix.consistencyLabel, offset) + alternative
+                      fix.modeLabel, PositionTrust.logPdop(fix.pdop), fix.hdop, fix.vdop, fix.residualRmsM, fix.consistencyLabel, offset) + alternative
     }
 }

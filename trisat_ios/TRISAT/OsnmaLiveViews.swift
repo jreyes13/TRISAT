@@ -237,7 +237,8 @@ struct AuthenticatedPositionCard: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if let first = viewModel.firstAuthenticatedFixAt {
-                Text("First authenticated fix: \(first.formatted(date: .omitted, time: .standard)) · RAWX epochs: \(viewModel.rawxEpochCount)")
+                let green = viewModel.firstAdmissibleFixAt.map { $0.formatted(date: .omitted, time: .standard) } ?? "not yet"
+                Text("First fix: \(first.formatted(date: .omitted, time: .standard)) · first authenticated (green): \(green) · RAWX epochs: \(viewModel.rawxEpochCount)")
                     .font(.tCaption2)
                     .foregroundColor(.secondary)
             }

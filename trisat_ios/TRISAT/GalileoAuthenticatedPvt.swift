@@ -467,7 +467,7 @@ final class GalileoPvtSolver {
         }
         let x = sol.position
         let llh = Geodesy.ecefToLlh(x)
-        let dops = Self.dops(sol.covariance, llh.lat, llh.lon)
+        let dops = Self.dops(sol.used, x, llh.lat, llh.lon)
 
         var hOff: Double? = nil
         var vOff: Double? = nil
@@ -706,8 +706,17 @@ final class GalileoPvtSolver {
         return (0..<n).map { i in (0..<n).map { j in m[i][n + j] } }
     }
 
-    private static func dops(_ q: [[Double]], _ lat: Double, _ lon: Double) -> (pdop: Double, hdop: Double, vdop: Double) {
-        guard q.count == 4 else { return (0, 0, 0) }
+    /// Geometric PDOP, HDOP and VDOP: unit weights, line-of-sight geometry only (the ESA/Navipedia definition),
+    /// the same on every platform. The weighted least-squares covariance is a different quantity and is not used.
+    private static func dops(_ used: [Sat], _ x: [Double], _ lat: Double, _ lon: Double) -> (pdop: Double, hdop: Double, vdop: Double) {
+        let h: [[Double]] = used.map { s in
+            let p = rotateEarth(s.pos, omegaEarth * distance(s.pos, x) / speedOfLight)
+            let rho = distance(p, x)
+            return [(x[0] - p[0]) / rho, (x[1] - p[1]) / rho, (x[2] - p[2]) / rho, 1.0]
+        }
+        guard let (_, q) = leastSquares(h, Array(repeating: 0.0, count: h.count), Array(repeating: 1.0, count: h.count)) else {
+            return (0, 0, 0)
+        }
         let r = Geodesy.enuRotation(lat, lon)
         var qe = Array(repeating: Array(repeating: 0.0, count: 3), count: 3)
         for i in 0..<3 {
