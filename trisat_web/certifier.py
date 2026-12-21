@@ -706,6 +706,16 @@ def build_certificate_pdf(
     return pdf_buf.getvalue()
 
 
+def _redundancy_text(evidence: dict) -> str:
+    """How many green fixes had a satellite to spare for the residual test (none with four)."""
+    total = evidence.get("auth_fix_count")
+    unchecked = evidence.get("auth_fix_unchecked_count")
+    if total is None or unchecked is None:
+        return "not recorded (certificate issued before 2026-12-21)"
+    return (f"{total - unchecked} of {total} authenticated fixes cross-checked (5+ satellites); "
+            f"{unchecked} with 4 satellites, no redundancy check")
+
+
 def _fmt_duration(seconds: float) -> str:
     s = max(0, int(round(seconds)))
     m, sec = divmod(s, 60)
@@ -797,6 +807,7 @@ def _render_trajectory_map_image(
         "authenticated": (16, 185, 129, 255),
         "approximate": (245, 158, 11, 255),
         "weak-geometry": (245, 158, 11, 255),
+        "ambiguous": (245, 158, 11, 255),
         "inconsistent": (239, 68, 68, 255),
     }
     for i in range(len(fixes)):
@@ -928,6 +939,7 @@ def _draw_timeline_bar(
         "authenticated": "#10B981",
         "approximate": "#F59E0B",
         "weak-geometry": "#F59E0B",
+        "ambiguous": "#F59E0B",
         "inconsistent": "#EF4444",
     }
     fixes = evidence.get("fixes", [])
@@ -1034,6 +1046,7 @@ def build_trajectory_pdf(
         ("Window (UTC)", f"{evidence.get('start_utc', '-')}  →  {evidence.get('end_utc', '-')} ({_fmt_duration(evidence.get('duration_s', 0))})"),
         ("Fix Times", f"Auth: {_fmt_duration(evidence.get('auth_fix_s', 0))} | Approx/Weak: {_fmt_duration(evidence.get('approx_fix_s', 0))} | No fix: {_fmt_duration(evidence.get('no_fix_s', 0))}"),
         ("First Auth Fix", f"{_fmt_duration(first_after)} after start" if first_after is not None else "-"),
+        ("Redundancy", _redundancy_text(evidence)),
         ("Galileo SVs Used", f"{sv_str} ({evidence.get('ephemeris_count', 0)} broadcast eph. decoded)"),
         ("DSM-KROOT", f"PKID {evidence.get('kroot_pkid', '-')} · {kroot_src}"),
         ("OSNMA Events", f"Tags OK: {evidence.get('tags_authenticated', 0)} | TagFailed: {evidence.get('tags_failed', 0)} | KrootRej: {evidence.get('kroot_rejected', 0)} | TeslaRej: {evidence.get('tesla_keys_rejected', 0)}"),

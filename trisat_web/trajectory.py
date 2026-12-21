@@ -283,6 +283,9 @@ def classify_fix(message: str, pdop: float | None) -> str:
     """Classify fix per PositionTrust.kt rules."""
     if re.search(r"residual check FAILED", message, re.IGNORECASE):
         return "inconsistent"
+    # Another set of satellites also passed the residual test with a position far away (apps from 2026-12-21)
+    if re.search(r"residual check AMBIGUOUS", message, re.IGNORECASE):
+        return "ambiguous"
     if re.search(r"approximate", message, re.IGNORECASE):
         return "approximate"
     if pdop is not None and pdop > 10.0:
@@ -477,7 +480,7 @@ def parse_trajectory_log(
 
         if app_cls == "inconsistent" or any_sv_failed:
             cls = "inconsistent"
-        elif app_cls in ("approximate", "weak-geometry"):
+        elif app_cls in ("approximate", "weak-geometry", "ambiguous"):
             cls = app_cls
         elif all_sv_auth:
             cls = "authenticated"
@@ -503,6 +506,9 @@ def parse_trajectory_log(
         })
 
     auth_green_count = sum(1 for f in auth_fixes if f["cls"] == "authenticated")
+    # Counted by the server from the satellites each fix used: with four, no satellite was left to cross-check the
+    # ranges (no residual test), even though the navigation data was authenticated.
+    auth_unchecked_count = sum(1 for f in auth_fixes if f["cls"] == "authenticated" and len(f["svids"]) <= 4)
     if auth_green_count == 0:
         raise ValueError("Log contains no server-verified authenticated Galileo OS-NMA fix.")
 
@@ -543,7 +549,7 @@ def parse_trajectory_log(
         dt = min(max(dt, 0.0), GAP_BREAK_S)
         if f["cls"] == "authenticated":
             auth_fix_s += dt
-        elif f["cls"] in ("approximate", "weak-geometry"):
+        elif f["cls"] in ("approximate", "weak-geometry", "ambiguous"):
             approx_fix_s += dt
         elif f["cls"] == "inconsistent":
             inconsistent_s += dt
@@ -598,6 +604,8 @@ def parse_trajectory_log(
         "no_fix_s": round(no_fix_s, 1),
         "first_auth_fix_after_s": round(max(0.0, first_auth_fix_s - start_s), 1) if first_auth_fix_s is not None else None,
         "auth_fix_count": auth_green_count,
+        "auth_fix_unchecked_count": auth_unchecked_count,
+        "auth_fix_cross_checked_count": auth_green_count - auth_unchecked_count,
         "total_auth_pvt_count": len(auth_fixes),
         "gga_count": len(gga_points),
         "authenticated_svs_used": sorted(auth_svs_used),

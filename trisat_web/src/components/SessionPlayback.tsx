@@ -6,6 +6,7 @@ const COLORS: Record<FixClass | 'receiver' | 'none', string> = {
   authenticated: '#10b981',
   approximate: '#f59e0b',
   'weak-geometry': '#f59e0b',
+  ambiguous: '#f59e0b',
   inconsistent: '#ef4444',
   receiver: '#38bdf8',
   none: '#64748b',
@@ -15,6 +16,7 @@ const CLASS_LABEL: Record<FixClass, string> = {
   authenticated: 'Authenticated position',
   approximate: 'Authenticated data · approximate (weak signals)',
   'weak-geometry': 'Authenticated data · weak geometry (PDOP > 10)',
+  ambiguous: 'Authenticated data · ambiguous (another satellite set also fits)',
   inconsistent: 'Not authenticated · ranges inconsistent',
 };
 

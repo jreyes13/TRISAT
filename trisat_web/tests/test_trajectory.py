@@ -122,6 +122,8 @@ class TestTrajectory(unittest.TestCase):
         self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 3.2 · residual check passed", 3.2), "authenticated")
         self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · approximate (weak signals) · PDOP 4.0", 4.0), "approximate")
         self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 12.5 · no redundancy", 12.5), "weak-geometry")
+        self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 2.1 · residual check AMBIGUOUS · alternative fit 92.5 m away", 2.1), "ambiguous")
+        self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 2.1 · no redundancy to check residuals", 2.1), "authenticated")
         self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 3.0 · residual check FAILED", 3.0), "inconsistent")
 
     def test_euspa_anchors_and_all_three_capture_fixtures(self):
@@ -185,6 +187,11 @@ class TestTrajectory(unittest.TestCase):
         self.assertTrue(ev["kroot_verified"])
         self.assertGreaterEqual(ev["tags_authenticated"], 20)
         self.assertEqual(ev["auth_fix_count"], 1)
+        # Four satellites: green, but counted as not cross-checked
+        self.assertEqual(ev["auth_fix_unchecked_count"], 1)
+        self.assertEqual(ev["auth_fix_cross_checked_count"], 0)
+        self.assertIn("0 of 1 authenticated fixes cross-checked", certifier._redundancy_text(ev))
+        self.assertIn("not recorded", certifier._redundancy_text({"auth_fix_count": 3}))
 
         pdf = certifier.build_trajectory_pdf(ev, "TRAJTEST12345678", "https://trisat.jreyes13.net/verify/TRAJTEST12345678", "a" * 64)
         reader = PdfFileReader(io.BytesIO(pdf))

@@ -43,7 +43,7 @@ export interface SkyTrackPoint {
   el: number;
 }
 
-export type FixClass = 'authenticated' | 'approximate' | 'weak-geometry' | 'inconsistent';
+export type FixClass = 'authenticated' | 'approximate' | 'weak-geometry' | 'ambiguous' | 'inconsistent';
 
 export interface PlaybackFix {
   utc: number;
@@ -308,9 +308,10 @@ export function computeSkyTracks(
   return out;
 }
 
-/** Fix class with the same rules as PositionTrust.kt (green only when not approximate, PDOP <= 10, residuals not failed). */
+/** Fix class with the same rules as PositionTrust.kt (green only when not approximate, PDOP <= 10, residuals not failed or ambiguous). */
 export function classifyFix(message: string, pdop: number | null): FixClass {
   if (/residual check FAILED/i.test(message)) return 'inconsistent';
+  if (/residual check AMBIGUOUS/i.test(message)) return 'ambiguous';
   if (/approximate/i.test(message)) return 'approximate';
   if (pdop !== null && pdop > 10) return 'weak-geometry';
   return 'authenticated';

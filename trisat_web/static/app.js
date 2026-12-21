@@ -35,6 +35,14 @@
       .replace(/'/g, "&#39;");
   }
 
+  // How many green fixes had a satellite to spare for the residual test (none with four)
+  function redundancyText(data) {
+    const total = data.auth_fix_count;
+    const unchecked = data.auth_fix_unchecked_count;
+    if (total == null || unchecked == null) return "Not recorded (certificate issued before 2026-12-21)";
+    return `${total - unchecked} of ${total} authenticated fixes cross-checked (5+ satellites); ${unchecked} with 4 satellites, no redundancy check`;
+  }
+
   function statusText(record) {
     if (record.status === "DEMO" || record.demo) return t("status_demo");
     if (record.status !== "VALID") return t("status_revoked");
@@ -184,6 +192,7 @@
           ["Window (UTC)", `${data.start_utc} → ${data.end_utc} (${data.duration_s} s)`],
           ["Fix Times", `Auth ${data.auth_fix_s}s | Approx/Weak ${data.approx_fix_s}s | No fix ${data.no_fix_s}s`],
           ["First Auth Fix", data.first_auth_fix_after_s != null ? `${data.first_auth_fix_after_s}s after start` : "-"],
+          ["Redundancy", redundancyText(data)],
           ["Galileo SVs Used", (data.authenticated_svs_used || []).join(", ") || "-"],
           ["DSM-KROOT", `Verified=${data.kroot_verified} (PKID ${data.kroot_pkid ?? "-"}; ${data.kroot_source_label || "assembled from broadcast pages"})`],
           ["OSNMA Events", `Tags OK=${data.tags_authenticated} | TagFailed=${data.tags_failed} | KrootRej=${data.kroot_rejected} | TeslaRej=${data.tesla_keys_rejected}`],
@@ -234,7 +243,7 @@
             L.polyline([[rx[i - 1].lat, rx[i - 1].lon], [rx[i].lat, rx[i].lon]], { color: "#3b82f6", weight: 3, opacity: 0.75 }).addTo(verifyMapLayer);
           }
         }
-        const clsColor = { authenticated: "#10b981", approximate: "#f59e0b", "weak-geometry": "#f59e0b", inconsistent: "#ef4444" };
+        const clsColor = { authenticated: "#10b981", approximate: "#f59e0b", "weak-geometry": "#f59e0b", ambiguous: "#f59e0b", inconsistent: "#ef4444" };
         const fixes = data.fixes || [];
         for (let i = 0; i < fixes.length; i++) {
           const f1 = fixes[i];
