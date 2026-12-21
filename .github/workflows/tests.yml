@@ -108,10 +108,21 @@ jobs:
           done
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew :trisat_android:testDebugUnitTest :trisat_android:assembleDebug
+      - name: Name the failed tests on the run's page
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob("trisat_android/build/test-results/testDebugUnitTest/*.xml"):
+              for case in ET.parse(path).iter("testcase"):
+                  for failure in case.iter("failure"):
+                      message = (failure.get("message") or "").splitlines()
+                      print(f"::error::{case.get('classname')}.{case.get('name')}: {message[0][:300] if message else ''}")
+          PY
 
   apple:
     name: iOS / iPadOS simulator build
-    runs-on: macos-latest
+    runs-on: xcode-27 # the project needs Xcode 27; macos-latest still has Xcode 26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

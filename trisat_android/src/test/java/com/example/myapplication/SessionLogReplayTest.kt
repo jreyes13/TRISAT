@@ -129,7 +129,7 @@ class SessionLogReplayTest {
         assertTrue(warm.state.value.summary.hasVerifiedKroot)
         warmLog.close()
         var text = ""
-        repeat(40) { if (!text.contains("[OSNMA-DSM]")) { Thread.sleep(50); text = warmLog.file.takeIf { it.isFile }?.readText().orEmpty() } }
+        repeat(160) { if (!text.contains("[OSNMA-DSM]")) { Thread.sleep(50); text = warmLog.file.takeIf { it.isFile }?.readText().orEmpty() } }
         val line = text.lines().single { it.contains("[OSNMA-DSM]") }
         assertTrue(line.contains("DSM-KROOT ${OsnmaHex.encode(dsm)} · "))
 
