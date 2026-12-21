@@ -49,8 +49,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly GalileoPvtSolver _pvtSolver = new();
     private readonly DispatcherTimer? _positionTrustTimer;
     private string? _lastAuthPvtReason;
-    private int _authFixCount;
-    private bool _hadAdmissibleFix;
 
     private IReadOnlyList<TleData> _cachedTles = Array.Empty<TleData>();
     private IReadOnlyList<SatelliteInfo> _externalSatellites = Array.Empty<SatelliteInfo>();
@@ -87,7 +85,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DownloadTleCommand = new AsyncRelayCommand(DownloadTlesAsync);
         ClearNmeaCommand = new RelayCommand(() => NmeaLines.Clear());
         ExportNmeaCommand = new AsyncRelayCommand(ExportNmeaLogAsync, () => NmeaLines.Count > 0);
-        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _hadAdmissibleFix = false; _lastAuthPvtReason = null; _session.ResetDeduplication(); ResetBitwiseStats(); RefreshThreats(); });
+        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _lastAuthPvtReason = null; _session.Reset(); ResetBitwiseStats(); RefreshThreats(); });
         RunAnnexASelfTestCommand = new RelayCommand(RunAnnexASelfTest);
         InitRfMonitor();
         ResetThreatSimulationCommand = new RelayCommand(ResetThreatSimulation);
@@ -1022,7 +1020,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         };
         PositionTrust = PositionTrust.Evaluate(
             _liveOsnma.GetSummary(InavMessages.Any(m => m.Data.Length > 0)),
-            AuthenticatedFix, _authFixCount > 0, _lastAuthPvtReason, unavailable, DateTimeOffset.UtcNow);
+            AuthenticatedFix, _session.FirstFixUtc is not null, _lastAuthPvtReason, unavailable, DateTimeOffset.UtcNow);
         PositionTrustColors = PositionTrustColors.For(PositionTrust.Level);
         RefreshCockpit(summary: null, unavailable);
     }
@@ -1122,10 +1120,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else
         {
             _lastAuthPvtReason = null;
-            bool firstFix = _authFixCount++ == 0;
-            bool firstAdmissible = !_hadAdmissibleFix && PositionTrust.IsAdmissible(fix);
-            if (firstAdmissible) _hadAdmissibleFix = true;
-            _session.Fix(fix, firstFix, firstAdmissible, epoch.ReceivedUtc);
+            var (firstFix, firstAdmissible) = _session.Fix(fix, epoch.ReceivedUtc);
             if (firstFix) AppendSystemLog("[AUTH-PVT] First fix from authenticated navigation data");
             if (firstAdmissible) AppendSystemLog("[AUTH-PVT] First OSNMA-authenticated Galileo position of the session");
             AuthPvtLocationText = FormattableString.Invariant($"{fix.LatitudeDeg:F6}°, {fix.LongitudeDeg:F6}°, h {fix.HeightM:F1} m");

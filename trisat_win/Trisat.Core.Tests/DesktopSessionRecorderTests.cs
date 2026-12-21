@@ -31,7 +31,7 @@ public sealed class DesktopSessionRecorderTests
                 recorder.Rawx(new byte[] { 0xB5, 0x62, 0x02, 0x15 }, at);
                 recorder.NoFix("fewer than 4 SVs", 2, at);
                 recorder.NoFix("fewer than 4 SVs", 2, at);
-                recorder.ResetDeduplication();
+                recorder.Reset();
                 recorder.NoFix("fewer than 4 SVs", 2, at);
                 recorder.Sys("hello");
             }

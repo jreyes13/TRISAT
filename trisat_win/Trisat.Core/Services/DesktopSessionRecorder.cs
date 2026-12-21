@@ -63,19 +63,37 @@ public sealed class DesktopSessionRecorder : IDisposable
         Writer.Write("AUTH-PVT", $"NO FIX · {reason} · authenticated ephemerides {authenticatedEphemerides}", utc);
     }
 
-    public void Fix(AuthenticatedPositionFix fix, bool firstFix, bool firstAdmissible, DateTimeOffset utc)
+    /// <summary>Time of the first computed fix since the session (or its last clear) began, whatever its colour.</summary>
+    public DateTimeOffset? FirstFixUtc { get; private set; }
+
+    /// <summary>Time of the first green fix: an amber one computed earlier does not count (audit F12).</summary>
+    public DateTimeOffset? FirstAdmissibleFixUtc { get; private set; }
+
+    /// <summary>Writes the fix, and says whether it was the first one and the first authenticated (green) one.</summary>
+    public (bool First, bool FirstAdmissible) Fix(AuthenticatedPositionFix fix, DateTimeOffset utc)
     {
+        bool firstFix = FirstFixUtc is null;
+        bool firstAdmissible = FirstAdmissibleFixUtc is null && PositionTrust.IsAdmissible(fix);
+        FirstFixUtc ??= utc;
+        if (firstAdmissible)
+            FirstAdmissibleFixUtc = utc;
         _lastNoFixReason = null;
         if (firstFix)
             Writer.Write("AUTH-PVT", "FIRST fix from authenticated navigation data", utc);
         if (firstAdmissible)
             Writer.Write("AUTH-PVT", "FIRST authenticated Galileo fix of the session", utc);
         Writer.Write("AUTH-PVT", FixLine(fix), utc);
+        return (firstFix, firstAdmissible);
     }
 
-    /// <summary>After the user clears the session state: the next status and no-fix reason are written again.</summary>
-    public void ResetDeduplication()
+    /// <summary>
+    /// After the user clears the session state: the next status and no-fix reason are written again, and the next
+    /// fixes are the first ones of the new session.
+    /// </summary>
+    public void Reset()
     {
+        FirstFixUtc = null;
+        FirstAdmissibleFixUtc = null;
         _lastOsnmaStatus = null;
         _lastNoFixReason = null;
     }
