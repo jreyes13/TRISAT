@@ -15,7 +15,9 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 **Verified**: web unittest 21 OK (rounded location, no track or session in the response, exact position still in the PDF, no tile request by default); `/verify` in the browser pane: no tile request on load, 6 at zoom 13 after the button, no console error.
 
-**Not verified / open**: not deployed. The PDF download still needs only the code, so the code gives access to the exact data; a separate download token would close that and needs a decision. Retention of logs and records is not defined yet.
+**Deployed** 2026-12-21 at `c3904aa` together with F40 (backup `backup_2026-12-21_before_c3904aa/`, database included); hashes match, service active, `TRISAT_MAP_TILES` not set. Live: the 2026-12-18 trajectory returns 50.11, 14.44, 300 m, 772 fixes within 3000 m, no fixes, track or session.
+
+**Open**: the PDF download still needs only the code, so the code gives access to the exact data; a separate download token would close that and needs a decision. Retention of logs and records is not defined yet.
 
 ### 2026-12-21 · Claude Code · Audit F17 (CI), F19 (OSNMA profile), F34 (Mac build command), F40 (/verify header)
 
