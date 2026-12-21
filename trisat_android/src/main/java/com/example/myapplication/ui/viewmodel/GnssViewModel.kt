@@ -20,6 +20,7 @@ import com.example.myapplication.data.gnss.osnma.EuspaKeyException
 import com.example.myapplication.data.gnss.osnma.EuspaOsnmaXmlLoader
 import com.example.myapplication.data.gnss.osnma.LiveOsnmaUiState
 import com.example.myapplication.data.gnss.osnma.ReplayUiState
+import com.example.myapplication.data.gnss.osnma.SessionLog
 import com.example.myapplication.data.gnss.osnma.SessionLogReplayer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -77,6 +78,7 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     val keyMessage: StateFlow<String?> = _keyMessage.asStateFlow()
     private val _isDownloadingKeys = MutableStateFlow(false)
     val isDownloadingKeys: StateFlow<Boolean> = _isDownloadingKeys.asStateFlow()
+    val recording = gnssManager.liveOsnma.log.recording
     private val _logMessage = MutableStateFlow<String?>(null)
     val logMessage: StateFlow<String?> = _logMessage.asStateFlow()
 
@@ -247,8 +249,11 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
             _logMessage.value = try {
                 val out = getApplication<Application>().contentResolver.openOutputStream(target)
                     ?: throw java.io.IOException("the destination cannot be written")
-                out.use { gnssManager.liveOsnma.log.copyTo(log, it) }
-                "Saved ${log.name}"
+                when (out.use { gnssManager.liveOsnma.log.copyTo(log, it) }) {
+                    SessionLog.CopyStatus.INCOMPLETE -> "Saved ${log.name} · Recording may be incomplete"
+                    SessionLog.CopyStatus.SNAPSHOT -> "Saved a snapshot of ${log.name}"
+                    SessionLog.CopyStatus.CLOSED -> "Saved ${log.name}"
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -1,6 +1,7 @@
 package com.example.myapplication.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
@@ -134,5 +135,15 @@ fun TRISATTopBar(
         }
     )
     ReplayStrip(replay)
+    val recording by gnssViewModel.recording.collectAsState()
+    if (recording.error != null) {
+        Text(
+            "Live session log stopped · See Settings → Session Logs",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
     }
 }

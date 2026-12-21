@@ -50,6 +50,13 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 **Open**: a third milestone, "first cross-checked fix" (PASSED, not NOT_TESTABLE), is not logged. F07 (300 s tag age on the server) and F10 (PDOP 20 cutoff in Kotlin only) remain.
 
+### 2026-12-21 · Codex · Android session log failures
+
+- **Changed** Show a persistent warning when the live log fails. Settings reports the reason and last successful data flush. Exports distinguish snapshots, closed logs and potentially incomplete files.
+- **Verified** Debug APK built and 87 Android unit tests passed, including open failure, simulated storage exhaustion during periodic and export flushes, restart and destination failure.
+- **Not verified** One private S22 log test skipped. No on-device UI or physical storage exhaustion test.
+- **Follow-up** Check the warning and recovery after freeing space on a device.
+
 ### 2026-12-21 · Claude Code · Position trust: 4-satellite caveat and exclusion ambiguity (audit F04/F05, B4-01/B4-02)
 
 - **Decided by the maintainer:** a fix from 4 satellites stays green, with the caveat "No redundancy check (4 satellites)"; an ambiguity test turns a fix amber.
