@@ -51,3 +51,4 @@ __pycache__/
 
 # External functional audit (maintainer's material, in Spanish): local only
 /audit/
+.kotlin/

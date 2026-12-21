@@ -95,6 +95,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: The standalone trisat_android build uses the same versions as the root build (audit F35)
+        run: |
+          for f in gradle/libs.versions.toml gradle/gradle-daemon-jvm.properties gradle/wrapper/gradle-wrapper.properties \
+                   gradle/wrapper/gradle-wrapper.jar gradle.properties gradlew gradlew.bat; do
+            cmp "$f" "trisat_android/$f" || { echo "::error::trisat_android/$f differs from $f"; exit 1; }
+          done
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew :trisat_android:testDebugUnitTest :trisat_android:assembleDebug
 

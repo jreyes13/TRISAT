@@ -54,6 +54,10 @@ adb install -r trisat_android/build/outputs/apk/debug/*.apk
 
 Use the JDK bundled with Android Studio (JBR). The application ID is `com.example.myapplication`.
 
+Build from the repository root: it is the canonical entry (Gradle 9.8.1 with a checked SHA-256, AGP 9.5.3, Gradle
+daemon on a JDK 25 toolchain, compileSdk 37, targetSdk 35, Java 11 bytecode). `trisat_android/` also opens on its own in
+Android Studio; its Gradle files are copies of the root ones, and CI fails if they drift apart (audit F35).
+
 ### First start
 
 Allow **precise location** (needed for GNSS measurements and navigation messages). Keep **automatic date and time**
