@@ -20,6 +20,8 @@ import usb.core
 import usb.util
 import usb.backend.libusb1
 
+from sxblue_stream import SxblueStreamSplitter, strip_ftdi_status
+
 VENDOR_ID = 0x0403
 PRODUCT_ID = 0xB5A0
 
@@ -113,25 +115,20 @@ def main():
     confirmed_save = False
 
     start_time = time.time()
-    stream_buffer = b""
+    splitter = SxblueStreamSplitter()  # sxblue_stream.py, audit F26
+    packet_size = ep_in.wMaxPacketSize or 64
 
     while time.time() - start_time < 5.0:
         try:
-            raw_packet = dev.read(ep_in.bEndpointAddress, 64, timeout=1000)
-            payload = raw_packet[2:] if len(raw_packet) > 2 else raw_packet
-            if not payload:
-                continue
-
-            stream_buffer += bytes(payload)
-            if b"\n" in stream_buffer:
-                lines = stream_buffer.split(b"\n")
-                for line in lines[:-1]:
-                    text = "".join([chr(b) for b in line if 32 <= b <= 126 or b == 13]).strip()
-                    print(f"  [Rx]: {text}")
-                    if "94" in text: confirmed_94 = True
-                    if "95" in text: confirmed_95 = True
-                    if "SAVE" in text.upper() or "COMPLETE" in text.upper(): confirmed_save = True
-                stream_buffer = lines[-1]
+            raw_packet = dev.read(ep_in.bEndpointAddress, packet_size, timeout=1000)
+            for item in splitter.feed(strip_ftdi_status(bytes(raw_packet), packet_size)):
+                if item.kind != "nmea":
+                    continue  # binary messages already enabled are not confirmations
+                text = item.text
+                print(f"  [Rx]: {text}")
+                if "94" in text: confirmed_94 = True
+                if "95" in text: confirmed_95 = True
+                if "SAVE" in text.upper() or "COMPLETE" in text.upper(): confirmed_save = True
         except usb.core.USBTimeoutError:
             pass
 

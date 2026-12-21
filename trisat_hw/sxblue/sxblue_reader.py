@@ -15,6 +15,8 @@ import usb.core
 import usb.util
 import usb.backend.libusb1
 
+from sxblue_stream import SxblueStreamSplitter, strip_ftdi_status
+
 # Hardware IDs for Geneq SXblue (FTDI chip)
 VENDOR_ID = 0x0403
 PRODUCT_ID = 0xB5A0
@@ -109,36 +111,24 @@ def main():
         sys.exit(1)
 
     print("\n[+] Streaming telemetry (NMEA sentences & raw hex)... Press Ctrl+C to stop.\n")
-    stream_buffer = b""
+    # FTDI status bytes are dropped per packet and $BIN messages are framed by length (sxblue_stream.py, audit F26)
+    splitter = SxblueStreamSplitter()
+    packet_size = ep_in.wMaxPacketSize or 64
 
     while True:
         try:
-            # FTDI packets include 2 modem status bytes at the beginning
-            raw_data = dev.read(ep_in.bEndpointAddress, 64, timeout=1000)
-            payload = raw_data[2:] if len(raw_data) > 2 else raw_data
-
-            if not payload:
-                continue
-
-            stream_buffer += bytes(payload)
-
-            # Process full newline-terminated messages
-            if b"\n" in stream_buffer:
-                lines = stream_buffer.split(b"\n")
-                for line in lines[:-1]:
-                    ascii_str = "".join([chr(b) for b in line if 32 <= b <= 126 or b == 13]).strip()
-
-                    if ascii_str.startswith("$"):
-                        print(f"[NMEA]: {ascii_str}")
-                        # Broadcast NMEA string via UDP
-                        sock.sendto((ascii_str + "\n").encode("utf-8"), (UDP_HOST, UDP_PORT))
-                    elif len(line) > 0:
-                        hex_str = " ".join(f"{b:02X}" for b in line[:24])
-                        print(f"[BIN-RAW]: {hex_str}")
-                        # Broadcast binary data with header prefix via UDP
-                        sock.sendto(b"RAW:" + bytes(line), (UDP_HOST, UDP_PORT))
-
-                stream_buffer = lines[-1]
+            raw_data = dev.read(ep_in.bEndpointAddress, packet_size, timeout=1000)
+            for item in splitter.feed(strip_ftdi_status(bytes(raw_data), packet_size)):
+                if item.kind == "nmea":
+                    print(f"[NMEA]: {item.text}")
+                    sock.sendto(item.data + b"\n", (UDP_HOST, UDP_PORT))
+                else:
+                    hex_str = " ".join(f"{b:02X}" for b in item.data[:24])
+                    label = "BIN" if item.kind == "bin" else "BIN-RAW"
+                    note = "" if item.checksum_ok is not False else " (checksum mismatch)"
+                    print(f"[{label}]: {hex_str}{note}")
+                    # The consumers validate; the bridge only carries the bytes
+                    sock.sendto(b"RAW:" + item.data, (UDP_HOST, UDP_PORT))
 
         except usb.core.USBTimeoutError:
             pass

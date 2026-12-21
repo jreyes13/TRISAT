@@ -21,6 +21,7 @@ trisat_hw/
 └── sxblue/                        # Geneq SXblue Sub-Meter Survey Receiver
     ├── sxblue_reader.py           # USB FTDI reader daemon to UDP 127.0.0.1:9090
     ├── sxblue_config.py           # EEPROM programmer for Galileo I/NAV ($JBIN)
+    ├── sxblue_stream.py           # FTDI status bytes and $BIN / NMEA framing, shared by the scripts (tests/)
     ├── run_bridge.sh              # Elevated launcher script for macOS
     └── PDFs/ & SDK/               # Original Geneq manuals and manufacturer SDK
 ```
@@ -118,4 +119,8 @@ Used for professional GIS receivers featuring custom FTDI USB chips (`VID: 0x040
   # or:
   sudo python3 trisat_hw/sxblue/sxblue_reader.py
   ```
-  Reads raw FTDI packets and broadcasts NMEA sentences to `127.0.0.1:9090`.
+  Reads raw FTDI packets and broadcasts NMEA sentences to `127.0.0.1:9090`, and each `$BIN` message as `RAW:` +
+  message. `sxblue_stream.py` drops the 2 FTDI status bytes of every USB packet (a status-only packet carries no
+  data) and frames `$BIN` messages by their length field, not by line feeds. Its tests run without a receiver:
+  `python -m unittest discover -s trisat_hw/sxblue/tests`. Not yet checked with a real SXblue: the `$BIN` layout
+  (Hemisphere) and whether the receiver outputs Galileo pages at all.

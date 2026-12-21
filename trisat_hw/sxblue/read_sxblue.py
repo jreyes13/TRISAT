@@ -17,6 +17,8 @@ import usb.core
 import usb.util
 import usb.backend.libusb1
 
+from sxblue_stream import SxblueStreamSplitter, strip_ftdi_status
+
 VENDOR_ID = 0x0403
 PRODUCT_ID = 0xB5A0
 
@@ -114,32 +116,23 @@ def main():
 
     print(f"\n[+] Streaming incoming telemetry -> UDP {UDP_IP}:{UDP_PORT}... Press Ctrl+C to stop.\n")
     
-    stream_buffer = b""
+    # FTDI status bytes are dropped per packet and $BIN messages are framed by length (sxblue_stream.py, audit F26)
+    splitter = SxblueStreamSplitter()
+    packet_size = ep_in.wMaxPacketSize or 64
 
     while True:
         try:
-            raw_packet = dev.read(ep_in.bEndpointAddress, 64, timeout=1000)
-            payload = raw_packet[2:] if len(raw_packet) > 2 else raw_packet
-
-            if not payload:
-                continue
-
-            stream_buffer += bytes(payload)
-
-            if b"\n" in stream_buffer:
-                lines = stream_buffer.split(b"\n")
-                for line in lines[:-1]:
-                    ascii_repr = "".join([chr(b) for b in line if 32 <= b <= 126 or b == 13]).strip()
-                    if ascii_repr.startswith("$"):
-                        print(f"[NMEA]: {ascii_repr}")
-                        msg_json = json.dumps({"type": "nmea", "data": ascii_repr})
-                        udp_sock.sendto(msg_json.encode('utf-8'), (UDP_IP, UDP_PORT))
-                    elif len(line) > 0:
-                        hex_repr = " ".join(f"{b:02X}" for b in line[:24])
-                        print(f"[RAW-HEX]: {hex_repr}")
-                        msg_json = json.dumps({"type": "bin", "hex": hex_repr, "data": f"$BIN,{hex_repr}"})
-                        udp_sock.sendto(msg_json.encode('utf-8'), (UDP_IP, UDP_PORT))
-                stream_buffer = lines[-1]
+            raw_packet = dev.read(ep_in.bEndpointAddress, packet_size, timeout=1000)
+            for item in splitter.feed(strip_ftdi_status(bytes(raw_packet), packet_size)):
+                if item.kind == "nmea":
+                    print(f"[NMEA]: {item.text}")
+                    msg_json = json.dumps({"type": "nmea", "data": item.text})
+                else:
+                    hex_repr = " ".join(f"{b:02X}" for b in item.data)
+                    print(f"[RAW-HEX]: {hex_repr[:72]}")
+                    msg_json = json.dumps({"type": "bin", "hex": hex_repr, "data": f"$BIN,{hex_repr}",
+                                           "framed": item.kind == "bin", "checksum_ok": item.checksum_ok})
+                udp_sock.sendto(msg_json.encode('utf-8'), (UDP_IP, UDP_PORT))
 
         except usb.core.USBTimeoutError:
             pass
