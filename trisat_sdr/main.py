@@ -19,6 +19,7 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from trisat_sdr.config import GNSS_BANDS, ReceiverConfig  # noqa: E402
+from trisat_sdr.drivers.sdr_driver import SdrUnavailableError  # noqa: E402
 from trisat_sdr.receiver import TrisatSdrReceiver  # noqa: E402
 from trisat_sdr.ui.web_dashboard import TrisatWebDashboardServer  # noqa: E402
 
@@ -43,6 +44,21 @@ def parse_args() -> argparse.Namespace:
         "--single-sdr",
         action="store_true",
         help="Disable Dual-HackRF mode and run with a single SDR front-end",
+    )
+    parser.add_argument(
+        "--driver",
+        default="simulator",
+        choices=["simulator", "file", "auto", "hackrf", "soapysdr", "rtlsdr"],
+        help="IQ source for both SDR channels: 'simulator' (synthetic, default) or 'file' (recorded IQ). "
+        "Live capture drivers are not implemented yet and stop with an error.",
+    )
+    parser.add_argument("--iq-file", default=None, help="Recorded IQ file for SDR #0 (with --driver file)")
+    parser.add_argument("--iq-file2", default=None, help="Recorded IQ file for SDR #1 (with --driver file)")
+    parser.add_argument(
+        "--iq-format",
+        default="int8",
+        choices=["int8", "uint8", "int16", "float32"],
+        help="Sample format of the IQ files (default: int8, HackRF native)",
     )
     parser.add_argument(
         "--udp-host",
@@ -95,11 +111,11 @@ def print_banner(snap: dict, web_url: str = "") -> None:
     print("    Portable Engine: macOS / GNU/Linux / Windows")
     print(f"    Data source: {snap['source'].upper()}")
     print("=" * 78)
-    print(f" [SDR #0 MASTER] {p0['label']}")
+    print(f" [SDR #0 MASTER] {p0['label']} | IQ: {p0['iq_source']}")
     print(f"    Band: {p0['band_name']} ({p0['center_freq_mhz']} MHz) |Fs: {p0['sample_rate_msps']} MS/s | Bias-T: ON | CLKOUT: 10MHz")
     print(f"    CMD : {p0['cli_cmd']}")
     if snap["dual_sdr_enabled"]:
-        print(f" [SDR #1 SLAVE ] {p1['label']}")
+        print(f" [SDR #1 SLAVE ] {p1['label']} | IQ: {p1['iq_source']}")
         print(f"    Band: {p1['band_name']} ({p1['center_freq_mhz']} MHz) |Fs: {p1['sample_rate_msps']} MS/s | Bias-T: ON | CLKIN : SYNC")
         print(f"    CMD : {p1['cli_cmd']}")
     print("-" * 78)
@@ -116,6 +132,10 @@ def main() -> int:
 
     cfg = ReceiverConfig()
     cfg.dual_sdr_enabled = not args.single_sdr
+    for sdr, path in ((cfg.primary_sdr, args.iq_file), (cfg.secondary_sdr, args.iq_file2)):
+        sdr.driver = args.driver
+        sdr.iq_file_path = path
+        sdr.iq_format = args.iq_format
     cfg.primary_sdr.band_id = args.band1
     cfg.primary_sdr.sample_rate_hz = GNSS_BANDS[args.band1].recommended_sample_rate_hz
     cfg.secondary_sdr.band_id = args.band2
@@ -128,8 +148,12 @@ def main() -> int:
     cfg.web_ui_port = args.web_port
 
     receiver = TrisatSdrReceiver(cfg)
+    try:
+        receiver.initialize_acquisition()
+    except SdrUnavailableError as exc:
+        print(f"[TRISAT-SDR] No IQ samples: {exc}", file=sys.stderr)
+        return 2
     receiver.streamer.start()
-    receiver.initialize_acquisition()
 
     web_server = None
     web_url = ""

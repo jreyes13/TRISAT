@@ -37,6 +37,13 @@ python3 trisat_sdr/main.py --headless
 
 The current SDR pipeline produces simulated navigation frames and positioning results. The dashboard, CLI and JSON telemetry identify them as simulated, and the OSNMA Annex A self-test is reported separately from any received-message verification. IQ-file input does not make downstream navigation results measured.
 
+IQ samples come from one of two sources, chosen with `--driver`:
+
+- `simulator` (default): synthetic baseband IQ. The dashboard and banner show `IQ: simulated`.
+- `file`: a recorded IQ file per channel (`--iq-file`, `--iq-file2`, `--iq-format int8|uint8|int16|float32`), read in order and restarted at its end.
+
+Live capture from HackRF, SoapySDR or RTL-SDR (`--driver auto|hackrf|soapysdr|rtlsdr`) is not implemented yet. Those drivers, and a missing IQ file, stop the receiver with an error; they never fall back to synthetic samples. The `hackrf_transfer` command shown for each channel is only a suggestion for recording a file.
+
 ## 📡 Telemetry Bridge to TRISAT (`trisat_ios` / macOS / `trisat_android`)
 
 `TRISAT-SDR` sends simulated frames and telemetry as JSON with `"source": "simulated"`. For a dedicated legacy test client, pass `--emit-legacy-simulation` to also send NMEA and custom navigation sentences. Legacy sentences have no provenance field, and GGA reports no real fix. Supported transports:

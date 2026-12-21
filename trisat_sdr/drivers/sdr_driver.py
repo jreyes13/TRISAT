@@ -9,6 +9,9 @@ Supports:
   2. RTL-SDR / PlutoSDR / USRP (via SoapySDR / pyrtlsdr)
   3. Recorded Raw IQ Binary Files (int8, uint8, int16, float32)
   4. Real-Time Multi-Constellation GNSS Baseband IQ Signal Generator (for live testing)
+
+Live capture (items 1 and 2) is not implemented yet: only the "file" and "simulator"
+drivers deliver samples, and every other driver raises SdrUnavailableError.
 """
 
 import cmath
@@ -23,6 +26,10 @@ from typing import Dict, List, Optional, Tuple
 
 from ..config import GNSS_BANDS, SdrChannelConfig
 from ..dsp.codes import HAS_NUMPY, np, sample_code_waveform
+
+
+class SdrUnavailableError(RuntimeError):
+    """The selected SDR source cannot deliver samples. Never answered with synthetic data."""
 
 
 @dataclass
@@ -183,8 +190,9 @@ SIMULATED_SATELLITES: Dict[str, List[Tuple[str, int, float, int, float]]] = {
 class SdrStreamSource:
     """
     Unified IQ stream reader for a single SDR channel (HackRF #0 or HackRF #1).
-    Can read from physical HackRF/SoapySDR, IQ file, or synthesize realistic multi-satellite
-    baseband IQ waveforms with PRN codes + CBOC/AltBOC/BPSK + Doppler + AWGN.
+    Reads a recorded IQ file (driver "file") or, only when driver "simulator" is chosen,
+    synthesizes multi-satellite baseband IQ with PRN codes + CBOC/AltBOC/BPSK + Doppler + AWGN.
+    Live capture from HackRF/SoapySDR/RTL-SDR is not implemented and raises SdrUnavailableError.
     """
 
     def __init__(self, config: SdrChannelConfig):
@@ -192,6 +200,7 @@ class SdrStreamSource:
         self.band_spec = GNSS_BANDS.get(config.band_id, GNSS_BANDS["GAL_E1"])
         self._replica_cache: Dict[Tuple[str, int, int], List[float]] = {}
         self._block_count = 0
+        self._file_pair_pos = 0
 
     def get_hackrf_cli_command(self) -> List[str]:
         """
@@ -216,51 +225,81 @@ class SdrStreamSource:
         return cmd
 
     def read_iq_samples(self, num_samples: int = 1024) -> List[complex]:
-        """Reads or synthesizes a block of complex baseband IQ samples."""
+        """
+        Reads a block of complex baseband IQ samples from the configured source.
+
+        Only driver "simulator" synthesizes samples. Driver "file" reads the IQ file
+        sequentially and wraps at its end. Live capture (auto, hackrf, soapysdr, rtlsdr)
+        is not implemented: those drivers raise SdrUnavailableError instead of quietly
+        handing out synthetic samples.
+        """
         self._block_count += 1
-
-        # 1. If reading from an IQ binary file
-        if self.config.driver == "file" and self.config.iq_file_path and os.path.isfile(self.config.iq_file_path):
+        if self.iq_source == "simulated":
+            return self._synthesize_composite_iq(num_samples)
+        if self.iq_source == "file":
             return self._read_from_iq_file(num_samples)
+        raise SdrUnavailableError(self.unavailable_reason())
 
-        # 2. Synthesize realistic composite GNSS baseband signal for the selected band
-        return self._synthesize_composite_iq(num_samples)
+    @property
+    def iq_source(self) -> str:
+        """Where the samples come from: "simulated", "file" or "unavailable"."""
+        driver = (self.config.driver or "").lower()
+        if driver == "simulator":
+            return "simulated"
+        if driver == "file" and self.config.iq_file_path and os.path.isfile(self.config.iq_file_path):
+            return "file"
+        return "unavailable"
+
+    def unavailable_reason(self) -> str:
+        driver = (self.config.driver or "").lower()
+        if driver == "file":
+            return f"IQ file not found: {self.config.iq_file_path or '(no path given)'}"
+        return (
+            f"SDR channel {self.config.channel_index}: live capture with driver '{driver}' is not "
+            "implemented. Use driver 'file' with a recorded IQ file, or 'simulator' for synthetic samples."
+        )
+
+    _BYTES_PER_IQ = {"int8": 2, "uint8": 2, "int16": 4, "float32": 8}
 
     def _read_from_iq_file(self, num_samples: int) -> List[complex]:
+        """Reads the next num_samples IQ pairs in file order, wrapping to the start at the end."""
         fmt = self.config.iq_format.lower()
-        bytes_per_iq = {"int8": 2, "uint8": 2, "int16": 4, "float32": 8}.get(fmt, 2)
-        byte_offset = (self._block_count * num_samples * bytes_per_iq)
-        try:
-            file_size = os.path.getsize(self.config.iq_file_path)  # type: ignore
-            if file_size > 0:
-                byte_offset %= max(1, file_size - num_samples * bytes_per_iq)
-            with open(self.config.iq_file_path, "rb") as f:  # type: ignore
-                f.seek(byte_offset)
-                raw = f.read(num_samples * bytes_per_iq)
-            samples: List[complex] = []
-            if fmt == "int8":
-                for i in range(0, len(raw) - 1, 2):
-                    iv = struct.unpack("b", raw[i:i+1])[0] / 128.0
-                    qv = struct.unpack("b", raw[i+1:i+2])[0] / 128.0
-                    samples.append(complex(iv, qv))
-            elif fmt == "uint8":
-                for i in range(0, len(raw) - 1, 2):
-                    iv = (raw[i] - 127.5) / 127.5
-                    qv = (raw[i+1] - 127.5) / 127.5
-                    samples.append(complex(iv, qv))
-            elif fmt == "int16":
-                for i in range(0, len(raw) - 3, 4):
-                    iv, qv = struct.unpack("<hh", raw[i:i+4])
-                    samples.append(complex(iv / 32768.0, qv / 32768.0))
-            else:
-                for i in range(0, len(raw) - 7, 8):
-                    iv, qv = struct.unpack("<ff", raw[i:i+8])
-                    samples.append(complex(iv, qv))
-            if len(samples) < num_samples:
-                samples.extend([0j] * (num_samples - len(samples)))
-            return samples
-        except Exception:
-            return self._synthesize_composite_iq(num_samples)
+        if fmt not in self._BYTES_PER_IQ:
+            raise SdrUnavailableError(f"Unsupported IQ format: {self.config.iq_format}")
+        bytes_per_iq = self._BYTES_PER_IQ[fmt]
+        path = self.config.iq_file_path  # type: ignore[assignment]
+        file_pairs = os.path.getsize(path) // bytes_per_iq
+        if file_pairs == 0:
+            raise SdrUnavailableError(f"IQ file holds no complete sample: {path}")
+
+        raw = bytearray()
+        wanted = num_samples
+        with open(path, "rb") as f:
+            while wanted > 0:
+                pos = self._file_pair_pos % file_pairs
+                take = min(wanted, file_pairs - pos)
+                f.seek(pos * bytes_per_iq)
+                raw += f.read(take * bytes_per_iq)
+                self._file_pair_pos = (pos + take) % file_pairs
+                wanted -= take
+
+        samples: List[complex] = []
+        if fmt == "int8":
+            for i in range(0, len(raw), 2):
+                iv, qv = struct.unpack_from("bb", raw, i)
+                samples.append(complex(iv / 128.0, qv / 128.0))
+        elif fmt == "uint8":
+            for i in range(0, len(raw), 2):
+                samples.append(complex((raw[i] - 127.5) / 127.5, (raw[i + 1] - 127.5) / 127.5))
+        elif fmt == "int16":
+            for i in range(0, len(raw), 4):
+                iv, qv = struct.unpack_from("<hh", raw, i)
+                samples.append(complex(iv / 32768.0, qv / 32768.0))
+        else:
+            for i in range(0, len(raw), 8):
+                iv, qv = struct.unpack_from("<ff", raw, i)
+                samples.append(complex(iv, qv))
+        return samples
 
     def _get_cached_code(self, band_id: str, svid: int, num_samples: int) -> List[float]:
         key = (band_id, svid, num_samples)

@@ -110,7 +110,7 @@ GNSS_BANDS: Dict[str, GnssBandSpec] = {
 class SdrChannelConfig:
     """Configuration for a single physical SDR RF front-end (e.g. HackRF #0 or HackRF #1)."""
     channel_index: int = 0
-    driver: str = "auto"          # "auto", "hackrf", "soapysdr", "rtlsdr", "file", "simulator"
+    driver: str = "simulator"     # "simulator" (synthetic), "file" (recorded IQ); "auto", "hackrf", "soapysdr", "rtlsdr" are not implemented yet
     device_serial: Optional[str] = None
     band_id: str = "GAL_E1"
     sample_rate_hz: float = 4.092e6
@@ -146,7 +146,7 @@ class ReceiverConfig:
     primary_sdr: SdrChannelConfig = field(
         default_factory=lambda: SdrChannelConfig(
             channel_index=0,
-            driver="auto",
+            driver="simulator",
             band_id="GAL_E1",
             sample_rate_hz=4.092e6,
             lna_gain_db=32,
@@ -159,7 +159,7 @@ class ReceiverConfig:
     secondary_sdr: SdrChannelConfig = field(
         default_factory=lambda: SdrChannelConfig(
             channel_index=1,
-            driver="auto",
+            driver="simulator",
             band_id="GAL_E6",  # Can switch dynamically between GAL_E6, GAL_E5A, GAL_E5B, GAL_E5_ALTBOC
             sample_rate_hz=8.184e6,
             lna_gain_db=32,
