@@ -279,6 +279,13 @@ def compute_sky_tracks(
     return out
 
 
+# Audit F11: signals below this are weak; a fix that used one is approximate, whatever floor the app had selected
+STRONG_CNO_DBHZ = 35
+CNO_FLOOR_RE = re.compile(r"min C/N0 (\d+) dB-Hz")
+WEAK_SVS_RE = re.compile(r"weak signals used: ([E\d,]+)")
+SETTINGS_FLOOR_RE = re.compile(r"minimum E1 C/N0[^\d]{0,40}(\d+) dB-Hz", re.IGNORECASE)
+
+
 def classify_fix(message: str, pdop: float | None) -> str:
     """Classify fix per PositionTrust.kt rules."""
     if re.search(r"residual check FAILED", message, re.IGNORECASE):
@@ -286,7 +293,7 @@ def classify_fix(message: str, pdop: float | None) -> str:
     # Another set of satellites also passed the residual test with a position far away (apps from 2026-12-21)
     if re.search(r"residual check AMBIGUOUS", message, re.IGNORECASE):
         return "ambiguous"
-    if re.search(r"approximate", message, re.IGNORECASE):
+    if re.search(r"approximate", message, re.IGNORECASE) or WEAK_SVS_RE.search(message):
         return "approximate"
     if pdop is not None and pdop > 10.0:
         return "weak-geometry"
@@ -348,6 +355,7 @@ def parse_trajectory_log(
     app_tesla_keys_rejected = 0
 
     raw_fixes: list[dict[str, Any]] = []
+    settings_floor: int | None = None
     gga_points: list[dict[str, Any]] = []
     last_gga_sec = -1
 
@@ -373,6 +381,10 @@ def parse_trajectory_log(
             start_s = utc_s
         if end_s is None or utc_s > end_s:
             end_s = utc_s
+
+        floor_m = SETTINGS_FLOOR_RE.search(msg)
+        if floor_m and not msg.startswith("FIX "):
+            settings_floor = int(floor_m.group(1))  # older apps report the floor only when it is set
 
         if cat == "INAV-SIMULATED":
             inav_simulated += 1
@@ -448,6 +460,20 @@ def parse_trajectory_log(
                     sv_m = re.search(r"\b\d+ SVs ([E\d,]+)", msg)
                     svids = sv_m.group(1).split(",") if sv_m else []
                     svs_used_in_any_fix.update(svids)
+                    # Audit F11: C/N0 floor and weak satellites of this fix (apps from 2026-12-21). Older logs give
+                    # only the floor in the settings; below the strong floor they cannot show which fixes used a
+                    # weak signal, so all of them are counted as approximate.
+                    fix_floor_m = CNO_FLOOR_RE.search(msg)
+                    weak_m = WEAK_SVS_RE.search(msg)
+                    if fix_floor_m:
+                        cno_floor, floor_source = int(fix_floor_m.group(1)), "fix"
+                    else:
+                        cno_floor, floor_source = settings_floor, ("settings" if settings_floor is not None else None)
+                    weak_svids = weak_m.group(1).split(",") if weak_m else []
+                    app_cls = classify_fix(msg, pdop)
+                    if (floor_source == "settings" and cno_floor < STRONG_CNO_DBHZ
+                            and app_cls in ("authenticated", "weak-geometry")):
+                        app_cls = "approximate"
                     raw_fixes.append({
                         "utc_s": round(utc_s, 3),
                         "lat": lat,
@@ -455,7 +481,10 @@ def parse_trajectory_log(
                         "h": h,
                         "pdop": pdop,
                         "svids": svids,
-                        "app_cls": classify_fix(msg, pdop),
+                        "app_cls": app_cls,
+                        "cno_floor": cno_floor,
+                        "cno_floor_source": floor_source,
+                        "weak_svids": weak_svids,
                     })
 
     if start_s is None or end_s is None:
@@ -512,6 +541,8 @@ def parse_trajectory_log(
             "pdop": rf["pdop"],
             "svids": rf["svids"],
             "cls": cls,
+            "cno_floor": rf["cno_floor"],
+            "weak_svids": rf["weak_svids"],
         })
 
     auth_green_count = sum(1 for f in auth_fixes if f["cls"] == "authenticated")
@@ -619,6 +650,12 @@ def parse_trajectory_log(
         "auth_earlier_max_age_s": round(auth_earlier_max_age_s, 1),
         "unauthenticated_count": sum(1 for f in auth_fixes if f["cls"] == "unauthenticated"),
         "no_fix_s": round(no_fix_s, 1),
+        "strong_cno_dbhz": STRONG_CNO_DBHZ,
+        "cno_floors_dbhz": sorted({f["cno_floor"] for f in raw_fixes if f["cno_floor"] is not None}),
+        "cno_floor_per_fix_count": sum(1 for f in raw_fixes if f["cno_floor_source"] == "fix"),
+        "cno_floor_from_settings_count": sum(1 for f in raw_fixes if f["cno_floor_source"] == "settings"),
+        "cno_floor_unknown_count": sum(1 for f in raw_fixes if f["cno_floor_source"] is None),
+        "weak_signal_fix_count": sum(1 for f in raw_fixes if f["weak_svids"]),
         "first_auth_fix_after_s": round(max(0.0, first_auth_fix_s - start_s), 1) if first_auth_fix_s is not None else None,
         "auth_fix_count": auth_green_count,
         "auth_fix_unchecked_count": auth_unchecked_count,

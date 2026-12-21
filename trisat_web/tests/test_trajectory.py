@@ -85,6 +85,21 @@ def _replay_fixture(csv_path: Path, clock_offset_s: float = 0.0) -> ov.OsnmaLive
     return verifier
 
 
+
+def _fixture_inav_lines(header: str = "# TRISAT Android 2.5.3") -> tuple[list[str], str]:
+    """A session log made of the REAL [INAV] pages of zedf9p_e1b_sfrbx_live.csv; returns the lines and the last time."""
+    lines = [header]
+    last_ts = ""
+    for row in (FIXTURES_DIR / "zedf9p_e1b_sfrbx_live.csv").read_text(encoding="utf-8").splitlines():
+        if not row or row.startswith("#"):
+            continue
+        ms_s, sv_s, hx = row.split(",")[:3]
+        ts_iso = datetime.utcfromtimestamp(int(ms_s) / 1000.0).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        lines.append(f"{ts_iso} [INAV] E{int(sv_s):02d} GAL_E1 WT1 CRC OK {hx}")
+        last_ts = ts_iso
+    return lines, last_ts
+
+
 class TestTrajectory(unittest.TestCase):
     def test_inav_word_from_29_30_32_byte_layouts(self):
         sample_word = bytes.fromhex("04AABBCCDDEEFF001122334455667788")
@@ -169,17 +184,31 @@ class TestTrajectory(unittest.TestCase):
         with self.assertRaises(ValueError):
             trajectory.parse_trajectory_log(lying_log)
 
+    def test_weak_signals_used_make_the_fix_approximate(self):
+        """Audit F11: classify from the signals each fix used, not from the floor the app had selected."""
+        lines, last_ts = _fixture_inav_lines()
+        sats = "4 SVs E03,E05,E13,E27 · PDOP 3.2 · residual check passed"
+        lines.append(f"{last_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · {sats} · min C/N0 30 dB-Hz")
+        lines.append(f"{last_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · {sats} · min C/N0 30 dB-Hz · weak signals used: E05")
+        # An older app: the floor only in its settings, so a fix below 35 dB-Hz cannot be shown green
+        lines.append(f"{last_ts} [SYS] [AUTH-PVT] Weak-signal mode on: minimum E1 C/N0 30 dB-Hz")
+        lines.append(f"{last_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · {sats}")
+        ev = trajectory.parse_trajectory_log("\n".join(lines).encode("utf-8"), clock_offset_s=-7.7)
+        self.assertEqual([f["cls"] for f in ev["fixes"]], ["authenticated", "approximate", "approximate"])
+        self.assertEqual(ev["fixes"][1]["weak_svids"], ["E05"])
+        self.assertEqual(ev["cno_floors_dbhz"], [30])
+        self.assertEqual(ev["cno_floor_per_fix_count"], 2)
+        self.assertEqual(ev["cno_floor_from_settings_count"], 1)
+        self.assertEqual(ev["weak_signal_fix_count"], 1)
+        text = certifier._cno_floor_text(ev)
+        self.assertIn("Floor 30 dB-Hz", text)
+        self.assertIn("1 fix(es) used signals below 35 dB-Hz", text)
+        self.assertIn("1 fix(es) from an older app", text)
+        self.assertIn("not recorded", certifier._cno_floor_text({}))
+
     def test_server_recomputes_from_real_inav_fixture_and_builds_pdf(self):
         # Build a synthetic session log using REAL [INAV] pages from zedf9p_e1b_sfrbx_live.csv
-        lines = ["# TRISAT Android 2.5.3"]
-        last_ts = ""
-        for row in (FIXTURES_DIR / "zedf9p_e1b_sfrbx_live.csv").read_text(encoding="utf-8").splitlines():
-            if not row or row.startswith("#"):
-                continue
-            ms_s, sv_s, hx = row.split(",")[:3]
-            ts_iso = datetime.utcfromtimestamp(int(ms_s) / 1000.0).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
-            lines.append(f"{ts_iso} [INAV] E{int(sv_s):02d} GAL_E1 WT1 CRC OK {hx}")
-            last_ts = ts_iso
+        lines, last_ts = _fixture_inav_lines()
         # Append an AUTH-PVT FIX at the end (using SVs authenticated in the capture: E03,E05,E13,E27)
         lines.append(f"{last_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · 4 SVs E03,E05,E13,E27 · PDOP 3.2 · residual check passed")
         # Audit F07: the same satellites 301 s later (last tag more than 300 s old, ephemeris still valid), and a
