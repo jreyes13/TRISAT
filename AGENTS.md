@@ -35,6 +35,8 @@ Edit the rules **here**, never in the agent-specific files.
 
 Each platform has a guide in `docs/` (`ANDROID_GUIDE.md`, `MAC_GUIDE.md`, `WINDOWS_GUIDE.md`, `LINUX_GUIDE.md`, `IPAD_IPHONE_GUIDE.md`, `USB_DRIVERKIT_IPADOS.md`). When a change alters what a user does or sees on a platform, or a field test changes what is verified, update that guide's status box in the same change.
 
+GitHub Actions runs all of these on every push (`.github/workflows/tests.yml`, plus `sdr-tests.yml`), and also the ZED-F9P bridge tests (`python -m unittest discover -s trisat_hw/zed_f9p/tests`).
+
 Run the tests of every module you touched before handing off, and say in the handoff log which ones you could **not** run.
 
 ## 3. Working together (Claude Code ⇄ Antigravity)
