@@ -125,6 +125,9 @@ class TestTrajectory(unittest.TestCase):
         self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 2.1 · residual check AMBIGUOUS · alternative fit 92.5 m away", 2.1), "ambiguous")
         self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 2.1 · no redundancy to check residuals", 2.1), "authenticated")
         self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 3.0 · residual check FAILED", 3.0), "inconsistent")
+        # Apps log PDOP rounded up to hundredths (audit F09): 10.00 is the last green value
+        self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 10.00 · residual check passed", 10.00), "authenticated")
+        self.assertEqual(trajectory.classify_fix("FIX 50,14,200 · PDOP 10.01 · residual check passed", 10.01), "weak-geometry")
 
     def test_euspa_anchors_and_all_three_capture_fixtures(self):
         anchors = ov.load_euspa_trust_anchors()
