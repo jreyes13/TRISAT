@@ -388,7 +388,7 @@ final class GalileoPvtSolver {
         }
 
         let dual = candidates.filter { $0.e5b != nil }.count
-        let mode: AuthenticatedPvtMode
+        var mode: AuthenticatedPvtMode
         var obs: [(eph: GalileoEphemeris, range: Double, sigma: Double)]
         if dual >= 4 {
             mode = .dualFrequencyIonoFree
@@ -404,6 +404,17 @@ final class GalileoPvtSolver {
             mode = .singleFrequencyE1NoIono
             obs = candidates.map { c -> (eph: GalileoEphemeris, range: Double, sigma: Double) in
                 (c.eph, c.e1.pseudorangeM, c.e1.pseudorangeStdevM)
+            }
+        }
+        // Audit F27: when too few iono-free combinations are good enough but E1 alone has four, use E1 (the fix's mode
+        // then says it has no ionospheric correction) instead of returning no fix.
+        if mode == .dualFrequencyIonoFree && obs.filter({ $0.sigma <= maxPseudorangeSigmaM }).count < 4 {
+            let e1Only = candidates.map { c -> (eph: GalileoEphemeris, range: Double, sigma: Double) in
+                (c.eph, c.e1.pseudorangeM, c.e1.pseudorangeStdevM)
+            }
+            if e1Only.filter({ $0.sigma <= maxPseudorangeSigmaM }).count >= 4 {
+                mode = .singleFrequencyE1NoIono
+                obs = e1Only
             }
         }
 
