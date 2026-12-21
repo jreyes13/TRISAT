@@ -60,7 +60,11 @@ public class PositionTrustTests
         var noCheck = Evaluate(Fix(consistency: PvtConsistency.NotTestable));
         Assert.Equal(PositionTrustLevel.Authenticated, noCheck.Level);
         Assert.StartsWith("No redundancy check (4 satellites) · ", noCheck.Detail);
-        Assert.StartsWith("Ranges cross-checked · ", Evaluate(Fix()).Detail);
+        // Audit F05: green with five satellites, with a notice that the check is limited; six or more are cross-checked
+        var limited = Evaluate(Fix() with { UsedSvids = new[] { 5, 12, 16, 25, 31 } });
+        Assert.Equal(PositionTrustLevel.Authenticated, limited.Level);
+        Assert.StartsWith("Limited range check (5 satellites): an error of 100 m can go unnoticed · ", limited.Detail);
+        Assert.StartsWith("Ranges cross-checked · ", Evaluate(Fix() with { UsedSvids = new[] { 5, 12, 16, 25, 31, 33 } }).Detail);
     }
 
     [Theory]

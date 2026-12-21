@@ -85,11 +85,15 @@
       .replace(/'/g, "&#39;");
   }
 
-  // How many green fixes had a satellite to spare for the residual test (none with four)
+  // Same text as certifier._redundancy_text: no spare satellite with four, a weak test with five (audit F05)
   function redundancyText(data) {
     const total = data.auth_fix_count;
     const unchecked = data.auth_fix_unchecked_count;
     if (total == null || unchecked == null) return "Not recorded (certificate issued before 2026-12-21)";
+    const limited = data.auth_fix_limited_check_count;
+    if (limited != null) {
+      return `${total - unchecked - limited} of ${total} authenticated fixes cross-checked (6+ satellites); ${limited} with 5 satellites, limited check (an error of 100 m can go unnoticed); ${unchecked} with 4 satellites, no redundancy check`;
+    }
     return `${total - unchecked} of ${total} authenticated fixes cross-checked (5+ satellites); ${unchecked} with 4 satellites, no redundancy check`;
   }
 

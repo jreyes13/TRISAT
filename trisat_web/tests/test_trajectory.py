@@ -229,6 +229,11 @@ class TestTrajectory(unittest.TestCase):
         self.assertEqual(ev["auth_fix_unchecked_count"], 1)
         self.assertEqual(ev["auth_fix_cross_checked_count"], 0)
         self.assertIn("0 of 1 authenticated fixes cross-checked", certifier._redundancy_text(ev))
+        self.assertEqual(ev["auth_fix_limited_check_count"], 0)
+        # Audit F05: a fix with five satellites is counted apart, and the PDF and the page say what that means
+        limited = certifier._redundancy_text({"auth_fix_count": 9, "auth_fix_unchecked_count": 2, "auth_fix_limited_check_count": 3})
+        self.assertIn("4 of 9 authenticated fixes cross-checked (6+ satellites); 3 with 5 satellites, limited check", limited)
+        self.assertIn("100 m can go unnoticed", limited)
         self.assertIn("not recorded", certifier._redundancy_text({"auth_fix_count": 3}))
         self.assertEqual([f["cls"] for f in ev["fixes"]], ["authenticated", "auth-earlier", "unauthenticated"])
         self.assertEqual(ev["auth_earlier_count"], 1)

@@ -676,6 +676,7 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
             "auth_fix_count": evidence.get("auth_fix_count"),
             # None for certificates issued before 2026-12-21
             "auth_fix_unchecked_count": evidence.get("auth_fix_unchecked_count"),
+            "auth_fix_limited_check_count": evidence.get("auth_fix_limited_check_count"),
             "auth_fix_cross_checked_count": evidence.get("auth_fix_cross_checked_count"),
             "authenticated_svs_used": evidence.get("authenticated_svs_used", []),
             "kroot_verified": evidence.get("kroot_verified"),

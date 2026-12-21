@@ -16,6 +16,14 @@ struct PositionTrust: Equatable {
     private static let authenticatedTitle = "OSNMA-AUTHENTICATED POSITION"
     static let noRedundancy = "No redundancy check (4 satellites)"
     static let crossChecked = "Ranges cross-checked"
+    /// Audit F05: one satellite to spare; in the lab sweep a 100 m error in one range passed the test.
+    static let limitedCheck = "Limited range check (5 satellites): an error of 100 m can go unnoticed"
+
+    /// What the residual test of a green fix is worth, by the satellites it used.
+    static func redundancyText(_ fix: AuthenticatedPositionFix) -> String {
+        if fix.consistency == .notTestable { return noRedundancy }
+        return fix.usedSvids.count <= minSatellites + 1 ? limitedCheck : crossChecked
+    }
 
     /// True when this fix, while fresh, is green: the first such fix is the session's first authenticated
     /// position. A fix that is computed but amber does not count (audit F12).
@@ -68,9 +76,8 @@ struct PositionTrust: Equatable {
                 if !isAdmissible(fix) {
                     return PositionTrust(level: .caution, title: "\(authenticatedTitle) · WEAK GEOMETRY", detail: detail)
                 }
-                // Green also with four satellites, but the detail says that nothing could cross-check the ranges
-                let check = fix.consistency == .notTestable ? noRedundancy : crossChecked
-                return PositionTrust(level: .authenticated, title: authenticatedTitle, detail: "\(check) · \(detail)")
+                // Green also with four or five satellites, but the detail says how little the ranges were checked
+                return PositionTrust(level: .authenticated, title: authenticatedTitle, detail: "\(redundancyText(fix)) · \(detail)")
             }
         }
         let count = summary.usableSvids.count

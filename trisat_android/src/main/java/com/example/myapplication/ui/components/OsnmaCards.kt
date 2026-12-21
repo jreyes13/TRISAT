@@ -66,6 +66,7 @@ import com.example.myapplication.data.gnss.osnma.LiveOsnmaUiState
 import com.example.myapplication.data.gnss.usb.UsbReceiverState
 import com.example.myapplication.data.gnss.usb.UsbReceiverStatus
 import com.example.myapplication.data.gnss.osnma.OsnmaLiveEventKind
+import com.example.myapplication.data.gnss.osnma.PositionTrust
 import com.example.myapplication.data.gnss.osnma.PvtConsistency
 import com.example.myapplication.data.gnss.osnma.ReplayUiState
 import androidx.compose.foundation.background
@@ -273,6 +274,8 @@ fun AuthenticatedPositionCard(state: LiveOsnmaUiState, receiverMode: GnssReceive
         fix.approximate -> "AUTHENTICATED NAV DATA · APPROXIMATE" to StatusLevel.WARNING
         fix.pdop > 10.0 -> "AUTHENTICATED NAV DATA · WEAK GEOMETRY" to StatusLevel.WARNING
         fix.consistency == PvtConsistency.NOT_TESTABLE -> "AUTHENTICATED NAV DATA · NO REDUNDANCY CHECK" to StatusLevel.SECURE
+        PositionTrust.redundancyText(fix) == PositionTrust.LIMITED_CHECK ->
+            "AUTHENTICATED NAV DATA · LIMITED RANGE CHECK" to StatusLevel.SECURE
         else -> "AUTHENTICATED NAV DATA" to StatusLevel.SECURE
     }.let { (text, level) -> (if (replay) "REPLAY · $text" else text) to level }
     OsnmaCard("OSNMA-Authenticated Position (Galileo)", Icons.Rounded.Security, badge) {

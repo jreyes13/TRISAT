@@ -190,6 +190,7 @@ struct AuthenticatedPositionCard: View {
         if viewModel.currentTime.timeIntervalSince(fix.receivedAt) > 10 { return ("STALE", .orange) }
         if fix.consistency == .ambiguous { return ("AUTHENTICATED NAV DATA · AMBIGUOUS", .orange) }
         if fix.consistency == .notTestable { return ("AUTHENTICATED NAV DATA · NO REDUNDANCY CHECK", .green) }
+        if PositionTrust.redundancyText(fix) == PositionTrust.limitedCheck { return ("AUTHENTICATED NAV DATA · LIMITED RANGE CHECK", .green) }
         return ("AUTHENTICATED NAV DATA", .green)
     }
 

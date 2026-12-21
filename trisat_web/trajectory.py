@@ -549,6 +549,8 @@ def parse_trajectory_log(
     # Counted by the server from the satellites each fix used: with four, no satellite was left to cross-check the
     # ranges (no residual test), even though the navigation data was authenticated.
     auth_unchecked_count = sum(1 for f in auth_fixes if f["cls"] == "authenticated" and len(f["svids"]) <= 4)
+    # Audit F05: with five there is one satellite to spare, and a 100 m error in one range can still pass the test
+    auth_limited_count = sum(1 for f in auth_fixes if f["cls"] == "authenticated" and len(f["svids"]) == 5)
     if auth_green_count == 0:
         raise ValueError("Log contains no server-verified authenticated Galileo OS-NMA fix.")
 
@@ -659,6 +661,7 @@ def parse_trajectory_log(
         "first_auth_fix_after_s": round(max(0.0, first_auth_fix_s - start_s), 1) if first_auth_fix_s is not None else None,
         "auth_fix_count": auth_green_count,
         "auth_fix_unchecked_count": auth_unchecked_count,
+        "auth_fix_limited_check_count": auth_limited_count,
         "auth_fix_cross_checked_count": auth_green_count - auth_unchecked_count,
         "total_auth_pvt_count": len(auth_fixes),
         "gga_count": len(gga_points),

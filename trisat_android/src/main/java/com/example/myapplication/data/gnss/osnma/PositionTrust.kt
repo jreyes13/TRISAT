@@ -23,6 +23,15 @@ data class PositionTrust(val level: PositionTrustLevel, val title: String, val d
         private const val AUTHENTICATED = "OSNMA-AUTHENTICATED POSITION"
         const val NO_REDUNDANCY = "No redundancy check (4 satellites)"
         const val CROSS_CHECKED = "Ranges cross-checked"
+        /** Audit F05: one satellite to spare; in the lab sweep a 100 m error in one range passed the test. */
+        const val LIMITED_CHECK = "Limited range check (5 satellites): an error of 100 m can go unnoticed"
+
+        /** What the residual test of a green fix is worth, by the satellites it used. */
+        fun redundancyText(fix: AuthenticatedPositionFix): String = when {
+            fix.consistency == PvtConsistency.NOT_TESTABLE -> NO_REDUNDANCY
+            fix.usedSvids.size <= MIN_SATELLITES + 1 -> LIMITED_CHECK
+            else -> CROSS_CHECKED
+        }
 
         fun ambiguityText(fix: AuthenticatedPositionFix): String = fix.alternativeSeparationM
             ?.let { String.format(Locale.US, "Another set of satellites also fits, %.0f m away", it) }
@@ -67,10 +76,8 @@ data class PositionTrust(val level: PositionTrustLevel, val title: String, val d
                         PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · APPROXIMATE", "Approximate position, weak signals · $detail")
                     !isAdmissible(fix) ->
                         PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · WEAK GEOMETRY", detail)
-                    // Green also with four satellites, but the detail says that nothing could cross-check the ranges
-                    fix.consistency == PvtConsistency.NOT_TESTABLE ->
-                        PositionTrust(PositionTrustLevel.AUTHENTICATED, AUTHENTICATED, "$NO_REDUNDANCY · $detail")
-                    else -> PositionTrust(PositionTrustLevel.AUTHENTICATED, AUTHENTICATED, "$CROSS_CHECKED · $detail")
+                    // Green also with four or five satellites, but the detail says how little the ranges were checked
+                    else -> PositionTrust(PositionTrustLevel.AUTHENTICATED, AUTHENTICATED, "${redundancyText(fix)} · $detail")
                 }
             }
             val count = summary.usableSvids.size

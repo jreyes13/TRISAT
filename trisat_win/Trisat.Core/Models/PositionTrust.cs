@@ -26,6 +26,13 @@ public sealed record PositionTrust(PositionTrustLevel Level, string Title, strin
     private const string AuthenticatedTitle = "OSNMA-AUTHENTICATED POSITION";
     public const string NoRedundancy = "No redundancy check (4 satellites)";
     public const string CrossChecked = "Ranges cross-checked";
+    /// <summary>Audit F05: one satellite to spare; in the lab sweep a 100 m error in one range passed the test.</summary>
+    public const string LimitedCheck = "Limited range check (5 satellites): an error of 100 m can go unnoticed";
+
+    /// <summary>What the residual test of a green fix is worth, by the satellites it used.</summary>
+    public static string RedundancyText(AuthenticatedPositionFix fix) =>
+        fix.Consistency == PvtConsistency.NotTestable ? NoRedundancy :
+        fix.SatelliteCount <= MinSatellites + 1 ? LimitedCheck : CrossChecked;
 
     /// <summary>
     /// True when this fix, while fresh, is green: the first such fix is the session's first authenticated
@@ -71,9 +78,8 @@ public sealed record PositionTrust(PositionTrustLevel Level, string Title, strin
                 return new(PositionTrustLevel.Caution, $"{AuthenticatedTitle} · APPROXIMATE", $"Approximate position, weak signals · {detail}");
             if (!IsAdmissible(fix))
                 return new(PositionTrustLevel.Caution, $"{AuthenticatedTitle} · WEAK GEOMETRY", detail);
-            // Green also with four satellites, but the detail says that nothing could cross-check the ranges
-            string check = fix.Consistency == PvtConsistency.NotTestable ? NoRedundancy : CrossChecked;
-            return new(PositionTrustLevel.Authenticated, AuthenticatedTitle, $"{check} · {detail}");
+            // Green also with four or five satellites, but the detail says how little the ranges were checked
+            return new(PositionTrustLevel.Authenticated, AuthenticatedTitle, $"{RedundancyText(fix)} · {detail}");
         }
 
         int count = summary.UsableSvids.Count;

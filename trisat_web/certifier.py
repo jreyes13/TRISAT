@@ -724,12 +724,17 @@ def build_certificate_pdf(
 
 
 def _redundancy_text(evidence: dict) -> str:
-    """How many green fixes had a satellite to spare for the residual test (none with four)."""
+    """How many green fixes had satellites to spare for the residual test: none with four, a weak test with five (F05)."""
     total = evidence.get("auth_fix_count")
     unchecked = evidence.get("auth_fix_unchecked_count")
     if total is None or unchecked is None:
         return "not recorded (certificate issued before 2026-12-21)"
-    return (f"{total - unchecked} of {total} authenticated fixes cross-checked (5+ satellites); "
+    limited = evidence.get("auth_fix_limited_check_count")
+    if limited is None:
+        return (f"{total - unchecked} of {total} authenticated fixes cross-checked (5+ satellites); "
+                f"{unchecked} with 4 satellites, no redundancy check")
+    return (f"{total - unchecked - limited} of {total} authenticated fixes cross-checked (6+ satellites); "
+            f"{limited} with 5 satellites, limited check (an error of 100 m can go unnoticed); "
             f"{unchecked} with 4 satellites, no redundancy check")
 
 

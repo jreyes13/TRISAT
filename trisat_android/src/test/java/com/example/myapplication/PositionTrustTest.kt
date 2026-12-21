@@ -57,7 +57,13 @@ class PositionTrustTest {
         val unchecked = PositionTrust.evaluate(LiveOsnmaUiState(summary = authenticated, fix = fix(0L, consistency = PvtConsistency.NOT_TESTABLE)), false, 0L)
         assertEquals(PositionTrustLevel.AUTHENTICATED, unchecked.level)
         assertTrue(unchecked.detail, unchecked.detail.startsWith("No redundancy check (4 satellites) · "))
-        val checked = PositionTrust.evaluate(LiveOsnmaUiState(summary = authenticated, fix = fix(0L)), false, 0L)
+        // Audit F05: green with five satellites, with a notice that the check is limited; six or more are cross-checked
+        val five = fix(0L).copy(usedSvids = listOf(5, 12, 16, 25, 31))
+        val limited = PositionTrust.evaluate(LiveOsnmaUiState(summary = authenticated, fix = five), false, 0L)
+        assertEquals(PositionTrustLevel.AUTHENTICATED, limited.level)
+        assertTrue(limited.detail, limited.detail.startsWith("Limited range check (5 satellites): an error of 100 m can go unnoticed · "))
+        val six = fix(0L).copy(usedSvids = listOf(5, 12, 16, 25, 31, 33))
+        val checked = PositionTrust.evaluate(LiveOsnmaUiState(summary = authenticated, fix = six), false, 0L)
         assertTrue(checked.detail, checked.detail.startsWith("Ranges cross-checked · "))
     }
 

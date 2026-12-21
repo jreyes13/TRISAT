@@ -8,13 +8,13 @@ before the tests run.
 
 | Suite | How it finds the files |
 | :--- | :--- |
-| .NET Core (`trisat_win/Trisat.Core.Tests`, also run by `trisat_linux/TrisatLinux.sln`) | The `.csproj` copies `testdata/osnma/**` next to the test assembly as `Fixtures/` |
-| Android (`trisat_android/src/test`) | `../testdata/osnma` or `testdata/osnma`, whichever exists (Gradle runs from the module or the root) |
+| .NET Core (`trisat_win/Trisat.Core.Tests`, also run by `trisat_linux/TrisatLinux.sln`) | The `.csproj` copies `testdata/osnma/**` and `testdata/pvt/*.csv` next to the test assembly as `Fixtures/` |
+| Android (`trisat_android/src/test`) | `../testdata` or `testdata`, whichever exists (Gradle runs from the module or the root) |
 | Web certifier (`trisat_web/tests/test_trajectory.py`) | `ROOT_DIR / "testdata" / "osnma"` |
 
 ## Inventory
 
-All captures are real broadcast Galileo E1-B navigation data with no receiver position in them (the I/NAV pages carry
+All captures in `osnma/` are real broadcast Galileo E1-B navigation data with no receiver position in them (the I/NAV pages carry
 satellite orbits, not where the receiver was). The EUSPA files are the public OSNMA trust anchors as published by
 EUSPA; the same bytes are served by the website under `trisat_web/public/downloads/euspa/`.
 
@@ -25,13 +25,14 @@ EUSPA; the same bytes are served by the website under `trisat_web/public/downloa
 | `osnma/zedf9p_e1b_sfrbx_live.csv` | u-blox ZED-F9P on USB to a PC, 2026-12-07, 270 s, 6 satellites. The PC clock ran about 7.7 s ahead of GNSS time | `arrival_unix_ms,svid,<8 little-endian words hex>` (UBX-RXM-SFRBX) | Signed DSM-KROOT verifies with PKID 2; at least 7 TESLA keys and 20 tags verified, 0 failed; at least 4 authenticated ephemerides. Without the public key: tags are consistent but never authenticated. A tampered ephemeris is caught as a tag failure |
 | `osnma/s22_zedf9p_inav_e18_dummy_tags.csv` | ZED-F9P on a Samsung Galaxy S22 (TRISAT Android), 2026-12-15. E18 was out of service and broadcast dummy tags | `utc,svid,<29-byte Android I/NAV page hex>` | DSM-KROOT verified; 47 tags verified, 0 failed; E18 dummy tags are reported as dummy, never as tampering, and E18 is never authenticated |
 | `osnma/s22_zedf9p_e1b_inav_slowmac.csv` | ZED-F9P on the Galaxy S22 (TRISAT Android), 2026-12-17, 13 minutes | `arrival_unix_ms,svid,<29-byte Android I/NAV page hex>` | DSM-KROOT verified; 70 tags verified, 11 of them ADKD 12 (slow MAC, key of subframe S + 330 s), 0 failed |
+| `pvt/pvt_cases.csv` | **Synthetic** ranges from the real orbits of the slow-MAC capture, for a made-up receiver at 30 N, 40 E. Written by `pvt/make_pvt_cases.py`, which calculates the answers on its own, apart from the engines | `case,lat,lon,height_m,rcv_tow,gps_week,mode,svid:range_m+…,used,pdop,state,level,error_m` | 228 cases, 192 of them with one range pushed by 100 m. Every engine must give the same satellites, PDOP (±0.002), check result, colour and position error (±5 cm + 0.1 %). 68 green fixes are more than 100 m off, all with four or five satellites: they must carry the "no redundancy" or "limited check" notice |
 
 The numbers above are the web certifier's assertions; the .NET and Android suites assert the same lower bounds and
 statuses. When a verifier change moves one of them, update this table in the same change.
 
 ## Required and optional data
 
-- **Required:** everything in this folder. These files are public, small (about 200 KB in total) and every CI run uses
+- **Required:** everything in this folder. These files are public, small (about 250 KB in total) and every CI run uses
   them. The suites fail, not skip, when one is missing.
 - **Optional, never committed:** full session logs from field tests in `field_logs/` (git-ignored, they contain real
   positions). Tests that read them, such as the Android `fieldLog_replaysToAnAuthenticatedFix`, skip when the file
@@ -42,4 +43,4 @@ statuses. When a verifier change moves one of them, update this table in the sam
 1. Strip anything that locates a person: keep navigation pages only, no `[RX]` NMEA, `RAWX` or `AUTH-PVT` lines.
 2. Put a `#` header line on top that says the receiver, the host, the date, the length and the column format.
 3. Add a row to the inventory with the expected results, and the file's hash to `SHA256SUMS`
-   (`cd testdata && shasum -a 256 osnma/* > SHA256SUMS`).
+   (`cd testdata && shasum -a 256 osnma/* pvt/*.csv > SHA256SUMS`).
