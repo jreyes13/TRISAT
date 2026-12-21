@@ -133,6 +133,8 @@ public sealed class GalileoPvtSolver
 
         // 4. Weighted least squares with fault detection and exclusion (needs two or more redundant satellites)
         double[] start = receiverReference is { } r ? Geodesy.LlhToEcef(r.LatDeg, r.LonDeg, r.HeightM) : new double[3];
+        var allSats = sats;
+        var faultExcluded = new List<int>();
         Solution? sol;
         while (true)
         {
@@ -145,11 +147,31 @@ public sealed class GalileoPvtSolver
             // Exclude the satellite with the largest normalised residual and solve again
             int worst = sol.Used[Array.IndexOf(sol.NormalisedResiduals, sol.NormalisedResiduals.Max())].Svid;
             excluded.Add(worst);
+            faultExcluded.Add(worst);
             sats = sats.Where(s => s.Svid != worst).ToList();
         }
 
         int finalDof = sol.Used.Count - 4;
         bool consistent = finalDof < 1 || sol.ChiSquare <= ChiSquareThreshold(finalDof);
+        var consistency = consistent ? (finalDof >= 1 ? PvtConsistency.Passed : PvtConsistency.NotTestable) : PvtConsistency.Failed;
+
+        // 5. Exclusion ambiguity. Removing the satellite with the largest residual can remove a healthy one and keep
+        //    the faulty one. If another set that leaves out as many satellites also passes the test with a position
+        //    far from this one, the data cannot tell which satellite was wrong.
+        double? separation = null;
+        if (consistency == PvtConsistency.Passed && faultExcluded.Count > 0)
+        {
+            if (faultExcluded.Count > MaxCheckedExclusions)
+            {
+                consistency = PvtConsistency.Ambiguous;
+            }
+            else
+            {
+                separation = AlternativeSeparationM(allSats, faultExcluded.ToHashSet(), sol.Position, start);
+                if (separation > AmbiguitySeparationM)
+                    consistency = PvtConsistency.Ambiguous;
+            }
+        }
         var x = sol.Position;
         var final = Geodesy.EcefToLlh(x);
         var (pdop, hdop, vdop) = Dops(sol.Covariance, final.Item1, final.Item2);
@@ -175,7 +197,54 @@ public sealed class GalileoPvtSolver
             sol.ResidualRmsM,
             hOff, vOff,
             excluded.OrderBy(v => v).ToList(),
-            consistent ? (finalDof >= 1 ? PvtConsistency.Passed : PvtConsistency.NotTestable) : PvtConsistency.Failed);
+            consistency,
+            faultExcluded.OrderBy(v => v).ToList(),
+            separation);
+    }
+
+    /// <summary>
+    /// Two solutions that both pass the residual test but lie further apart than this (3D) make the exclusion
+    /// ambiguous. A screening value, not a validated error bound. Same values on Android and iOS/macOS.
+    /// </summary>
+    public const double AmbiguitySeparationM = 50.0;
+
+    /// <summary>Above this many excluded satellites the alternatives are not searched and the fix is marked ambiguous.</summary>
+    public const int MaxCheckedExclusions = 2;
+
+    /// <summary>
+    /// Largest distance from <paramref name="chosen"/> to a solution that leaves out as many satellites as
+    /// <paramref name="dropped"/>, but not the same ones, and passes the residual test; null when none exists.
+    /// </summary>
+    private double? AlternativeSeparationM(List<Sat> all, HashSet<int> dropped, double[] chosen, double[] start)
+    {
+        double? largest = null;
+        foreach (var drop in Combinations(all.Select(s => s.Svid).ToList(), dropped.Count))
+        {
+            if (dropped.SetEquals(drop))
+                continue;
+            var alt = SolveWls(all.Where(s => !drop.Contains(s.Svid)).ToList(), start, out _);
+            if (alt is null)
+                continue;
+            int dof = alt.Used.Count - 4;
+            if (dof < 1 || alt.ChiSquare > ChiSquareThreshold(dof))
+                continue;
+            double d = Distance(alt.Position, chosen);
+            if (largest is null || d > largest)
+                largest = d;
+        }
+        return largest;
+    }
+
+    private static IEnumerable<List<int>> Combinations(List<int> items, int k)
+    {
+        if (k == 0)
+        {
+            yield return new List<int>();
+            yield break;
+        }
+        for (int i = 0; i < items.Count; i++)
+            foreach (var rest in Combinations(items.Skip(i + 1).ToList(), k - 1))
+                yield return new List<int> { items[i] }.Concat(rest).ToList();
     }
 
     private sealed record Sat(int Svid, double[] Pos, double ClockM, double Range, double SigmaRawx);

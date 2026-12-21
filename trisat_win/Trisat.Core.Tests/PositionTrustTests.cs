@@ -42,4 +42,22 @@ public class PositionTrustTests
         Assert.Equal(PositionTrustLevel.Caution, Evaluate(Fix(pdop: 20)).Level);
         Assert.Equal(PositionTrustLevel.Alert, Evaluate(Fix(), failedTags: 1).Level);
     }
+
+    [Fact]
+    public void FourSatellites_StayGreenButSayTheRangesWereNotCrossChecked()
+    {
+        var noCheck = Evaluate(Fix(consistency: PvtConsistency.NotTestable));
+        Assert.Equal(PositionTrustLevel.Authenticated, noCheck.Level);
+        Assert.StartsWith("No redundancy check (4 satellites) · ", noCheck.Detail);
+        Assert.StartsWith("Ranges cross-checked · ", Evaluate(Fix()).Detail);
+    }
+
+    [Fact]
+    public void AnAmbiguousExclusion_IsAmber()
+    {
+        var trust = Evaluate(Fix(consistency: PvtConsistency.Ambiguous) with { FaultExcludedSvids = new[] { 12 }, AlternativeSeparationM = 224.8 });
+        Assert.Equal(PositionTrustLevel.Caution, trust.Level);
+        Assert.Equal("OSNMA-AUTHENTICATED POSITION · AMBIGUOUS", trust.Title);
+        Assert.StartsWith("Another set of satellites also fits, 225 m away · ", trust.Detail);
+    }
 }

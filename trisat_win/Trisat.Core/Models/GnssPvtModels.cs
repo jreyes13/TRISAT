@@ -79,7 +79,9 @@ public enum PvtConsistency
 {
     NotTestable,
     Passed,
-    Failed
+    Failed,
+    /// <summary>The residual check passed, but a different set of satellites also passes it with a position far away.</summary>
+    Ambiguous
 }
 
 public enum AuthenticatedPvtMode
@@ -108,7 +110,11 @@ public sealed record AuthenticatedPositionFix(
     double? HorizontalOffsetToReceiverM,
     double? VerticalOffsetToReceiverM,
     IReadOnlyList<int> ExcludedSvids,
-    PvtConsistency Consistency)
+    PvtConsistency Consistency,
+    // Satellites the residual test removed as faulty (a subset of ExcludedSvids)
+    IReadOnlyList<int>? FaultExcludedSvids = null,
+    // Largest distance to another solution that leaves out as many satellites and also passes the residual test
+    double? AlternativeSeparationM = null)
 {
     public int SatelliteCount => UsedSvids.Count;
 
@@ -116,6 +122,7 @@ public sealed record AuthenticatedPositionFix(
     {
         PvtConsistency.Passed => "residual check passed",
         PvtConsistency.Failed => "residual check FAILED",
+        PvtConsistency.Ambiguous => "residual check AMBIGUOUS",
         _ => "no redundancy to check residuals"
     };
 

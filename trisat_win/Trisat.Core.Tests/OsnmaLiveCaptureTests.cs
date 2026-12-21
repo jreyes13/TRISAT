@@ -193,6 +193,72 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         Assert.InRange(fix.ReceiverClockBiasM, clockBiasM - 0.05, clockBiasM + 0.05);
     }
 
+    /// <summary>
+    /// Audit B4-01/B4-02 sweep, as on Android: the six ephemerides of the slow-MAC capture seen from a synthetic place
+    /// where all six are up (30 N, 40 E, 250 m); every set of 5 and 6 satellites, one E1 range pushed by +-100 m. A fix
+    /// that would be shown green must not be more than 100 m off after the solver removed a satellite.
+    /// </summary>
+    [Fact]
+    public void OneFaultyRange_NeverGivesAGreenFixFarOffAfterAnExclusion()
+    {
+        var auth = ReplayPhoneSession(capture: "s22_zedf9p_e1b_inav_slowmac.csv").Verifier.GetAuthenticatedEphemerides();
+        var place = (Lat: 30.0, Lon: 40.0, H: 250.0);
+        var placeEcef = Geodesy.LlhToEcef(place.Lat, place.Lon, place.H);
+        double tRx = auth.Values.Max(a => a.Ephemeris.Toe) + 600;
+        const AuthenticatedPvtMode e1 = AuthenticatedPvtMode.SingleFrequencyE1NoIono;
+        var clean = new Dictionary<int, double>();
+        foreach (var eph in auth.Values.Select(a => a.Ephemeris))
+        {
+            double range = 2.3e7, el = 0;
+            for (int i = 0; i < 10; i++)
+            {
+                double tTx = tRx - range / GalileoPvtSolver.SpeedOfLight;
+                tTx -= GalileoPvtSolver.SatelliteClock(eph, tTx, e1);
+                var p = GalileoPvtSolver.SatellitePosition(eph, tTx, out double rel);
+                double clk = (GalileoPvtSolver.SatelliteClock(eph, tTx, e1) + rel) * GalileoPvtSolver.SpeedOfLight;
+                double ang = 7.2921151467e-5 * Dist(p, placeEcef) / GalileoPvtSolver.SpeedOfLight;
+                var pr = new[] { Math.Cos(ang) * p[0] + Math.Sin(ang) * p[1], -Math.Sin(ang) * p[0] + Math.Cos(ang) * p[1], p[2] };
+                el = Geodesy.Elevation(placeEcef, pr, place.Lat * Math.PI / 180, place.Lon * Math.PI / 180);
+                double s = Math.Sin(el);
+                double tropo = 2.3 * Math.Exp(-0.116e-3 * place.H) * 1.001 / Math.Sqrt(0.002001 + s * s);
+                range = Dist(pr, placeEcef) + 12_345.6 - clk + tropo;
+            }
+            if (el >= 10 * Math.PI / 180)
+                clean[eph.Svid] = range;
+        }
+        Assert.Equal(6, clean.Count);
+
+        var svids = clean.Keys.OrderBy(v => v).ToList();
+        int cases = 0, ambiguous = 0, greenFarAfterExclusion = 0, greenFarWithoutExclusion = 0;
+        foreach (int size in new[] { 5, 6 })
+            foreach (var subset in Subsets(svids, size))
+                for (int i = 0; i < subset.Count; i++)
+                {
+                    double shift = i % 2 == 0 ? 100 : -100;
+                    var meas = subset.Select(sv => new RawxMeasurement(2, sv, 0, clean[sv] + (sv == subset[i] ? shift : 0), 0, 0, 40, 0.5, true)).ToList();
+                    var fix = new GalileoPvtSolver().Solve(new RawxEpoch(tRx, 1424 + 1024, 18, true, meas, DateTimeOffset.UtcNow), auth, null, out _);
+                    if (fix is null)
+                        continue;
+                    cases++;
+                    double error = Dist(Geodesy.LlhToEcef(fix.LatitudeDeg, fix.LongitudeDeg, fix.HeightM), placeEcef);
+                    if (fix.Consistency == PvtConsistency.Ambiguous)
+                        ambiguous++;
+                    if (fix.Consistency == PvtConsistency.Passed && fix.Pdop <= PositionTrust.MaxPdop && error > 100)
+                    {
+                        if (fix.FaultExcludedSvids is { Count: > 0 }) greenFarAfterExclusion++;
+                        else greenFarWithoutExclusion++;
+                    }
+                }
+        output.WriteLine($"fault sweep: {cases} fixes, {ambiguous} ambiguous, green >100 m: {greenFarAfterExclusion} after an exclusion, {greenFarWithoutExclusion} with none");
+        Assert.True(cases > 0);
+        Assert.True(ambiguous > 0);
+        Assert.Equal(0, greenFarAfterExclusion);
+    }
+
+    private static IEnumerable<List<int>> Subsets(List<int> items, int k) => k == 0
+        ? new[] { new List<int>() }
+        : items.SelectMany((item, i) => Subsets(items.Skip(i + 1).ToList(), k - 1).Select(rest => new List<int> { item }.Concat(rest).ToList()));
+
     [Fact]
     public void LatePagesInUsbBurst_DoNotDropTheCollectedDsmKroot()
     {
@@ -318,19 +384,22 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
     /// <summary>
     /// Replays a live phone session (Galaxy S22 + ZED-F9P, 29-byte pages: 228 bits, MSB first) with the real EUSPA keys.
     /// </summary>
-    private static (OsnmaLiveVerifier Verifier, DateTimeOffset Last) ReplayPhoneSession(Func<ParsedGalileoINavPage, bool>? isLost = null)
+    private static (OsnmaLiveVerifier Verifier, DateTimeOffset Last) ReplayPhoneSession(
+        Func<ParsedGalileoINavPage, bool>? isLost = null, string capture = "s22_zedf9p_inav_e18_dummy_tags.csv")
     {
         var clock = new GstClockService();
         clock.ApplyExternalNetworkUtc(DateTimeOffset.UtcNow, "test");
         var verifier = new OsnmaLiveVerifier(clock);
         verifier.LoadEuspaXmlKeys(FixturePath(EuspaMerkleXml), FixturePath(EuspaPublicKeyXml));
         var last = default(DateTimeOffset);
-        foreach (var line in File.ReadLines(FixturePath("s22_zedf9p_inav_e18_dummy_tags.csv")))
+        foreach (var line in File.ReadLines(FixturePath(capture)))
         {
             if (line.Length == 0 || line[0] == '#')
                 continue;
             var f = line.Split(',');
-            last = DateTimeOffset.Parse(f[0], CultureInfo.InvariantCulture);
+            last = long.TryParse(f[0], NumberStyles.None, CultureInfo.InvariantCulture, out long ms)
+                ? DateTimeOffset.FromUnixTimeMilliseconds(ms)
+                : DateTimeOffset.Parse(f[0], CultureInfo.InvariantCulture);
             // The phone page has two 114-bit halves without the 6 tail bits: put each one at the start of 120 bits
             var phonePage = Convert.FromHexString(f[2]);
             var fullPage = new byte[30];

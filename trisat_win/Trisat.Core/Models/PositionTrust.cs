@@ -24,6 +24,12 @@ public sealed record PositionTrust(PositionTrustLevel Level, string Title, strin
     public const double MaxPdop = 10;
     private const string NotAuthenticatedTitle = "POSITION NOT AUTHENTICATED";
     private const string AuthenticatedTitle = "OSNMA-AUTHENTICATED POSITION";
+    public const string NoRedundancy = "No redundancy check (4 satellites)";
+    public const string CrossChecked = "Ranges cross-checked";
+
+    public static string AmbiguityText(AuthenticatedPositionFix fix) => fix.AlternativeSeparationM is { } d
+        ? FormattableString.Invariant($"Another set of satellites also fits, {d:F0} m away")
+        : "Too many satellites removed to tell which one was wrong";
 
     /// <param name="noFixReason">Why the last pseudorange epoch gave no authenticated position; null before the first epoch.</param>
     /// <param name="unavailableReason">Why this source can never give an authenticated position (simulation, device location).</param>
@@ -45,9 +51,13 @@ public sealed record PositionTrust(PositionTrustLevel Level, string Title, strin
             string detail = $"{fix.SatelliteCount} authenticated satellites · {(int)age} s ago{offset}";
             if (fix.Consistency == PvtConsistency.Failed)
                 return new(PositionTrustLevel.Caution, NotAuthenticatedTitle, $"The satellite ranges are not consistent · {detail}");
+            if (fix.Consistency == PvtConsistency.Ambiguous)
+                return new(PositionTrustLevel.Caution, $"{AuthenticatedTitle} · AMBIGUOUS", $"{AmbiguityText(fix)} · {detail}");
             if (fix.Pdop > MaxPdop)
                 return new(PositionTrustLevel.Caution, $"{AuthenticatedTitle} · WEAK GEOMETRY", detail);
-            return new(PositionTrustLevel.Authenticated, AuthenticatedTitle, detail);
+            // Green also with four satellites, but the detail says that nothing could cross-check the ranges
+            string check = fix.Consistency == PvtConsistency.NotTestable ? NoRedundancy : CrossChecked;
+            return new(PositionTrustLevel.Authenticated, AuthenticatedTitle, $"{check} · {detail}");
         }
 
         int count = summary.UsableSvids.Count;
