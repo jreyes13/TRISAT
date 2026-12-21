@@ -23,6 +23,8 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
     /// Paired Bluetooth devices are listed only after the user presses "Scan BLE"
     /// (`includeBluetoothPorts = true`). USB ports are always listed.
     @Published var includeBluetoothPorts: Bool = false
+    /// Ports another part of the app has open (the receiver comparison of `trisat_mac`): never opened from here.
+    var reservedPaths: Set<String> = []
     /// u-blox firmware from UBX-MON-VER (e.g. "FWVER=HPG 1.13 · PROTVER=27.12 · MOD=ZED-F9P").
     @Published var receiverFirmware: String = ""
     /// Galileo E1 I/NAV pages from UBX-RXM-SFRBX since the port was opened.
@@ -40,8 +42,9 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
     var onLineReceived: ((String) -> Void)?
     var onInavFrameReceived: ((GalileoINavMessage) -> Void)?
-    /// UBX-RXM-RAWX epochs (pseudoranges for the OSNMA-authenticated position), delivered on the main queue.
-    var onRawxReceived: ((RawxEpoch) -> Void)?
+    /// UBX-RXM-RAWX epochs (pseudoranges for the OSNMA-authenticated position) with their UBX frame in hex, which the
+    /// session log needs to be replayable; delivered on the main queue.
+    var onRawxReceived: ((RawxEpoch, String) -> Void)?
     var onDisconnection: (() -> Void)?
     var onDataTimeout: (() -> Void)?
 
@@ -80,7 +83,7 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
                     let displayName: String
                     if isUbloxModem {
-                        displayName = "⚡️ u-blox ZED-F9P (USB Directo) [USB]"
+                        displayName = "⚡️ u-blox ZED-F9P (direct USB) [USB]"
                     } else if isUsbSerial {
                         displayName = "⚡️ u-blox ZED-F9P (ESP32 Bridge) [USB]"
                     } else if isSxBlueSpecific {
@@ -138,8 +141,10 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
             DispatchQueue.main.async {
                 self?.availablePorts = ports
-                if let first = ports.first {
-                    self?.selectedPortPath = first.path
+                let reserved = self?.reservedPaths ?? []
+                if let first = ports.first(where: { !reserved.contains($0.path) }) {
+                    // Keep the user's choice while that port is still there
+                    if !ports.contains(where: { $0.path == self?.selectedPortPath }) { self?.selectedPortPath = first.path }
                     // Auto-connect only to real USB serial ports. /dev/cu.<name> nodes of paired Bluetooth
                     // serial devices are never opened automatically (opening them starts a Bluetooth link).
                     let isUsbPort = first.path.contains("usbmodem") || first.path.contains("usbserial")
@@ -161,6 +166,10 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             self?.lastError = nil
         }
         guard let selectedPort = availablePorts.first(where: { $0.path == selectedPortPath }) else { return }
+        guard !reservedPaths.contains(selectedPort.path) else {
+            lastError = "\(selectedPort.path) is in use by the receiver comparison."
+            return
+        }
 
         if selectedPort.isBluetooth, let btDevice = selectedPort.bluetoothDevice {
             connectToBluetoothDevice(btDevice)
@@ -200,6 +209,17 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         for blk in blocks { payload.append(contentsOf: blk) }
         sendUbxCommand(cls: 0x06, id: 0x3E, payload: payload)
         logText = "Receiver set to Galileo Dedicated Mode!"
+    }
+
+    /// Raw bytes to the connected receiver (USB serial or RFCOMM). Returns false when nothing is connected.
+    @discardableResult
+    func send(_ bytes: [UInt8]) -> Bool {
+        if fileDescriptor != -1 {
+            return bytes.withUnsafeBytes { Darwin.write(fileDescriptor, $0.baseAddress, bytes.count) } == bytes.count
+        }
+        guard let channel = rfcommChannel else { return false }
+        var copy = bytes
+        return channel.writeSync(&copy, length: UInt16(copy.count)) == kIOReturnSuccess
     }
 
     private func sendUbxCommand(cls: UInt8, id: UInt8, payload: [UInt8]) {
@@ -283,9 +303,9 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             let errStr = String(cString: strerror(errno))
             let msg: String
             if errno == EBUSY { // 16
-                msg = "⚠️ Puerto bloqueado por otra app (cierra el Monitor Serie de Arduino IDE)."
+                msg = "⚠️ Port in use by another app (close the Serial Monitor of Arduino IDE)."
             } else {
-                msg = "⚠️ No se pudo abrir \(path): \(errStr)"
+                msg = "⚠️ Could not open \(path): \(errStr)"
             }
             DispatchQueue.main.async { [weak self] in
                 self?.lastError = msg
@@ -300,6 +320,7 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
 
         var options = termios()
         tcgetattr(fd, &options)
+        cfmakeraw(&options) // binary UBX: no CR/LF translation, no XON/XOFF
 
         cfsetispeed(&options, baudRate)
         cfsetospeed(&options, baudRate)
@@ -448,8 +469,9 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         // UBX-RXM-RAWX (Class: 0x02, ID: 0x15): raw pseudoranges
         if msgClass == UbxRawxParser.msgClass && msgId == UbxRawxParser.msgId {
             if let epoch = UbxRawxParser.parsePayload(payload, receivedAt: Date()) {
+                let frameHex = OsnmaHex.encode(UbxMessages.frame(msgClass: msgClass, msgId: msgId, payload: payload))
                 DispatchQueue.main.async { [weak self] in
-                    self?.onRawxReceived?(epoch)
+                    self?.onRawxReceived?(epoch, frameHex)
                 }
             }
             return
@@ -566,12 +588,11 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
         watchdogTimer = nil
         rfcommChannel?.close()
         rfcommChannel = nil
+        // The source's cancel handler closes the descriptor. Closing it here as well could close another port that
+        // had been given the same number in between.
         readSource?.cancel()
         readSource = nil
-        if fileDescriptor != -1 {
-            close(fileDescriptor)
-            fileDescriptor = -1
-        }
+        fileDescriptor = -1
         let notify = { [weak self] in
             guard let self = self else { return }
             let wasConnected = self.isConnected
@@ -585,6 +606,54 @@ class MacSerialPortManager: NSObject, ObservableObject, IOBluetoothRFCOMMChannel
             notify()
         } else {
             DispatchQueue.main.async(execute: notify)
+        }
+    }
+}
+
+// MARK: - Feeding the app
+
+extension MacSerialPortManager {
+    /// Feeds operating mode 1 from the USB receiver; both Mac apps use it. Mode 1 is selected only when the receiver
+    /// appears (`GnssViewModel` watches `isConnected`), never per sentence, so the user can leave it.
+    func attach(viewModel: GnssViewModel, bluetoothManager: BluetoothManager, telemetryBridge: GnssTelemetryBridge) {
+        var usbName: String? // set while this port is the connection the app shows
+        func isMuted() -> Bool { telemetryBridge.isSdrEngineRunning || viewModel.isReplayActive || viewModel.selectedMode == 2 }
+
+        onLineReceived = { [weak self] line in
+            guard let self, !isMuted() else { return }
+            if !bluetoothManager.isConnected {
+                let name = self.connectedPortName.contains("usbmodem")
+                    ? "u-blox ZED-F9P (direct USB)" : "\(self.connectedPortName) (USB serial)"
+                usbName = name
+                bluetoothManager.connectedPeripheralName = name
+                bluetoothManager.isConnected = true
+            }
+            guard viewModel.selectedMode == 1 else { return }
+            if bluetoothManager.nmeaSentences.count >= 100 {
+                bluetoothManager.nmeaSentences.removeFirst()
+            }
+            bluetoothManager.nmeaSentences.append(line)
+            bluetoothManager.onNmeaLineReceived?(line)
+        }
+        onInavFrameReceived = { message in
+            guard !isMuted(), viewModel.selectedMode == 1 else { return }
+            viewModel.handleInavMessage(message)
+        }
+        onRawxReceived = { epoch, frameHex in
+            guard !isMuted(), viewModel.selectedMode == 1 else { return }
+            viewModel.handleRawxEpoch(epoch, rawHex: frameHex)
+        }
+        onDisconnection = {
+            guard let name = usbName else { return }
+            usbName = nil
+            guard bluetoothManager.connectedPeripheralName == name else { return } // the simulator took over
+            bluetoothManager.isConnected = false
+            bluetoothManager.connectedPeripheralName = "None"
+            viewModel.resetHardwareTelemetry()
+        }
+        onDataTimeout = {
+            guard !isMuted(), viewModel.selectedMode == 1 else { return }
+            viewModel.resetHardwareTelemetry()
         }
     }
 }

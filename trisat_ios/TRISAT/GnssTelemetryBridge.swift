@@ -91,13 +91,7 @@ class GnssTelemetryBridge: ObservableObject {
         if let proc = sdrProcess, proc.isRunning {
             proc.terminate()
         }
-        sdrProcess = nil
-
-        let killProc = Process()
-        killProc.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        killProc.arguments = ["-f", "trisat_sdr/main.py"]
-        try? killProc.run()
-        killProc.waitUntilExit()
+        sdrProcess = nil // only the engine started here: another one may be receiving with real HackRFs
         #endif
 
         isSdrEngineRunning = false

@@ -98,55 +98,7 @@ struct MainTabView: View {
             }
             rfMonitor.onLog = { line in viewModel.logSystem(line) }
             #if os(macOS)
-            macSerialManager.onLineReceived = { line in
-                DispatchQueue.main.async {
-                    // Mute hardware USB serial if Simulator is active or mode is Simulator
-                    guard !telemetryBridge.isSdrEngineRunning && viewModel.selectedMode != 2 else { return }
-
-                    if viewModel.selectedMode == 0 {
-                        viewModel.selectedMode = 1
-                    }
-                    bluetoothManager.isConnected = true
-                    let isDirect = macSerialManager.connectedPortName.contains("usbmodem")
-                    let portType = isDirect ? "USB Directo" : "ESP32 Bridge"
-                    bluetoothManager.connectedPeripheralName = "u-blox ZED-F9P (\(portType))"
-                    if bluetoothManager.nmeaSentences.count >= 100 {
-                        bluetoothManager.nmeaSentences.removeFirst()
-                    }
-                    bluetoothManager.nmeaSentences.append(line)
-                    bluetoothManager.onNmeaLineReceived?(line)
-                }
-            }
-
-            macSerialManager.onInavFrameReceived = { inavMsg in
-                DispatchQueue.main.async {
-                    // Mute hardware USB serial if Simulator is active or mode is Simulator
-                    guard !telemetryBridge.isSdrEngineRunning && viewModel.selectedMode != 2 else { return }
-                    viewModel.handleInavMessage(inavMsg)
-                }
-            }
-
-            macSerialManager.onRawxReceived = { epoch in
-                DispatchQueue.main.async {
-                    guard !telemetryBridge.isSdrEngineRunning && viewModel.selectedMode != 2 else { return }
-                    viewModel.handleRawxEpoch(epoch)
-                }
-            }
-
-            macSerialManager.onDisconnection = {
-                DispatchQueue.main.async {
-                    bluetoothManager.isConnected = false
-                    bluetoothManager.connectedPeripheralName = "None"
-                    viewModel.resetHardwareTelemetry()
-                }
-            }
-
-            macSerialManager.onDataTimeout = {
-                DispatchQueue.main.async {
-                    viewModel.resetHardwareTelemetry()
-                }
-            }
-
+            macSerialManager.attach(viewModel: viewModel, bluetoothManager: bluetoothManager, telemetryBridge: telemetryBridge)
             macSerialManager.refreshPortsAndAutoConnect()
             #else
             // u-blox receiver on USB-C through the TRISATUbloxDriver DriverKit extension (M-series iPad).

@@ -105,21 +105,6 @@ struct SettingsView: View {
         .sheet(isPresented: $showBlePickerSheet) {
             BleDevicePickerSheet(bluetoothManager: bluetoothManager)
         }
-        .onAppear {
-            #if os(macOS)
-            macSerialManager.onLineReceived = { line in
-                DispatchQueue.main.async {
-                    bluetoothManager.isConnected = true
-                    bluetoothManager.connectedPeripheralName = macSerialManager.connectedPortName
-                    if bluetoothManager.nmeaSentences.count >= 100 {
-                        bluetoothManager.nmeaSentences.removeFirst()
-                    }
-                    bluetoothManager.nmeaSentences.append(line)
-                    bluetoothManager.onNmeaLineReceived?(line)
-                }
-            }
-            #endif
-        }
     }
 
     // MARK: - Primary 3-Mode Segmented Selector

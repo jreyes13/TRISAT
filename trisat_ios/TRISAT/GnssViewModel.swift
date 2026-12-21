@@ -159,6 +159,8 @@ class GnssViewModel: ObservableObject {
     // Live Unfiltered Satellites from External Bridge / Hardware
     var liveBridgeSatellites: [SatelliteInfo] = []
     @Published var isSimulatedTelemetry = false
+    /// Where the predicted sky of mode 2 is seen from, when it is not the current position (`trisat_mac`).
+    @Published var predictedSkyObserver: CLLocationCoordinate2D?
 
     /// Cockpit position from the active source (device location in mode 0, receiver NMEA in modes 1-2).
     @Published private(set) var navFix: NavFix? = nil
@@ -454,7 +456,7 @@ class GnssViewModel: ObservableObject {
                 baseSats = Sgp4OrbitPropagator.propagateToSkyplot(
                     tles: tleDownloader.parsedTles,
                     timeOffsetHours: timeOffsetHours,
-                    observerLocation: coord
+                    observerLocation: predictedSkyObserver ?? coord
                 )
             }
         } else {
