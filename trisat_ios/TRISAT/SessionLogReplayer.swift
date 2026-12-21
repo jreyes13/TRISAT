@@ -21,6 +21,9 @@ nonisolated struct ParsedSessionLog: Sendable {
     var rawxEpochs = 0
     /// Simulated I/NAV pages (`[INAV-SIMULATED]`): never replayed, so simulated data can never look authenticated.
     var skippedSimulated = 0
+    /// "session log · started" headers: logs written before audit F30 could append two runs to one file.
+    var sessionStarts = 0
+    var mixesSessions: Bool { sessionStarts > 1 }
 
     var start: Date? { entries.first?.time }
     var end: Date? { entries.last?.time }
@@ -47,6 +50,7 @@ nonisolated enum SessionLogParser {
             if line.first == "\u{FEFF}" { line = line.dropFirst() }
             if line.hasPrefix("#") {
                 if log.header == nil { log.header = String(line.dropFirst().trimmingCharacters(in: .whitespaces)) }
+                if line.contains(" session log · started ") { log.sessionStarts += 1 }
                 continue
             }
             // "<timestamp> [<category>] <message>"

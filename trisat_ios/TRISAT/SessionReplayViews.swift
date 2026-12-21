@@ -121,6 +121,22 @@ struct SessionReplayCard: View {
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            // Audit F31: the live session log's state stays visible, so a log that stopped writing is noticed.
+            TimelineView(.periodic(from: .now, by: 2)) { _ in
+                let log = viewModel.sessionLog
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(log.statusText)
+                        .font(.tCaption2)
+                        .foregroundColor(log.lastError == nil ? .secondary : .red)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if log.lastError != nil {
+                        Button("Start a new log file") { log.startNewFile() }
+                            .buttonStyle(.bordered)
+                            .font(.tCaption)
+                    }
+                }
+            }
+
             HStack(spacing: 8) {
                 Button("Choose log file…") { showImporter = true }
                     .buttonStyle(.bordered)
@@ -198,6 +214,9 @@ struct SessionReplayCard: View {
                 warning("No Galileo I/NAV pages: OSNMA cannot run on this log.")
             } else if log.rawxEpochs == 0 {
                 warning("No RAWX epochs: the start lights and keys work, but no authenticated position can be computed.")
+            }
+            if log.mixesSessions {
+                warning("This file holds \(log.sessionStarts) sessions (an older version appended runs started in the same second to one file). They are replayed as one session.")
             }
             if log.skippedSimulated > 0 {
                 warning("\(log.skippedSimulated) simulated pages are left out: simulated data is never replayed.")

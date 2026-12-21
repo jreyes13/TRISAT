@@ -6,7 +6,8 @@ import UIKit
 /// Per-session text log, in the same format as TRISAT for Windows (`Trisat.Core/Services/SessionLogWriter.cs`),
 /// so the web Log Analyzer reads iPad, iPhone and Mac sessions too.
 ///
-/// One file per run, `YYYYMMDD_HHMMSS_TRISAT.log` after the local start time, in `Documents/Logs`
+/// One file per run, `YYYYMMDD_HHMMSS_TRISAT.log` after the local start time, created exclusively (a run started in
+/// the same second gets `YYYYMMDD_HHMMSS_2_TRISAT.log`) with a session id in its header (audit F30), in `Documents/Logs`
 /// (visible in the Files app under "On My iPad › TRISAT › Logs"). Each line is `UTC timestamp [CATEGORY] message`:
 /// `RX`, `INAV` / `INAV-SIMULATED`, `RAWX`, `OSNMA`, `OSNMA-STATUS`, `AUTH-PVT` and `SYS`.
 /// Writing never throws: if the file cannot be written the log disables itself and `lastError` says why.
@@ -14,9 +15,16 @@ final class SessionLogWriter {
     private let queue = DispatchQueue(label: "trisat.session-log", qos: .utility)
     private var handle: FileHandle?
 
-    let fileURL: URL
+    private(set) var fileURL: URL
+    let sessionId = String(UUID().uuidString.prefix(8)).lowercased()
     private(set) var lastError: String?
+    /// When data last reached the file, and when writing stopped (audit F31: shown so a stopped log is noticed).
+    private(set) var lastSavedAt: Date?
+    private(set) var stoppedAt: Date?
     var isActive: Bool { handle != nil }
+    private let directory: URL
+    private let baseName: String
+    private let appLabel: String
     /// True while a session log is replayed: replayed data must never be written as if it were live.
     var isSuspended = false
 
@@ -46,23 +54,60 @@ final class SessionLogWriter {
     }
 
     init(directory: URL = SessionLogWriter.defaultDirectory, start: Date = Date(), appLabel: String = "TRISAT") {
-        let name = Self.localFormatter("yyyyMMdd_HHmmss").string(from: start) + "_TRISAT.log"
-        fileURL = directory.appendingPathComponent(name)
+        self.directory = directory
+        self.appLabel = appLabel
+        baseName = Self.localFormatter("yyyyMMdd_HHmmss").string(from: start)
+        fileURL = directory.appendingPathComponent(baseName + "_TRISAT.log")
+        open(start: start, note: "")
+    }
+
+    /// Creates the next free `…_TRISAT.log` / `…_n_TRISAT.log` with O_EXCL, so no run ever appends to another's file.
+    private func open(start: Date, note: String) {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if !FileManager.default.fileExists(atPath: fileURL.path) {
-                FileManager.default.createFile(atPath: fileURL.path, contents: Data([0xEF, 0xBB, 0xBF])) // UTF-8 BOM, as on Windows
+            var created: (URL, Int32)?
+            for n in 1...99 where created == nil {
+                let url = directory.appendingPathComponent(n == 1 ? "\(baseName)_TRISAT.log" : "\(baseName)_\(n)_TRISAT.log")
+                let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
+                if fd >= 0 { created = (url, fd) } else if errno != EEXIST { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             }
-            let h = try FileHandle(forWritingTo: fileURL)
-            try h.seekToEnd()
+            guard let (url, fd) = created else { throw POSIXError(.EEXIST) }
+            fileURL = url
+            let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            try h.write(contentsOf: Data([0xEF, 0xBB, 0xBF])) // UTF-8 BOM, as on Windows
             handle = h
+            lastSavedAt = Date()
             let local = Self.localFormatter("yyyy-MM-dd HH:mm:ss").string(from: start)
             let zone = Self.localFormatter("xxx").string(from: start)
-            append("# \(appLabel) session log · started \(local) local (\(zone)) · timestamps below are UTC\n")
+            append("# \(appLabel) session log · started \(local) local (\(zone)) · timestamps below are UTC · session \(sessionId)\(note)\n")
         } catch {
             lastError = error.localizedDescription
+            stoppedAt = Date()
             handle = nil
         }
+    }
+
+    /// After a write error: continues the session in a new file. Returns whether logging works again.
+    @discardableResult
+    func startNewFile() -> Bool {
+        queue.sync {
+            guard lastError != nil else { return }
+            lastError = nil
+            stoppedAt = nil
+            open(start: Date(), note: " (new file after a write error)")
+        }
+        return isActive
+    }
+
+    /// One line for the screen: where the log goes and when data last reached it, or why it stopped.
+    var statusText: String {
+        let time = Self.localFormatter("HH:mm:ss")
+        let saved = lastSavedAt.map { "last saved \(time.string(from: $0))" } ?? "nothing saved yet"
+        let name = fileURL.lastPathComponent
+        if let error = lastError {
+            return "STOPPED\(stoppedAt.map { " at \(time.string(from: $0))" } ?? ""): \(error) · \(saved) · \(name) is incomplete"
+        }
+        return isActive ? "Recording to \(name) · \(saved)" : "Closed · \(name) · \(saved)"
     }
 
     deinit {
@@ -91,8 +136,10 @@ final class SessionLogWriter {
             guard let self, let h = self.handle else { return }
             do {
                 try h.write(contentsOf: data)
+                self.lastSavedAt = Date()
             } catch {
                 self.lastError = error.localizedDescription
+                self.stoppedAt = Date()
                 try? h.close()
                 self.handle = nil
             }
