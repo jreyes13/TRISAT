@@ -11,6 +11,7 @@ before the tests run.
 | .NET Core (`trisat_win/Trisat.Core.Tests`, also run by `trisat_linux/TrisatLinux.sln`) | The `.csproj` copies `testdata/osnma/**` and `testdata/pvt/*.csv` next to the test assembly as `Fixtures/` |
 | Android (`trisat_android/src/test`) | `../testdata` or `testdata`, whichever exists (Gradle runs from the module or the root) |
 | Web certifier (`trisat_web/tests/test_trajectory.py`) | `ROOT_DIR / "testdata" / "osnma"` |
+| iOS/iPadOS/macOS (`trisat_ios/Tests`) | From the path of the test source |
 
 ## Inventory
 

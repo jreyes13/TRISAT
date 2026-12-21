@@ -120,3 +120,5 @@ jobs:
       - run: >
           xcodebuild -project trisat_ios/TRISAT.xcodeproj -scheme TRISAT
           -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Tests of the app's sources on macOS
+        run: swift test --package-path trisat_ios
