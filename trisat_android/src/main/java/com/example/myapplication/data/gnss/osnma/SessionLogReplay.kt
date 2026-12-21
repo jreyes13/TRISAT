@@ -171,6 +171,14 @@ data class ReplayUiState(
     /** A replay is on screen (playing, paused or at its end) and replaces the live OSNMA state. */
     val isRunning: Boolean get() = status == Status.PLAYING || status == Status.PAUSED || status == Status.FINISHED
 
+    /** The file describes its original clock. Playback always follows the recorded timestamps. */
+    val clockDescription: String
+        get() = if (log?.header?.endsWith(SessionLog.CLOCK_HEADER) == true) {
+            "Replay uses log time · Recorded source: Android wall clock · UTC uncertainty unknown"
+        } else {
+            "Replay uses log time · Original clock and UTC uncertainty unknown"
+        }
+
     val progress: Float
         get() {
             val l = log ?: return 0f

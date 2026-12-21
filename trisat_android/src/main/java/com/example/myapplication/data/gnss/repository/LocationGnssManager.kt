@@ -41,6 +41,7 @@ import com.example.myapplication.data.gnss.osnma.PhoneGalileoMeasurement
 import com.example.myapplication.data.gnss.osnma.PhoneRawxBuilder
 import com.example.myapplication.data.gnss.osnma.PvtProfile
 import com.example.myapplication.data.gnss.osnma.RawxEpoch
+import com.example.myapplication.data.gnss.osnma.ReceiptTiming
 import com.example.myapplication.data.gnss.osnma.ReferencePosition
 import com.example.myapplication.data.gnss.osnma.UbxRawxParser
 import com.example.myapplication.data.gnss.tle.Sgp4OrbitPropagator
@@ -306,7 +307,8 @@ class LocationGnssManager(private val context: Context) {
 
     private val gnssMeasurementsCallback = object : GnssMeasurementsEvent.Callback() {
         override fun onGnssMeasurementsReceived(event: GnssMeasurementsEvent) {
-            lastHardwareEventTime = System.currentTimeMillis()
+            val receipt = receiptTime(ReceiptTiming.Input.PHONE)
+            lastHardwareEventTime = receipt.wallMillis
             val clock = event.clock
             val clockTimeNanos = clock.timeNanos
             val discontinuity = clock.hardwareClockDiscontinuityCount
@@ -356,14 +358,14 @@ class LocationGnssManager(private val context: Context) {
                     timestampMillis = System.currentTimeMillis()
                 )
                 _gnssMeasurementsData.value = newMeas
-                feedPhonePseudoranges(event)
+                feedPhonePseudoranges(event, receipt)
                 reevaluateTrust(newMeasurements = newMeas)
             }
         }
     }
 
     /** Galileo pseudoranges of the phone's own chip for the OSNMA-authenticated position. */
-    private fun feedPhonePseudoranges(event: GnssMeasurementsEvent) {
+    private fun feedPhonePseudoranges(event: GnssMeasurementsEvent, receipt: ReceiptTiming) {
         val clock = event.clock
         if (!clock.hasFullBiasNanos()) return // the chip does not know GPS time yet
         val galileo = event.measurements
@@ -391,7 +393,8 @@ class LocationGnssManager(private val context: Context) {
         val reference = if (location.hasSatelliteFix && !location.isMock) {
             ReferencePosition(location.latitude, location.longitude, location.altitude) // Android altitude is ellipsoidal
         } else null
-        liveOsnma.onRawxEpoch(epoch, reference, phoneEpochText(epoch))
+        val uncertainty = if (clock.hasTimeUncertaintyNanos()) clock.timeUncertaintyNanos else null
+        liveOsnma.onRawxEpoch(epoch, reference, phoneEpochText(epoch), receipt.copy(gnssClockUncertaintyNanos = uncertainty))
     }
 
     private fun phoneEpochText(epoch: RawxEpoch): String =
@@ -733,17 +736,22 @@ class LocationGnssManager(private val context: Context) {
         reevaluateTrust()
     }
 
+    private fun receiptTime(input: ReceiptTiming.Input) =
+        ReceiptTiming(input, System.currentTimeMillis(), android.os.SystemClock.elapsedRealtimeNanos())
+
     private val gnssNavigationCallback = object : GnssNavigationMessage.Callback() {
         override fun onGnssNavigationMessageReceived(event: GnssNavigationMessage) {
             if (_receiverMode.value != GnssReceiverMode.INTERNAL_TLE) return
-            lastHardwareEventTime = System.currentTimeMillis()
+            val receipt = receiptTime(ReceiptTiming.Input.PHONE)
+            lastHardwareEventTime = receipt.wallMillis
             if (event.type == GnssNavigationMessage.TYPE_GAL_I) {
                 ingestGalileoInavPage(
                     svid = event.svid,
                     data = event.data,
                     submessageId = event.submessageId,
                     messageId = event.messageId,
-                    status = event.status
+                    status = event.status,
+                    receipt = receipt
                 )
             }
         }
@@ -754,7 +762,9 @@ class LocationGnssManager(private val context: Context) {
      * (UBX-RXM-SFRBX repacked to the same 29-byte layout): message list, diagnostics, GST check and
      * the Assisted OSNMA bitwise cross-check.
      */
-    private fun ingestGalileoInavPage(svid: Int, data: ByteArray, submessageId: Int, messageId: Int, status: Int) {
+    private fun ingestGalileoInavPage(
+        svid: Int, data: ByteArray, submessageId: Int, messageId: Int, status: Int, receipt: ReceiptTiming
+    ) {
                 _hasInavSupport.value = true
                 val hexString = data.joinToString("") { "%02X".format(it) }
                 val inavMsg = GalileoInavMessage(
@@ -784,7 +794,7 @@ class LocationGnssManager(private val context: Context) {
                     lastOsnmaSvid = if (osnmaOk) svid else diag.lastOsnmaSvid,
                     lastOsnma40Hex = if (osnmaOk) parsed.osnma40Hex else diag.lastOsnma40Hex
                 )
-                if (parsed != null) liveOsnma.onInavPage(parsed, hexString, inavMsg.timestampMillis)
+                if (parsed != null) liveOsnma.onInavPage(parsed, hexString, inavMsg.timestampMillis, receipt)
                 if (parsed != null && parsed.crcValid) {
                     val netGst = GstTime.fromUtcMillis(System.currentTimeMillis() + networkClockOffsetMillis)
                     if (parsed.decodedGst != null) {
@@ -832,15 +842,16 @@ class LocationGnssManager(private val context: Context) {
 
     private fun onUsbFrame(frame: ReceiverFrame) {
         if (_receiverMode.value != GnssReceiverMode.EXTERNAL_HARDWARE) return
+        val receipt = receiptTime(ReceiptTiming.Input.USB)
         synchronized(externalLock) {
             when (frame) {
                 is ReceiverFrame.Ubx -> {
                     if (frame.msgClass != UbxProtocol.CLASS_RXM) return
                     when (frame.msgId) {
-                        UbxProtocol.ID_RXM_SFRBX -> SfrbxDecoder.decodeGalileo(frame.payload)?.let { ingestExternalPage(it) }
+                        UbxProtocol.ID_RXM_SFRBX -> SfrbxDecoder.decodeGalileo(frame.payload)?.let { ingestExternalPage(it, receipt) }
                         UbxProtocol.ID_RXM_RAWX -> UbxRawxParser.parsePayload(frame.payload, System.currentTimeMillis())?.let {
                             liveOsnma.onRawxEpoch(
-                                it, externalReference, OsnmaHex.encode(UbxProtocol.build(frame.msgClass, frame.msgId, frame.payload))
+                                it, externalReference, OsnmaHex.encode(UbxProtocol.build(frame.msgClass, frame.msgId, frame.payload)), receipt
                             )
                         }
                     }
@@ -854,19 +865,20 @@ class LocationGnssManager(private val context: Context) {
     private fun onUdpSentence(sentence: String) {
         if (_receiverMode.value != GnssReceiverMode.EXTERNAL_HARDWARE) return
         if (usbReceiver.state.value.status == UsbReceiverStatus.STREAMING) return
+        val receipt = receiptTime(ReceiptTiming.Input.UDP)
         synchronized(externalLock) {
             if (GalinavSentence.isGalinav(sentence)) {
-                GalinavSentence.parse(sentence)?.let { ingestExternalPage(it) }
+                GalinavSentence.parse(sentence)?.let { ingestExternalPage(it, receipt) }
             } else {
                 ingestExternalNmea(sentence, PROVIDER_UDP)
             }
         }
     }
 
-    private fun ingestExternalPage(page: SfrbxGalileoPage) {
+    private fun ingestExternalPage(page: SfrbxGalileoPage, receipt: ReceiptTiming) {
         if (!page.isE1) return // E5b-I pages carry no OSNMA
         val android228 = GalileoINavBitParser.sfrbxWordsToAndroid228(page.words) ?: return
-        ingestGalileoInavPage(svid = page.svid, data = android228, submessageId = 0, messageId = 0, status = 0)
+        ingestGalileoInavPage(svid = page.svid, data = android228, submessageId = 0, messageId = 0, status = 0, receipt = receipt)
     }
 
     private fun ingestExternalNmea(sentence: String, provider: String) {

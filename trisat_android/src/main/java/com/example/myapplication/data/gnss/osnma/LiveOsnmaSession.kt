@@ -149,9 +149,11 @@ class LiveOsnmaSession(
     }
 
     /** One live Galileo E1-B I/NAV page; [payloadHex] is the page as received, for the log. */
-    fun onInavPage(page: ParsedGalileoINavPage, payloadHex: String, receivedAtMillis: Long) = synchronized(lock) {
+    fun onInavPage(
+        page: ParsedGalileoINavPage, payloadHex: String, receivedAtMillis: Long, receipt: ReceiptTiming? = null
+    ) = synchronized(lock) {
         hasPages = true
-        log.write("INAV", SessionLog.inavLine(page, payloadHex), receivedAtMillis)
+        log.writeMeasurement("INAV", SessionLog.inavLine(page, payloadHex), receivedAtMillis, receipt)
         verifier.ingest(page, receivedAtMillis)
         _state.value = _state.value.copy(
             firstPageAtMillis = _state.value.firstPageAtMillis ?: receivedAtMillis, lastPageAtMillis = receivedAtMillis
@@ -160,9 +162,11 @@ class LiveOsnmaSession(
     }
 
     /** One epoch of pseudoranges. [rawText] is what the log keeps, so that fixes can be recomputed offline. */
-    fun onRawxEpoch(epoch: RawxEpoch, reference: ReferencePosition?, rawText: String) = synchronized(lock) {
+    fun onRawxEpoch(
+        epoch: RawxEpoch, reference: ReferencePosition?, rawText: String, receipt: ReceiptTiming? = null
+    ) = synchronized(lock) {
         val at = epoch.receivedAtMillis
-        log.write("RAWX", rawText, at)
+        log.writeMeasurement("RAWX", rawText, at, receipt)
         val state = _state.value.copy(rawxEpochs = _state.value.rawxEpochs + 1)
         val authenticated = verifier.authenticatedEphemerides()
         if (authenticated.isEmpty()) {

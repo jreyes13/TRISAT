@@ -12,6 +12,16 @@ import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/** App callback time, separate from both the measurement epoch and the time of writing. */
+data class ReceiptTiming(
+    val input: Input,
+    val wallMillis: Long,
+    val elapsedNanos: Long,
+    val gnssClockUncertaintyNanos: Double? = null
+) {
+    enum class Input { PHONE, USB, UDP }
+}
+
 /**
  * Per-session text log in the format shared by every TRISAT platform (`SessionLogWriter.swift`,
  * `Trisat.Core/Services/SessionLogWriter.cs`), read by the web Log Analyzer.
@@ -47,7 +57,7 @@ class SessionLog(
             if (file.length() == 0L) out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())) // UTF-8 BOM, as on Windows
             val start = Date(startMillis)
             val zone = local("Z").format(start).let { it.take(3) + ":" + it.drop(3) }
-            emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(start)} local ($zone) · timestamps below are UTC\n")
+            emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(start)} local ($zone) · timestamps below are UTC · $CLOCK_HEADER\n")
             out?.flush()
         }
         // At most two seconds are lost if the app is killed
@@ -56,6 +66,20 @@ class SessionLog(
 
     fun write(category: String, message: String, atMillis: Long = System.currentTimeMillis()) {
         execute { emit("${utc.format(Date(atMillis))} [$category] $message\n") }
+    }
+
+    /** Keep the measurement and its optional timing record adjacent even with concurrent writers. */
+    internal fun writeMeasurement(category: String, message: String, atMillis: Long, receipt: ReceiptTiming?) {
+        if (receipt == null) return write(category, message, atMillis)
+        execute {
+            val stamp = utc.format(Date(atMillis))
+            val uncertainty = receipt.gnssClockUncertaintyNanos?.takeIf {
+                category == "RAWX" && receipt.input == ReceiptTiming.Input.PHONE && it.isFinite() && it >= 0
+            }
+            emit("$stamp [$category] $message\n")
+            emit("$stamp [TIMING] $category input=${receipt.input} callbackUnixMs=${receipt.wallMillis} " +
+                "elapsedRealtimeNs=${receipt.elapsedNanos} gnssClockUncertaintyNs=${uncertainty ?: "unknown"}\n")
+        }
     }
 
     fun close() {
@@ -110,6 +134,7 @@ class SessionLog(
     }
 
     companion object {
+        internal const val CLOCK_HEADER = "source=android_wall utcUncertaintyMs=unknown"
         private const val FLUSH_SECONDS = 2L
         private const val MAX_TOTAL_BYTES = 200L * 1024 * 1024
         private const val LOCAL_TIME = "yyyy-MM-dd HH:mm:ss"

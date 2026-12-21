@@ -525,6 +525,7 @@ fun SessionLogReplayCard(
                 (if (log.skippedSimulated > 0) " · ${log.skippedSimulated} simulated pages left out" else "") +
                 if (log.unreadable > 0) " · ${log.unreadable} unreadable lines" else ""
         )
+        Note(state.clockDescription)
         if (status == ReplayUiState.Status.READY && log.durationMillis > 0) {
             var offset by remember(state.fileName) { mutableFloatStateOf(state.startOffsetMillis.toFloat()) }
             Text(
