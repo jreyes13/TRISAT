@@ -44,7 +44,7 @@ struct RfInterferenceCard: View {
                     .font(.tCaption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Relative, uncalibrated dB against the baseline learned at connection. The RTL-SDR only watches the RF band; the authenticated position comes from the u-blox receiver.")
+                Text("Relative, uncalibrated dB against the baseline learned at connection. The RTL-SDR only watches the RF band: it never authenticates anything, and the position comes from the GNSS receiver.")
                     .font(.tCaption2)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -76,7 +76,7 @@ struct RfInterferenceSettingsSection: View {
                     Text("RTL-SDR Interference Monitor (rtl_tcp)")
                         .font(.tSubheadline)
                         .fontWeight(.bold)
-                    Text("On iPad: run RTLBridge with its rtl_tcp server on, then connect to 127.0.0.1:1234")
+                    Text("Works in any mode, with or without the u-blox. On iPad: run RTLBridge with its rtl_tcp server on, then connect to 127.0.0.1:1234")
                         .font(.tCaption2)
                         .foregroundColor(.secondary)
                 }

@@ -182,6 +182,14 @@ struct ThreatAnalysisView: View {
             .background(Color.gray.opacity(0.1))
             .cornerRadius(12)
 
+            // The RTL-SDR monitor measures the RF band itself, so it is shown even without GNSS telemetry
+            // (RTL-SDR plugged in alone). It never feeds the position or the OSNMA status.
+            if rfMonitor.isConnected {
+                RfInterferenceCard(monitor: rfMonitor)
+                    .frame(maxWidth: 640)
+                    .padding(.horizontal, 16)
+            }
+
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -86,6 +86,12 @@ struct SettingsView: View {
 
                 // Quick Diagnostics & About (Stacked vertically)
                 VStack(spacing: 12) {
+                    // RTL-SDR interference monitor: independent of the operating mode, so it works with the
+                    // RTL-SDR alone or next to the u-blox receiver.
+                    RfInterferenceSettingsSection(monitor: rfMonitor)
+                        .padding(12)
+                        .background(Color.gray.opacity(0.08))
+                        .cornerRadius(12)
                     OsnmaTrustAnchorsCard(viewModel: viewModel)
                     SessionReplayCard(replayer: viewModel.logReplayer, viewModel: viewModel)
                     osnmaSection
@@ -285,10 +291,6 @@ struct SettingsView: View {
 
             Divider()
             #endif
-
-            RfInterferenceSettingsSection(monitor: rfMonitor)
-
-            Divider()
 
             HStack {
                 Image(systemName: "antenna.radiowaves.left.and.right")

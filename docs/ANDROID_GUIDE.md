@@ -87,8 +87,8 @@ Join the `TRISAT-GNSS` network (stay connected when Android warns that there is 
 Receiver (USB / Wi-Fi)**. The ESP32 card shows the sender (`192.168.4.1`) and counters. A USB receiver takes
 priority while it delivers data: the USB card shows **RECEIVING**, or **NO DATA** when the link is open but silent,
 with the age of the last frame. After 5 s of USB silence the Wi-Fi receiver is used instead, and USB takes over again
-when its data returns; each change of source resets the signal state, so the two receivers are never mixed (since
-2.6.1, audit F24). Details and limits: [`USER_MANUAL.md`](USER_MANUAL.md) §5, "ESP32 bridge over Wi-Fi (Android)".
+when its data returns; each change of source resets the signal state, so the two receivers are never mixed (builds
+from 2026-12-21, audit F24). Details and limits: [`USER_MANUAL.md`](USER_MANUAL.md) §5, "ESP32 bridge over Wi-Fi (Android)".
 
 ## 4. Load the public key
 
