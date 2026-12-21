@@ -105,6 +105,18 @@ public sealed class GalileoPvtSolver
             obs = candidates.Select(c => (c.Eph, c.E1.PseudorangeM, c.E1.PseudorangeStdevM)).ToList();
         }
 
+        // Audit F27: when too few iono-free combinations are good enough but E1 alone has four, use E1 (the fix's mode
+        // then says it has no ionospheric correction) instead of returning no fix.
+        if (mode == AuthenticatedPvtMode.DualFrequencyIonoFree && obs.Count(o => o.Sigma <= MaxPseudorangeSigmaM) < 4)
+        {
+            var e1Only = candidates.Select(c => (c.Eph, c.E1.PseudorangeM, c.E1.PseudorangeStdevM)).ToList();
+            if (e1Only.Count(o => o.PseudorangeStdevM <= MaxPseudorangeSigmaM) >= 4)
+            {
+                mode = AuthenticatedPvtMode.SingleFrequencyE1NoIono;
+                obs = e1Only;
+            }
+        }
+
         if (obs.Count < 4)
         {
             reason = excluded.Count > 0

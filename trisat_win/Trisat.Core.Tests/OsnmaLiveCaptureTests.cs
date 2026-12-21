@@ -233,6 +233,38 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Audit F27 (B4-05), as on Android: four satellites also give E5b but one E5b range is poor, so only three
+    /// iono-free combinations are usable; the six E1 ranges still give a fix, labelled E1 without iono model.
+    /// </summary>
+    [Fact]
+    public void PoorE5b_FallsBackToAnE1FixInsteadOfNoFix()
+    {
+        var auth = ReplayPhoneSession(capture: "s22_zedf9p_e1b_inav_slowmac.csv").Verifier.GetAuthenticatedEphemerides();
+        var place = (Lat: 30.0, Lon: 40.0, H: 250.0);
+        double tRx = auth.Values.Max(a => a.Ephemeris.Toe) + 600;
+        var all = SyntheticMeasurements(auth, place, tRx, 0, _ => 40);
+        var svids = all.Select(m => m.SvId).Distinct().OrderBy(v => v).ToList();
+        Assert.Equal(6, svids.Count);
+        var withE5b = svids.Take(4).ToList();
+        var meas = all
+            .Where(m => m.SigId == 0 || withE5b.Contains(m.SvId))
+            .Select(m => m.SigId == 5 && m.SvId == withE5b[0] ? m with { PseudorangeStdevM = 100 } : m)
+            .ToList();
+        var epoch = new RawxEpoch(tRx, 1424 + 1024, 18, true, meas, DateTimeOffset.UtcNow);
+
+        var fix = new GalileoPvtSolver().Solve(epoch, auth, receiverReference: null, out var reason);
+        Assert.True(fix is not null, reason);
+        Assert.Equal(AuthenticatedPvtMode.SingleFrequencyE1NoIono, fix!.Mode);
+        Assert.Equal(svids, fix.UsedSvids.OrderBy(v => v));
+
+        var good = all.Where(m => m.SigId == 0 || withE5b.Contains(m.SvId)).ToList();
+        var dual = new GalileoPvtSolver().Solve(new RawxEpoch(tRx, 1424 + 1024, 18, true, good, DateTimeOffset.UtcNow),
+            auth, receiverReference: null, out reason);
+        Assert.True(dual is not null, reason);
+        Assert.Equal(AuthenticatedPvtMode.DualFrequencyIonoFree, dual!.Mode);
+    }
+
+    /// <summary>
     /// Audit B4-01/B4-02 sweep, as on Android: the six ephemerides of the slow-MAC capture seen from a synthetic place
     /// where all six are up (30 N, 40 E, 250 m); every set of 5 and 6 satellites, one E1 range pushed by +-100 m. A fix
     /// that would be shown green must not be more than 100 m off after the solver removed a satellite.
