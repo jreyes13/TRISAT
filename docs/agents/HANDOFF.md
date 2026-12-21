@@ -9,6 +9,29 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Windows Cockpit tab and themes (step 2 of the desktop port)
+
+- **What changed:** `trisat_win/Trisat.Win` now matches Linux. Tabs Cockpit · Signal · Threats · SDR & SBF Tools · Settings. Cockpit tab (`MainWindow.xaml`): map with a Night dimming layer, position, DOP; speed and signal ring (`Controls/SpeedSignalRingControl.cs`, WPF port of the Linux control), OSNMA start lights card, constellation matrix; square sky plot (`Controls/SquareSideConverter.cs`); five tiles. View model: RMC speed and course, last receiver fix time, GST RMS, `RefreshCockpit` (same rules as Linux: no lamps for simulated data, STANDBY for TLE and device location; lamp logic in `Trisat.Core/Models/AuthenticationLights.cs`). Themes: `TrisatThemes.cs` swaps `Themes/Palette.Dark|Day|Night.xaml` (same keys and values as Linux) at run time; Auto reads `AppsUseLightTheme` and follows Windows changes; choice saved in `%APPDATA%\trisat\theme`; the title bar is light only in Day. Every fixed colour in `MainWindow.xaml` and `Themes/DarkAerospaceTheme.xaml` is now a palette key used with `DynamicResource`. `OsnmaBadgePalette` reads the palette; sky plot and signal bars redraw on theme change (red constellation colours in Night). `docs/WINDOWS_GUIDE.md` and `docs/LINUX_GUIDE.md`: status boxes and tab names.
+- **Verified:** `dotnet test trisat_win/Trisat.Core.Tests` 54/54 and `trisat_linux/TrisatLinux.sln` 9 + 54 on the Mac. The `Trisat.Win` C# compiles against the cached WPF 8.0 reference assemblies (scratch project; the WinRT/serial services stubbed). The XAML files are well-formed XML and every `DynamicResource` key exists in the palettes.
+- **Not verified:** XAML compilation (the Homebrew SDK has no WindowsDesktop SDK) and any run on Windows. First thing on a Windows machine: `dotnet build trisat_win/TrisatWin.sln`, open each tab in each theme, connect the ZED-F9P.
+- **Follow-ups:** `MiniMapControl` overlays keep their dark colours in every theme (readable on map tiles); `AdaptiveScrollViewer` is no longer used by the Cockpit tab.
+
+### 2026-12-21 · Claude Code · Linux Cockpit tab (step 1 of the desktop port)
+
+- **Core:** `NmeaParser.TryParseRmc` (speed m/s, course) and `Models/AuthenticationLights.cs` (start lights, same rules as Android/iOS; no KROOT percent on desktop yet; `Standby()` for TLE / device location). Tests in `AuthenticationLightsTests.cs`.
+- **Linux:** first tab is now **Cockpit** (tabs: Cockpit · Signal · Threats · SDR & SBF Tools · Settings). Three columns: map + position + DOP · speed and signal ring (`Controls/SpeedSignalRingControl.cs`) + OSNMA lights card + constellation matrix · sky view; full-width tile row (speed, TRK, ALT, accuracy, sats in fix). Ring shows no satellites for the TLE sky (predicted, not tracked); OSNMA card shows STANDBY with unlit lamps in TLE / device-location modes and no lamps for simulated data.
+- **Dev aid:** `TRISAT_SNAPSHOT=/path.png` (+ `_TAB`, `_SIZE`, `_MODE`, `_TEST=1`) makes the window save a PNG of itself and close (`MainWindow.axaml.cs`).
+- **Verified:** `dotnet test trisat_linux/TrisatLinux.sln` (9 + 54) on macOS; snapshots at 1600×1000 with no source, TLE simulation and the simulated test stream.
+- **Themes (same day):** header button cycles Auto · Day · Dark · Night, saved in `$XDG_CONFIG_HOME/trisat/theme` (`TrisatThemes.cs`). One palette per theme in `Themes/DarkAerospaceTheme.axaml` (`ThemeDictionaries`; Night is a custom `ThemeVariant` that inherits Dark); every fixed colour in `MainWindow.axaml` now uses a meaning key with `DynamicResource` (Good, Warn, Alert, Info, Computed, CyanAccent, *Bg). Sky plot, signal bars, ring and the position strip read the palette; Night dims the map tiles with a red overlay. Start lights keep their real colours in every theme.
+- **Not done / not verified:** narrow-window layout, a real receiver, a Linux desktop (Auto follows the system theme only where Avalonia can read it). Windows not ported yet.
+
+### 2026-12-20 · Claude Code · .NET 8 SDK on the maintainer's Mac; C# 12 build fix
+
+- **Installed:** .NET 8 SDK 8.0.134 via Homebrew (`brew install dotnet@8`, keg-only). Use it with `export DOTNET_ROOT=/opt/homebrew/opt/dotnet@8/libexec PATH=/opt/homebrew/opt/dotnet@8/bin:$PATH`.
+- **Fixed:** `Split(['\r', '\n'], …)` is ambiguous in C# 12 (SDK 8: CS0121 between `char[]` and `string`), so `Trisat.Core` did not build there. Replaced with `new[] { '\r', '\n' }` in `UdpTelemetryService.cs`, `TleService.cs`, `WindowsBleService.cs`, `LinuxBleService.cs`. No behaviour change.
+- **Verified:** `dotnet test` Trisat.Core.Tests 48/48 and `trisat_linux/TrisatLinux.sln` 9/9 + 48/48 on macOS.
+- **Not possible here:** building `Trisat.Win` (WPF). The Homebrew SDK has no `Microsoft.NET.Sdk.WindowsDesktop`; it needs Microsoft's official SDK (with `-p:EnableWindowsTargeting=true`) or a Windows PC.
+
 ### 2026-12-20 · Claude Code · Agreed mockup in code: themes, speed and signal ring, map functions, tab names (Android, iOS/macOS)
 
 - **Design:** mockup canvas agreed with the maintainer (map first, then a double ring for speed and signal, then compass and horizon; themes Auto/Day/Dark/Night; map with Maps, Record, Go to POI; desktop with more weight on constellations and precision).

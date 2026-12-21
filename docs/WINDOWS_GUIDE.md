@@ -10,6 +10,10 @@ the Assisted OSNMA API are in [`trisat_win/README.md`](../trisat_win/README.md) 
 >   own fix, with 4 SVs on an obstructed terrace.
 > - **Not compiled or tested since 2026-12-15:** dummy tags (COP = 0), page-level KROOT collection, the "is my position
 >   authenticated?" strip and ADKD 12 (slow MAC) tags were written on a Mac without .NET. Run `dotnet test` first.
+> - **Cockpit and themes (2026-12-21):** tabs are now Cockpit · Signal · Threats · SDR & SBF Tools · Settings, with the
+>   speed and signal ring, the OSNMA start lights and the five tiles, as on Linux, Android and iOS. The header **Theme**
+>   button cycles Auto (follows Windows) · Day · Dark · Night (red). The C# compiled on a Mac against the WPF reference
+>   assemblies; the XAML was **not** compiled and the app was **not** run on Windows yet.
 > - No Windows build is published on the website yet (`release-info.json` has `"windows": null`): build from source.
 
 ## 1. Requirements
@@ -38,7 +42,7 @@ Or open `trisat_win\TrisatWin.sln` in Visual Studio and press F5.
 
 1. Plug in the ZED-F9P. Windows installs its USB CDC driver by itself; the receiver appears as a `COM` port (Device
    Manager → Ports).
-2. Tab **Settings & Hardware**: set **Mode 1 · External Hardware (COM / BLE / UDP)**.
+2. Tab **Settings**: set **Mode 1 · External Hardware (COM / BLE / UDP)**.
 3. Under **WINDOWS USB / HARDWARE SERIAL PORTS (COM*)**: **Refresh**, pick the port, and connect. Keep
    **Auto-configure u-blox ZED-F9P (NMEA + UBX-RXM-SFRBX)** ticked: TRISAT then enables NMEA, `UBX-RXM-SFRBX` and
    `UBX-RXM-RAWX`. **Configure ZED-F9P** sends it again; **ZED-F9P Factory Reset** erases the receiver's saved settings.
@@ -52,7 +56,7 @@ BLE (**Connect Selected BLE**; paced, so OSNMA is incomplete) or over Wi-Fi (UDP
 
 1. Download the current **Public Key** and **Merkle Tree** XML files from the Galileo Service Centre (or the website's
    **Downloads** tab, which mirrors them).
-2. Tab **Threat Analysis** → **Load Public Key Files**, and pick both files.
+2. Tab **Threats** → **Load Public Key Files**, and pick both files.
 3. TRISAT accepts the public key only if it is a leaf of the Merkle tree. Unlike Android and Apple, the Windows app has
    **no built-in Merkle root**, so the trust comes from where you got the files: download them from the GSC.
 4. The paths are remembered in `%LOCALAPPDATA%\TRISAT\euspa_keys.json` and loaded again at the next start.
@@ -62,11 +66,11 @@ local public key. See [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUIDE.md).
 
 ## 5. Reach the authenticated position
 
-1. Antenna outside with a clear sky view. Optionally **Sync SNTP / GST Clock** in **Threat Analysis**: TESLA keys are
+1. Antenna outside with a clear sky view. Optionally **Sync SNTP / GST Clock** in **Threats**: TESLA keys are
    refused when the receiver time and network time differ by more than 30 s.
-2. **Threat Analysis** shows `AUTHENTICATED (LIVE)` once a tag verifies with a key that chains to a signed DSM-KROOT;
+2. **Threats** shows `AUTHENTICATED (LIVE)` once a tag verifies with a key that chains to a signed DSM-KROOT;
    the event list shows KROOT, keys, tags and ephemerides.
-3. **Dashboard → OSNMA-authenticated position (Galileo)** shows the fix: E1+E5b iono-free with 4 dual-frequency SVs,
+3. **Cockpit → OSNMA-authenticated position (Galileo)** shows the fix: E1+E5b iono-free with 4 dual-frequency SVs,
    otherwise E1 only; 4 authenticated SVs with E1 C/N0 ≥ 35 dB-Hz and pseudorange sigma ≤ 2 m. With 5 or more SVs a
    residual check excludes a faulty one. The threshold is fixed at 35 dB-Hz on Windows.
 

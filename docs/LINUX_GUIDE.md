@@ -8,6 +8,10 @@ and position engine (`Trisat.Core`) with Windows. Architecture: [`trisat_linux/R
 > - **Not tested live on Linux:** no Linux session has verified a DSM-KROOT or produced an authenticated fix. The
 >   RAWX reading and the authenticated position were added on 2026-12-15 without a compiler (no .NET on the Mac used):
 >   run `dotnet test trisat_linux/TrisatLinux.sln` first.
+> - **Cockpit and themes (2026-12-21):** tabs are now Cockpit · Signal · Threats · SDR & SBF Tools · Settings, with the
+>   speed and signal ring, the OSNMA start lights and the five tiles. The header **Theme** button cycles Auto · Day ·
+>   Dark · Night (red), saved in `~/.config/trisat/theme`. Built and checked with window snapshots on macOS (.NET 8),
+>   not yet on a Linux desktop.
 > - The engine is the same as on Windows, where it reached an authenticated fix live (see
 >   [`WINDOWS_GUIDE.md`](WINDOWS_GUIDE.md)).
 
@@ -45,7 +49,7 @@ Install as a desktop app (`~/.local/bin/trisat` and an Application Menu entry):
 
 1. Plug in the ZED-F9P. It appears as `/dev/ttyACM*` (also under `/dev/serial/by-id/`). TRISAT identifies it from
    sysfs (VID `1546`).
-2. Tab **Settings & Hardware**: set **Mode 1 · External Hardware (/dev/tty* / BLE / UDP)**.
+2. Tab **Settings**: set **Mode 1 · External Hardware (/dev/tty* / BLE / UDP)**.
 3. **Refresh**, pick the port and connect. **Configure ZED-F9P** enables NMEA, `UBX-RXM-SFRBX` and `UBX-RXM-RAWX`;
    **ZED-F9P Factory Reset** erases the receiver's saved settings.
 4. Optional: **Relay TTY Stream to Wi-Fi UDP :9090** for phones and tablets on the same network.
@@ -56,14 +60,14 @@ incomplete) or over Wi-Fi (UDP `:9090`).
 ## 5. Load the public key
 
 Download the current **Public Key** and **Merkle Tree** XML files from the Galileo Service Centre (or the website's
-**Downloads** tab). Tab **Threat Analysis** → **Load Public Key Files**, pick both files. The public key must be a leaf
+**Downloads** tab). Tab **Threats** → **Load Public Key Files**, pick both files. The public key must be a leaf
 of the Merkle tree; there is no built-in Merkle root, so get the files from the GSC. Linux does **not** remember the
 files: load them again at every start. See [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUIDE.md).
 
 ## 6. Reach the authenticated position
 
 Same rules as Windows: antenna outside; keep the clock synchronised (NTP) because TESLA keys are refused beyond 30 s;
-**Threat Analysis** shows `AUTHENTICATED (LIVE)`; the **Dashboard** shows the Galileo-only position from authenticated
+**Threats** shows `AUTHENTICATED (LIVE)`; the **Cockpit** shows the Galileo-only position from authenticated
 ephemerides and RAWX pseudoranges once 4 authenticated SVs have E1 C/N0 ≥ 35 dB-Hz. The status strip says whether the
 position is authenticated right now and, if not, why.
 
