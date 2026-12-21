@@ -20,6 +20,7 @@ from certifier import (
     build_certificate_pdf,
     build_trajectory_pdf,
     canonical_sha256,
+    describe_signature,
     generate_csv_code,
     normalize_pdf_lang,
     sign_pdf_pades,
@@ -52,6 +53,10 @@ POSITION_SOURCE_TRAJECTORY_LABEL = (
 
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
+# Audit F13/F14: every PDF variant (code, language, demo label) is registered once with the hash, date and
+# signature details of that exact file. Lookups give those registered values and check the stored copy against them.
+PDF_RENDERER_VERSION = "2026-12-21"
+
 
 def get_db() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
@@ -79,6 +84,23 @@ def init_db() -> None:
                 pdf_sha256 TEXT NOT NULL,
                 signature_info TEXT NOT NULL,
                 issued_at_utc TEXT NOT NULL
+            )
+            """
+        )
+        # hash_source: "issued" when the hash was taken as the file was made; "first_lookup" for a file stored
+        # before this registry existed whose issue hash was not kept (its date is the file's modification time).
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pdf_variants (
+                csv_code TEXT NOT NULL,
+                variant TEXT NOT NULL,
+                lang TEXT NOT NULL,
+                renderer_version TEXT NOT NULL,
+                pdf_sha256 TEXT NOT NULL,
+                signature_info TEXT NOT NULL,
+                created_at_utc TEXT NOT NULL,
+                hash_source TEXT NOT NULL,
+                PRIMARY KEY (csv_code, variant)
             )
             """
         )
@@ -167,44 +189,160 @@ def _render_and_sign_pdf(
 
 
 def _sig_sidecar(pdf_path: Path) -> Path:
+    """Signature details next to a language file (2026-12-18 to 2026-12-21); read only for older files."""
     return pdf_path.with_suffix(".sig.json")
 
 
-def _write_lang_pdf(pdf_path: Path, pdf_bytes: bytes, sig_info: dict[str, Any]) -> None:
-    """Store a language variant with the signature details of that exact file."""
-    pdf_path.write_bytes(pdf_bytes)
-    _sig_sidecar(pdf_path).write_text(json.dumps(sig_info), encoding="utf-8")
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _get_or_create_lang_pdf(row: sqlite3.Row, lang: str, base_url: str) -> tuple[Path, str, dict[str, Any]]:
+def _variant_key(lang: str, demo: bool) -> str:
+    return f"{lang}_demo" if demo else lang
+
+
+def _variant_path(code: str, variant: str) -> Path:
+    return STORAGE_DIR / f"{code}_{variant}.pdf"
+
+
+def _register_variant(
+    code: str,
+    variant: str,
+    lang: str,
+    pdf_sha256: str,
+    sig_info: dict[str, Any],
+    created_at_utc: str,
+    hash_source: str,
+    renderer_version: str = PDF_RENDERER_VERSION,
+) -> None:
+    """Record a variant once; a later call for the same variant never changes what was recorded."""
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO pdf_variants (
+                csv_code, variant, lang, renderer_version, pdf_sha256, signature_info, created_at_utc, hash_source
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (code, variant, lang, renderer_version, pdf_sha256, json.dumps(sig_info), created_at_utc, hash_source),
+        )
+
+
+def _store_new_variant(code: str, variant: str, lang: str, pdf_bytes: bytes, sig_info: dict[str, Any],
+                       created_at_utc: str) -> bool:
+    """Write and register a freshly made file; False when another request already wrote this variant."""
+    try:
+        with open(_variant_path(code, variant), "xb") as fh:
+            fh.write(pdf_bytes)
+    except FileExistsError:
+        return False
+    _register_variant(code, variant, lang, hashlib.sha256(pdf_bytes).hexdigest(), sig_info, created_at_utc, "issued")
+    return True
+
+
+def _variant_view(vrow: sqlite3.Row) -> dict[str, Any]:
+    path = _variant_path(vrow["csv_code"], vrow["variant"])
+    data = path.read_bytes() if path.exists() else None
+    stored = hashlib.sha256(data).hexdigest() if data is not None else None
+    integrity = "MISSING" if stored is None else ("MATCH" if stored == vrow["pdf_sha256"] else "MISMATCH")
+    sig_info = json.loads(vrow["signature_info"])
+    return {
+        "path": path,
+        "variant": vrow["variant"],
+        "lang": vrow["lang"],
+        "pdf_sha256": vrow["pdf_sha256"],
+        "stored_sha256": stored,
+        "integrity": integrity,
+        "signature": sig_info,
+        "signature_label": describe_signature(sig_info, data if integrity == "MATCH" else None),
+        "created_at_utc": vrow["created_at_utc"],
+        "hash_source": vrow["hash_source"],
+        "renderer_version": vrow["renderer_version"],
+    }
+
+
+def _get_or_create_variant(row: sqlite3.Row, lang: str, base_url: str) -> dict[str, Any]:
     code = row["csv_code"]
     norm_lang = normalize_pdf_lang(lang)
     evidence = json.loads(row["evidence_json"])
     demo = _is_demo(evidence, row["session_id"])
     if demo:
         # Demos issued before the DEMO label existed still have unlabelled PDFs on disk:
-        # always serve a freshly labelled, unsigned demo file instead.
+        # their variants are separate, freshly labelled, unsigned demo files.
         evidence["demo"] = True
-        lang_pdf_path = STORAGE_DIR / f"{code}_{norm_lang}_demo.pdf"
-    else:
-        lang_pdf_path = STORAGE_DIR / f"{code}_{norm_lang}.pdf"
-    if lang_pdf_path.exists():
-        data = lang_pdf_path.read_bytes()
-        sidecar = _sig_sidecar(lang_pdf_path)
-        sig_info = (
-            json.loads(sidecar.read_text(encoding="utf-8"))
-            if sidecar.exists()
-            else json.loads(row["signature_info"])
-        )
-        return lang_pdf_path, hashlib.sha256(data).hexdigest(), sig_info
+    variant = _variant_key(norm_lang, demo)
+    path = _variant_path(code, variant)
 
-    verify_root = (evidence.get("verify_base_url") or f"{base_url.rstrip('/')}/verify").rstrip("/")
-    verify_url = f"{verify_root}/{code}"
-    signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
-        evidence, code, verify_url, row["evidence_sha256"], norm_lang
-    )
-    _write_lang_pdf(lang_pdf_path, signed_pdf, sig_info)
-    return lang_pdf_path, pdf_sha256, sig_info
+    for _ in range(2):
+        with get_db() as conn:
+            vrow = conn.execute(
+                "SELECT * FROM pdf_variants WHERE csv_code = ? AND variant = ?", (code, variant)
+            ).fetchone()
+        if vrow is not None:
+            return _variant_view(vrow)
+        if path.exists():
+            # A file stored before the registry existed: keep the issue hash when it is the issued file
+            data = path.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            if digest == row["pdf_sha256"]:
+                _register_variant(code, variant, norm_lang, digest, json.loads(row["signature_info"]),
+                                  row["issued_at_utc"], "issued", "before-2026-12-21")
+            else:
+                sidecar = _sig_sidecar(path)
+                sig_info = (
+                    json.loads(sidecar.read_text(encoding="utf-8"))
+                    if sidecar.exists()
+                    else {"signed": None, "mode": "UNKNOWN"}
+                )
+                mtime = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                _register_variant(code, variant, norm_lang, digest, sig_info, mtime, "first_lookup", "before-2026-12-21")
+            continue
+        verify_root = (evidence.get("verify_base_url") or f"{base_url.rstrip('/')}/verify").rstrip("/")
+        pdf_bytes, sig_info, _ = _render_and_sign_pdf(
+            evidence, code, f"{verify_root}/{code}", row["evidence_sha256"], norm_lang
+        )
+        _store_new_variant(code, variant, norm_lang, pdf_bytes, sig_info, _utc_now())
+    raise HTTPException(status_code=500, detail="The PDF variant could not be registered.")
+
+
+def _variant_summaries(code: str) -> list[dict[str, Any]]:
+    """Every registered variant of a code, so a file in another language is recognised, not reported as altered."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT variant, lang, pdf_sha256, created_at_utc, hash_source, signature_info FROM pdf_variants "
+            "WHERE csv_code = ? ORDER BY created_at_utc, variant",
+            (code,),
+        ).fetchall()
+    return [
+        {
+            "variant": r["variant"],
+            "lang": r["lang"],
+            "pdf_sha256": r["pdf_sha256"],
+            "created_at_utc": r["created_at_utc"],
+            "hash_source": r["hash_source"],
+            "signed": json.loads(r["signature_info"]).get("signed"),
+        }
+        for r in rows
+    ]
+
+
+def _variant_fields(row: sqlite3.Row, v: dict[str, Any]) -> dict[str, Any]:
+    """Fields of the verify response that describe the PDF variant served for this lookup."""
+    return {
+        "pdf_sha256": v["pdf_sha256"],
+        "pdf_lang": v["lang"],
+        "pdf_variant": {
+            "variant": v["variant"],
+            "lang": v["lang"],
+            "created_at_utc": v["created_at_utc"],
+            "hash_source": v["hash_source"],
+            "renderer_version": v["renderer_version"],
+            "stored_copy": v["integrity"],
+        },
+        "pdf_variants": _variant_summaries(row["csv_code"]),
+        "signature": v["signature"],
+        "signature_label": v["signature_label"],
+        "pdf_url": f"/api/v1/certificates/{row['csv_code']}/pdf?lang={v['lang']}",
+    }
 
 
 def _issue_certificate(req: CertifyRequest, base_url: str, demo: bool = False) -> dict[str, Any]:
@@ -232,8 +370,6 @@ def _issue_certificate(req: CertifyRequest, base_url: str, demo: bool = False) -
         evidence, csv_code, verify_url, evidence_sha256, norm_lang
     )
 
-    lang_suffix = "_demo" if _is_demo(evidence) else ""
-    _write_lang_pdf(STORAGE_DIR / f"{csv_code}_{norm_lang}{lang_suffix}.pdf", signed_pdf, sig_info)
     (STORAGE_DIR / f"{csv_code}.pdf").write_bytes(signed_pdf)
 
     with get_db() as conn:
@@ -263,6 +399,7 @@ def _issue_certificate(req: CertifyRequest, base_url: str, demo: bool = False) -
                 issued_at,
             ),
         )
+    _store_new_variant(csv_code, _variant_key(norm_lang, _is_demo(evidence)), norm_lang, signed_pdf, sig_info, issued_at)
 
     return {
         "csv_code": csv_code,
@@ -333,8 +470,6 @@ def certify_trajectory(
     signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
         evidence, csv_code, verify_url, evidence_sha256, norm_lang
     )
-    lang_suffix = "_demo" if _is_demo(evidence) else ""
-    _write_lang_pdf(STORAGE_DIR / f"{csv_code}_{norm_lang}{lang_suffix}.pdf", signed_pdf, sig_info)
     (STORAGE_DIR / f"{csv_code}.pdf").write_bytes(signed_pdf)
 
     session_id = f"trajectory_{evidence['start_utc']}"
@@ -364,6 +499,7 @@ def certify_trajectory(
                 issued_at,
             ),
         )
+    _store_new_variant(csv_code, _variant_key(norm_lang, False), norm_lang, signed_pdf, sig_info, issued_at)
 
     return {
         "csv_code": csv_code,
@@ -425,8 +561,7 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
     if not row:
         raise HTTPException(status_code=404, detail="Certificate CSV not found in TRISAT registry.")
 
-    norm_lang = normalize_pdf_lang(lang)
-    _, pdf_sha256, sig_info = _get_or_create_lang_pdf(row, norm_lang, str(request.base_url))
+    variant = _get_or_create_variant(row, lang, str(request.base_url))
     evidence = json.loads(row["evidence_json"])
     pvt = evidence.get("pvt", {})
     osnma = evidence.get("osnma", {})
@@ -460,6 +595,11 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
             "auth_earlier_count": evidence.get("auth_earlier_count"),
             "auth_earlier_max_age_s": evidence.get("auth_earlier_max_age_s"),
             "unauthenticated_count": evidence.get("unauthenticated_count"),
+            "strong_cno_dbhz": evidence.get("strong_cno_dbhz"),
+            "cno_floors_dbhz": evidence.get("cno_floors_dbhz"),
+            "cno_floor_per_fix_count": evidence.get("cno_floor_per_fix_count"),
+            "cno_floor_from_settings_count": evidence.get("cno_floor_from_settings_count"),
+            "weak_signal_fix_count": evidence.get("weak_signal_fix_count"),
             "no_fix_s": evidence.get("no_fix_s"),
             "first_auth_fix_after_s": evidence.get("first_auth_fix_after_s"),
             "auth_fix_count": evidence.get("auth_fix_count"),
@@ -486,11 +626,8 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
             "osnma_transitions": evidence.get("osnma_transitions", []),
             "sky_tracks": evidence.get("sky_tracks", {}),
             "evidence_sha256": row["evidence_sha256"],
-            "pdf_sha256": pdf_sha256,
-            "pdf_lang": norm_lang,
-            "signature": sig_info,
             "issued_at_utc": row["issued_at_utc"],
-            "pdf_url": f"/api/v1/certificates/{row['csv_code']}/pdf?lang={norm_lang}",
+            **_variant_fields(row, variant),
         }
 
     return {
@@ -513,11 +650,8 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
         "gst_tow": row["gst_tow"],
         "satellites": osnma.get("satellites", []),
         "evidence_sha256": row["evidence_sha256"],
-        "pdf_sha256": pdf_sha256,
-        "pdf_lang": norm_lang,
-        "signature": sig_info,
         "issued_at_utc": row["issued_at_utc"],
-        "pdf_url": f"/api/v1/certificates/{row['csv_code']}/pdf?lang={norm_lang}",
+        **_variant_fields(row, variant),
     }
 
 
@@ -528,12 +662,18 @@ def download_pdf(csv_code: str, request: Request, lang: str = "en") -> Response:
         row = conn.execute("SELECT * FROM certificates WHERE csv_code = ?", (code,)).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Certificate PDF not found.")
-    norm_lang = normalize_pdf_lang(lang)
-    pdf_path, _, _ = _get_or_create_lang_pdf(row, norm_lang, str(request.base_url))
+    variant = _get_or_create_variant(row, lang, str(request.base_url))
+    if variant["integrity"] != "MATCH":
+        # Audit F14: never serve a stored copy that is not the file registered for this variant
+        raise HTTPException(
+            status_code=409,
+            detail="The stored PDF does not match the SHA-256 registered when it was made, so it is not served. "
+            "Contact the issuer.",
+        )
     return FileResponse(
-        pdf_path,
+        variant["path"],
         media_type="application/pdf",
-        filename=f"TRISAT_{code}_{norm_lang}.pdf",
+        filename=f"TRISAT_{code}_{variant['lang']}.pdf",
     )
 
 

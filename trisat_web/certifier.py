@@ -1,4 +1,4 @@
-"""TRISAT Certification Engine: Full-page A4 report with logo, map, skyplot, QR (CSV), multi-language (EN/ES/FR), and PAdES signing."""
+"""TRISAT Certification Engine: Full-page A4 report with logo, map, skyplot, QR (CSV), multi-language (EN/ES/FR/IT/CS), and PDF signing."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ FONT_REG, FONT_BOLD, FONT_MONO = _init_fonts()
 PDF_I18N: dict[str, dict[str, str]] = {
     "en": {
         "title": "Authenticated Position Certificate",
-        "subtitle": "Galileo OS-NMA Cryptographic Verification & eIDAS Evidence Report",
+        "subtitle": "Galileo OS-NMA Cryptographic Verification & Evidence Report",
         "badge_auth": "OS-NMA AUTHENTICATED",
         "scan_verify": "Scan QR to verify",
         "sec_summary": "1. Verification Summary & PVT",
@@ -90,7 +90,7 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "anti_drift": "Clock Drift Consistent",
         "footer_hash": "Evidence SHA-256:",
         "footer_url": "Verify online at:",
-        "footer_legal": "TRISAT is the authoritative source of truth for CSV verification. eIDAS PAdES seal protects document integrity.",
+        "footer_legal": "TRISAT is the authoritative source of truth for CSV verification. When the PDF is signed, the signature protects its integrity.",
         "title_declared": "Declared Position Record",
         "subtitle_declared": "Position declared by the client · not re-verified by the server",
         "badge_declared": "DECLARED BY CLIENT",
@@ -102,7 +102,7 @@ PDF_I18N: dict[str, dict[str, str]] = {
     },
     "es": {
         "title": "Certificado de Posición Autenticada",
-        "subtitle": "Verificación Criptográfica Galileo OS-NMA e Informe de Evidencia eIDAS",
+        "subtitle": "Verificación Criptográfica Galileo OS-NMA e Informe de Evidencia",
         "badge_auth": "OS-NMA AUTENTICADO",
         "scan_verify": "Escanea el QR para verificar",
         "sec_summary": "1. Resumen de Verificación y PVT",
@@ -133,7 +133,7 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "anti_drift": "Deriva de Reloj Consistente",
         "footer_hash": "SHA-256 Evidencia:",
         "footer_url": "Verificar online en:",
-        "footer_legal": "TRISAT es la fuente autoritativa para la verificación CSV. El sello eIDAS PAdES protege la integridad del PDF.",
+        "footer_legal": "TRISAT es la fuente autoritativa para la verificación CSV. Si el PDF está firmado, la firma protege su integridad.",
         "title_declared": "Registro de posición declarada",
         "subtitle_declared": "Posición declarada por el cliente · no verificada de nuevo por el servidor",
         "badge_declared": "DECLARADA POR EL CLIENTE",
@@ -145,7 +145,7 @@ PDF_I18N: dict[str, dict[str, str]] = {
     },
     "fr": {
         "title": "Certificat de Position Authentifiée",
-        "subtitle": "Vérification Cryptographique Galileo OS-NMA & Rapport de Preuve eIDAS",
+        "subtitle": "Vérification Cryptographique Galileo OS-NMA & Rapport de Preuve",
         "badge_auth": "OS-NMA AUTHENTIFIÉ",
         "scan_verify": "Scanner le QR pour vérifier",
         "sec_summary": "1. Résumé de Vérification & PVT",
@@ -176,7 +176,7 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "anti_drift": "Dérive d'Horloge Cohérente",
         "footer_hash": "SHA-256 Preuve :",
         "footer_url": "Vérifier en ligne :",
-        "footer_legal": "TRISAT est la source de vérité pour la vérification CSV. Le cachet eIDAS PAdES protège l'intégrité du PDF.",
+        "footer_legal": "TRISAT est la source de vérité pour la vérification CSV. Si le PDF est signé, la signature protège son intégrité.",
         "title_declared": "Relevé de position déclarée",
         "subtitle_declared": "Position déclarée par le client · non revérifiée par le serveur",
         "badge_declared": "DÉCLARÉE PAR LE CLIENT",
@@ -188,7 +188,7 @@ PDF_I18N: dict[str, dict[str, str]] = {
     },
     "it": {
         "title": "Certificato di Posizione Autenticata",
-        "subtitle": "Verifica Crittografica Galileo OS-NMA & Rapporto di Prova eIDAS",
+        "subtitle": "Verifica Crittografica Galileo OS-NMA & Rapporto di Prova",
         "badge_auth": "OS-NMA AUTENTICATO",
         "scan_verify": "Scansiona il QR per verificare",
         "sec_summary": "1. Riepilogo Verifica & PVT",
@@ -219,7 +219,7 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "anti_drift": "Deriva Orologio Coerente",
         "footer_hash": "SHA-256 Prova:",
         "footer_url": "Verifica online su:",
-        "footer_legal": "TRISAT è la fonte autorevole per la verifica CSV. Il sigillo eIDAS PAdES protegge l'integrità del PDF.",
+        "footer_legal": "TRISAT è la fonte autorevole per la verifica CSV. Se il PDF è firmato, la firma ne protegge l'integrità.",
         "title_declared": "Registro di posizione dichiarata",
         "subtitle_declared": "Posizione dichiarata dal client · non riverificata dal server",
         "badge_declared": "DICHIARATA DAL CLIENT",
@@ -231,7 +231,7 @@ PDF_I18N: dict[str, dict[str, str]] = {
     },
     "cs": {
         "title": "Certifikát autentizované polohy",
-        "subtitle": "Kryptografické ověření Galileo OS-NMA a důkazní protokol eIDAS",
+        "subtitle": "Kryptografické ověření Galileo OS-NMA a důkazní protokol",
         "badge_auth": "OS-NMA OVĚŘENO",
         "scan_verify": "Naskenujte QR pro ověření",
         "sec_summary": "1. Souhrn ověření a PVT",
@@ -262,7 +262,7 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "anti_drift": "Konzistence chodu hodin",
         "footer_hash": "SHA-256 důkazu:",
         "footer_url": "Ověřit online na:",
-        "footer_legal": "TRISAT je autoritativním zdrojem pro ověření CSV. Pečeť eIDAS PAdES chrání integritu PDF.",
+        "footer_legal": "TRISAT je autoritativním zdrojem pro ověření CSV. Je-li PDF podepsáno, podpis chrání jeho integritu.",
         "title_declared": "Záznam deklarované polohy",
         "subtitle_declared": "Poloha deklarovaná klientem · server ji znovu neověřil",
         "badge_declared": "DEKLAROVÁNO KLIENTEM",
@@ -668,7 +668,7 @@ def build_certificate_pdf(
     c.drawString(48, table_bottom + 7, f"{tr['anti_delta']}: {anti.get('server_vs_gst_delta_ms', '-')} ms")
     c.drawString(260, table_bottom + 7, f"{tr['anti_drift']}: {anti.get('clock_drift_consistent', True)}")
 
-    # 5. Cryptographic footer (left x=34..362; right x=375..561 reserved for visible PAdES seal)
+    # 5. Cryptographic footer (left x=34..362; right x=375..561 reserved for the visible signature)
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
     c.line(34, 102, width - 34, 102)
     c.setFont(FONT_BOLD, 8)
@@ -687,7 +687,7 @@ def build_certificate_pdf(
         c.drawString(34, ly, line)
         ly -= 9
 
-    # Reserved frame on bottom-right for visible eIDAS PAdES signature
+    # Reserved frame on bottom-right for the visible signature
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.setStrokeColor(colors.HexColor("#94A3B8"))
     c.roundRect(375, 28, 186, 68, 4, fill=1, stroke=1)
@@ -728,6 +728,22 @@ def _tag_age_text(evidence: dict) -> str:
     if unauth:
         text += f"; {unauth} fix(es) used a satellite with no verified tag, shown red"
     return text
+
+
+def _cno_floor_text(evidence: dict) -> str:
+    """C/N0 floor the app applied and the fixes that used weak signals, from the log itself (audit F11)."""
+    if "cno_floors_dbhz" not in evidence:
+        return "not recorded (certificate issued before 2026-12-21)"
+    strong = int(evidence.get("strong_cno_dbhz", 35))
+    floors = evidence.get("cno_floors_dbhz") or []
+    floor_txt = ("/".join(str(f) for f in floors) + " dB-Hz") if floors else "not reported by the app"
+    parts = [f"Floor {floor_txt}"]
+    if evidence.get("cno_floor_per_fix_count"):
+        parts.append(f"{evidence.get('weak_signal_fix_count', 0)} fix(es) used signals below {strong} dB-Hz, shown amber")
+    if evidence.get("cno_floor_from_settings_count"):
+        parts.append(f"{evidence['cno_floor_from_settings_count']} fix(es) from an older app: floor taken from its settings"
+                     + (f"; below {strong} dB-Hz they are shown amber" if floors and min(floors) < strong else ""))
+    return "; ".join(parts)
 
 
 def _fmt_duration(seconds: float) -> str:
@@ -1024,7 +1040,7 @@ def build_trajectory_pdf(
     c.drawString(tx, height - 35, "Authenticated Point-Cloud Certificate" if is_stationary else "Authenticated Trajectory Certificate")
     c.setFont(FONT_REG, 8.5)
     c.setFillColor(colors.HexColor("#94A3B8"))
-    c.drawString(tx, height - 50, "Galileo OS-NMA Session Log & eIDAS Evidence Report")
+    c.drawString(tx, height - 50, "Galileo OS-NMA Session Log Evidence Report")
 
     c.setFillColor(colors.HexColor("#10B981"))
     c.roundRect(tx, height - 71, 148, 15, 4, fill=1, stroke=0)
@@ -1066,6 +1082,7 @@ def build_trajectory_pdf(
         ("First Auth Fix", f"{_fmt_duration(first_after)} after start" if first_after is not None else "-"),
         ("Redundancy", _redundancy_text(evidence)),
         ("Tag Age", _tag_age_text(evidence)),
+        ("Signal Floor", _cno_floor_text(evidence)),
         ("Galileo SVs Used", f"{sv_str} ({evidence.get('ephemeris_count', 0)} broadcast eph. decoded)"),
         ("DSM-KROOT", f"PKID {evidence.get('kroot_pkid', '-')} · {kroot_src}"),
         ("OSNMA Events", f"Tags OK: {evidence.get('tags_authenticated', 0)} | TagFailed: {evidence.get('tags_failed', 0)} | KrootRej: {evidence.get('kroot_rejected', 0)} | TeslaRej: {evidence.get('tesla_keys_rejected', 0)}"),
@@ -1145,7 +1162,7 @@ def build_trajectory_pdf(
     c.drawString(44, 180, "4. Session Timeline")
     _draw_timeline_bar(c, 44, 152, 507, evidence)
 
-    # 5. Footer: Honest wording, provenance & PAdES seal (y = 28..140)
+    # 5. Footer: Honest wording, provenance & signature (y = 28..140)
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
     c.line(34, 140, width - 34, 140)
     c.setFont(FONT_BOLD, 7.2)
@@ -1194,18 +1211,52 @@ def _build_trisat_stamp_image() -> Image.Image | None:
     return card.convert("RGB")
 
 
+# Audit F15: the signature is described from what the file shows, never as a PAdES Baseline profile or a qualified
+# eIDAS seal: that needs an independent validator (for example EU DSS) and a qualified certificate.
+SIGNATURE_NOT_VALIDATED = (
+    "Profile, certificate chain and revocation not checked by an independent validator; "
+    "not a qualified eIDAS seal unless such a check shows it."
+)
+
+
+def pdf_signature_subfilters(pdf_bytes: bytes) -> list[str]:
+    """/SubFilter values of the signatures in a PDF, read from the file itself."""
+    import re
+
+    return [m.decode("ascii") for m in re.findall(rb"/SubFilter\s*/([A-Za-z0-9.]+)", pdf_bytes)]
+
+
+def describe_signature(sig_info: dict[str, Any], pdf_bytes: bytes | None = None) -> str:
+    """Plain description of what the PDF signature shows, from the stored file when it is available."""
+    mode = str(sig_info.get("mode", ""))
+    if sig_info.get("signed") is None:
+        return "Unknown: stored before signature details were kept for each language"
+    if not sig_info.get("signed"):
+        if mode == "DEMO_UNSIGNED":
+            return "Not signed (demo)"
+        return "Not signed (no signing certificate was configured when this file was made)"
+    subfilters = pdf_signature_subfilters(pdf_bytes) if pdf_bytes else []
+    subfilter = subfilters[-1] if subfilters else str(sig_info.get("subfilter", "")).lstrip("/") or "format not recorded"
+    timestamp = "with an RFC 3161 timestamp" if (sig_info.get("tsa_url") or mode.endswith("TSA")) else "no timestamp"
+    return f"Signed PDF ({subfilter}, {timestamp}). {SIGNATURE_NOT_VALIDATED}"
+
+
 def sign_pdf_pades(
     pdf_bytes: bytes,
     p12_path: str | None = None,
     p12_passphrase: str | None = None,
     tsa_url: str | None = None,
 ) -> tuple[bytes, dict[str, Any]]:
-    """Apply a PAdES signature using a PKCS#12 (.p12/.pfx) certificate (e.g., FNMT) and optional RFC 3161 TSA."""
+    """Sign the PDF with a PKCS#12 (.p12/.pfx) certificate and an optional RFC 3161 TSA.
+
+    The CMS signature uses /SubFilter /ETSI.CAdES.detached, the PAdES form, aiming at PAdES B-B (B-T with a
+    timestamp). The profile is a target, not a result: it is recorded as not validated (audit F15).
+    """
     if not p12_path or not Path(p12_path).exists():
         return pdf_bytes, {
             "signed": False,
             "mode": "UNSIGNED_PREVIEW",
-            "detail": "Set TRISAT_P12_PATH (e.g. FNMT .p12) to enable PAdES signing.",
+            "detail": "No signing certificate configured (TRISAT_P12_PATH).",
         }
 
     from pyhanko import stamp
@@ -1215,13 +1266,16 @@ def sign_pdf_pades(
 
     pass_bytes = p12_passphrase.encode("utf-8") if p12_passphrase else None
     signer = signers.SimpleSigner.load_pkcs12(pfx_file=p12_path, passphrase=pass_bytes)
+    if signer is None:  # pyhanko logs the cause and returns None: never fall through to an unsigned file
+        raise RuntimeError("The signing certificate in TRISAT_P12_PATH could not be loaded.")
     timestamper = timestamps.HTTPTimeStamper(tsa_url) if tsa_url else None
 
     out_buf = io.BytesIO()
     writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes))
-    fields.append_signature_field(writer, fields.SigFieldSpec("TRISAT_eIDAS_Seal", box=(375, 28, 561, 96)))
+    fields.append_signature_field(writer, fields.SigFieldSpec("TRISAT_Signature", box=(375, 28, 561, 96)))
     meta = signers.PdfSignatureMetadata(
-        field_name="TRISAT_eIDAS_Seal",
+        field_name="TRISAT_Signature",
+        subfilter=fields.SigSeedSubFilter.PADES,
         reason="TRISAT Galileo OS-NMA Authenticated Position Certificate",
         location="TRISAT Web Certification Engine",
     )
@@ -1232,7 +1286,7 @@ def sign_pdf_pades(
         signer=signer,
         timestamper=timestamper,
         stamp_style=stamp.TextStampStyle(
-            stamp_text="\n\n\neIDAS PAdES SEAL · %(ts)s",
+            stamp_text="\n\n\nTRISAT DIGITAL SIGNATURE · %(ts)s",
             background=bg_img,
             background_opacity=0.25,
             border_width=1,
@@ -1243,6 +1297,10 @@ def sign_pdf_pades(
 
     return out_buf.getvalue(), {
         "signed": True,
-        "mode": "PADES_WITH_TSA" if timestamper else "PADES_BASIC",
+        "mode": "PDF_SIGNED_TSA" if timestamper else "PDF_SIGNED",
+        "subfilter": "ETSI.CAdES.detached",
+        "target_profile": "PAdES-B-T" if timestamper else "PAdES-B-B",
+        "profile_validated": False,
+        "signer": signer.signing_cert.subject.human_friendly,
         "tsa_url": tsa_url or None,
     }

@@ -51,6 +51,33 @@
     return text;
   }
 
+  // Audit F13/F14: which file this record serves, when it was made and whether the stored copy still matches
+  function variantText(data) {
+    const v = data.pdf_variant;
+    if (!v) return "-";
+    const source = v.hash_source === "issued"
+      ? "hash recorded when the file was made"
+      : "older file: hash recorded at its first lookup after 2026-12-21";
+    let text = `${(v.lang || "").toUpperCase()} · made ${v.created_at_utc} · ${source}`;
+    if (v.stored_copy !== "MATCH") text += " · STORED COPY DOES NOT MATCH THE REGISTERED HASH";
+    return text;
+  }
+
+  // Audit F11: same text as certifier._cno_floor_text
+  function cnoFloorText(data) {
+    if (data.cno_floors_dbhz == null) return "Not recorded (certificate issued before 2026-12-21)";
+    const strong = data.strong_cno_dbhz ?? 35;
+    const floors = data.cno_floors_dbhz || [];
+    const parts = [`Floor ${floors.length ? floors.join("/") + " dB-Hz" : "not reported by the app"}`];
+    if (data.cno_floor_per_fix_count) parts.push(`${data.weak_signal_fix_count || 0} fix(es) used signals below ${strong} dB-Hz, shown amber`);
+    if (data.cno_floor_from_settings_count) {
+      let t = `${data.cno_floor_from_settings_count} fix(es) from an older app: floor taken from its settings`;
+      if (floors.length && Math.min(...floors) < strong) t += `; below ${strong} dB-Hz they are shown amber`;
+      parts.push(t);
+    }
+    return parts.join("; ");
+  }
+
   function statusText(record) {
     if (record.status === "DEMO" || record.demo) return t("status_demo");
     if (record.status !== "VALID") return t("status_revoked");
@@ -202,12 +229,14 @@
           ["First Auth Fix", data.first_auth_fix_after_s != null ? `${data.first_auth_fix_after_s}s after start` : "-"],
           ["Redundancy", redundancyText(data)],
           ["Tag Age", tagAgeText(data)],
+          ["Signal Floor", cnoFloorText(data)],
           ["Galileo SVs Used", (data.authenticated_svs_used || []).join(", ") || "-"],
           ["DSM-KROOT", `Verified=${data.kroot_verified} (PKID ${data.kroot_pkid ?? "-"}; ${data.kroot_source_label || "assembled from broadcast pages"})`],
           ["OSNMA Events", `Tags OK=${data.tags_authenticated} | TagFailed=${data.tags_failed} | KrootRej=${data.kroot_rejected} | TeslaRej=${data.tesla_keys_rejected}`],
           ["App / Platform", `${data.platform || "-"} (v${data.app_version || "-"})`],
           ["Position Source", "Log coordinates; navigation data re-verified by the server"],
-          ["Signature Mode", data.signature?.mode || "UNKNOWN"],
+          ["Signature", data.signature_label || data.signature?.mode || "UNKNOWN"],
+          ["PDF Variant", variantText(data)],
           ["Log SHA-256", data.log_sha256],
           ["PDF SHA-256", data.pdf_sha256]
         ]
@@ -219,7 +248,8 @@
           ["Position", `${data.latitude}, ${data.longitude} (${data.altitude_m ?? "-"} m)`],
           ["GST (WN / TOW)", `${data.gst_wn} / ${data.gst_tow}`],
           ["Position Source", data.demo || data.status === "DEMO" ? "Demo sample data" : "Declared by the client (not re-verified)"],
-          ["Signature Mode", data.signature?.mode || "UNKNOWN"],
+          ["Signature", data.signature_label || data.signature?.mode || "UNKNOWN"],
+          ["PDF Variant", variantText(data)],
           ["PDF SHA-256", data.pdf_sha256]
         ];
 
@@ -376,9 +406,14 @@
       .join("");
 
     fileHashResult.classList.remove("hidden", "alert-ok", "alert-error");
+    // Audit F14: a file in another language of the same record is recognised, not reported as altered
+    const other = (currentRecord.pdf_variants || []).find((v) => v.pdf_sha256 === hex);
     if (hex === currentRecord.pdf_sha256) {
       fileHashResult.classList.add("alert-ok");
-      fileHashResult.textContent = t("hash_match");
+      fileHashResult.textContent = `${t("hash_match")} ${t("hash_scope")}`;
+    } else if (other) {
+      fileHashResult.classList.add("alert-ok");
+      fileHashResult.textContent = `${t("hash_match_other_lang").replace("{lang}", (other.lang || "").toUpperCase()).replace("{date}", other.created_at_utc)} ${t("hash_scope")}`;
     } else {
       fileHashResult.classList.add("alert-error");
       fileHashResult.textContent = t("hash_mismatch");

@@ -1,6 +1,6 @@
 # TRISAT Web Certification & Verification Portal (`trisat_web`)
 
-Standalone web landing page (all 24 official EU languages), QR/CSV verification portal, and eIDAS PAdES PDF certification microservice for TRISAT.
+Standalone web landing page (all 24 official EU languages), QR/CSV verification portal, and PDF certification microservice (optionally signed, see §2) for TRISAT.
 
 ## 1. Quick Start
 
@@ -20,7 +20,7 @@ Open `http://127.0.0.1:8096` in your browser and click **Generate a demo (sample
 
 ---
 
-## 2. Signing with FNMT / eIDAS (PAdES + RFC 3161)
+## 2. Signing the PDF (PKCS#12 + optional RFC 3161 timestamp)
 
 Set environment variables before starting `uvicorn`:
 
@@ -35,6 +35,17 @@ export TRISAT_CERTIFY_API_KEY="a long random value"
 export TRISAT_DATA_DIR="/var/lib/trisat-certifier"
 ```
 
+### What the signature claims (audit F15)
+* The signature uses `/SubFilter /ETSI.CAdES.detached` (the PAdES form), aiming at PAdES B-B, or B-T with a TSA. The
+  API records this as `target_profile` with `profile_validated: false`: the server does not check the profile.
+* The verify page describes the signature from the stored file itself (its `/SubFilter`, whether a timestamp was
+  requested) and says that the profile, certificate chain and revocation were not checked by an independent validator.
+  Files signed before 2026-12-21 show `adbe.pkcs7.detached`.
+* To claim a PAdES Baseline level or a qualified eIDAS seal, validate the PDF with an independent tool (for example the
+  EU DSS demonstration validator), keep its report (profile, chain, revocation, time evidence) and use a qualified seal
+  certificate. Until then, never present it as more than a signed PDF.
+* If `TRISAT_P12_PATH` is set but the certificate cannot be loaded, issuance fails instead of producing an unsigned file.
+
 ### Important Note on FNMT Certificates
 * **FNMT Personal Certificate (Persona Física):** Works technically for testing and development (`pyHanko` signs valid PAdES recognized by Adobe/VALIDe), but it signs with your personal name/NIF and is not intended for unattended server automation.
 * **Production (eIDAS Automated):** Use an **Electronic Seal Certificate (Sello Electrónico)** (issued by FNMT or another EU QTSP) or connect `sign_pdf_pades()` in `certifier.py` to a QTSP REST API.
@@ -48,5 +59,21 @@ export TRISAT_DATA_DIR="/var/lib/trisat-certifier"
   * it is **disabled** (HTTP 403) unless the operator sets `TRISAT_CERTIFY_API_KEY`, and then needs the header `X-TRISAT-Key` with that value (HTTP 401 otherwise);
   * the PDF says "Declared Position Record — position declared by the client, not re-verified by the server", and the API returns `position_source: declared_by_client`.
 * `POST /api/v1/demo-certify` — Issues a demo with invented sample data: status `DEMO`, signature mode `DEMO_UNSIGNED` (never signed, even with a `.p12` configured).
-* `GET /api/v1/verify/{csv_code}` — Returns the registry metadata, `status` (`VALID`, `REVOKED` or `DEMO`), `demo`, `position_source`, the signature details of the requested language variant and its `pdf_sha256`. Demos issued before 2026-12-21 (stored as `VALID`, `session_id` starting with `trisat_demo_`) are reported as `DEMO`.
-* `GET /api/v1/certificates/{csv_code}/pdf` — Downloads the generated PDF.
+* `GET /api/v1/verify/{csv_code}?lang=xx` — Returns the registry metadata, `status` (`VALID`, `REVOKED` or `DEMO`), `demo`, `position_source`, and for the requested language variant: `pdf_sha256`, `signature`, `signature_label` and `pdf_variant` (see §4). `pdf_variants` lists every variant of the code made so far. Demos issued before 2026-12-21 (stored as `VALID`, `session_id` starting with `trisat_demo_`) are reported as `DEMO`.
+* `GET /api/v1/certificates/{csv_code}/pdf?lang=xx` — Downloads that variant. HTTP 409 if the stored copy no longer matches its registered SHA-256.
+
+## 4. PDF variants and their hashes (audit F13, F14)
+
+* A **variant** is one PDF of a code: its language, plus `_demo` for demos. The first time a variant is needed it is
+  rendered, signed with the configuration of that moment, written once and registered in the `pdf_variants` table with
+  its SHA-256, creation date, signature details and renderer version. Later lookups return those registered values, so
+  repeating a lookup, or changing the signing configuration later, never changes what a variant reports.
+* Each lookup hashes the stored copy and compares it with the registered hash: `pdf_variant.stored_copy` is `MATCH`,
+  `MISMATCH` or `MISSING`, and a copy that does not match is not served.
+* `pdf_variant.hash_source` is `issued` when the hash was taken as the file was made. Files written before the registry
+  existed (2026-12-21) are registered at their first lookup: the issued file keeps the hash and date of issue, any other
+  older file gets `first_lookup`, the hash it has at that moment and its file date.
+* The browser check on `/verify` compares the bytes of a dropped file with the registered hashes of every variant, so a
+  file in another language is recognised as such. It does not validate the signature.
+* There is no revocation endpoint yet: the `status` column can say `REVOKED`, but setting it is a manual database change
+  with no recorded reason or date.
