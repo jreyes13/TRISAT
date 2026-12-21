@@ -246,6 +246,9 @@ public sealed class UbxF9pStream
         int payloadLen = ubxFrame[4] | (ubxFrame[5] << 8);
         if (ubxFrame.Length < payloadLen + 8 || payloadLen < 8)
             return null;
+        // Callers such as the UDP datagram path hand over unchecked bytes: verify the Fletcher-8 here (audit F25)
+        if (TransportIntake.CheckUbxFrame(ubxFrame[..(payloadLen + 8)]) != TransportVerdict.Accepted)
+            return null;
 
         var payload = ubxFrame.Slice(6, payloadLen);
         byte gnssId = payload[0];

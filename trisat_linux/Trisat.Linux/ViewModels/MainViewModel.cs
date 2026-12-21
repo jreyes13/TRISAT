@@ -703,6 +703,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _udpService.RawBinaryReceived += (bytes, ep) => RunOnUi(() =>
         {
             UdpPacketCount = _udpService.PacketsReceived;
+            // Audit F25: the bridge only carries bytes; check the whole frame before using any of it
+            var verdict = TransportIntake.CheckUbxFrame(bytes);
+            if (verdict is TransportVerdict.Partial or TransportVerdict.BadChecksum)
+            {
+                NoteRejectedTransport($"UDP {ep}", verdict, $"{bytes.Length}-byte UBX datagram");
+                return;
+            }
+            if (verdict != TransportVerdict.Accepted)
+            {
+                // Not UBX (for example SXblue binary from sxblue_reader.py): shown, never used
+                AppendSystemLog($"[UDP RAW {ep}] {bytes.Length} bytes: {Convert.ToHexString(bytes.AsSpan(0, Math.Min(16, bytes.Length)))}...");
+                return;
+            }
+            if (bytes[2] == UbxRawxParser.MsgClass && bytes[3] == UbxRawxParser.MsgId)
+            {
+                if (IsSerialConnected) return; // the serial receiver already supplies RAWX; never mix two receivers
+                var epoch = UbxRawxParser.TryParse(bytes, DateTimeOffset.UtcNow);
+                if (epoch is not null) HandleRawxEpoch(epoch);
+                return;
+            }
             var decoded = UbxF9pStream.TryDecodeGalileoSfrbx(bytes);
             if (decoded.HasValue)
             {
@@ -805,9 +825,39 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     // Telemetry Ingestion Pipeline (NMEA 0183 + TRISAT JSON)
     // =========================================================================
 
+    private long _rejectedTransportCount;
+
+    /// <summary>Transport input dropped by <see cref="TransportIntake"/>; logged for the first 5, then every 100th.</summary>
+    public long RejectedTransportCount => _rejectedTransportCount;
+
+    private void NoteRejectedTransport(string source, TransportVerdict verdict, string what)
+    {
+        _rejectedTransportCount++;
+        if (_rejectedTransportCount <= 5 || _rejectedTransportCount % 100 == 0)
+            AppendSystemLog($"[{source}] Dropped ({verdict}): {what} · {_rejectedTransportCount} dropped so far");
+    }
+
     public void IngestTelemetryLine(string line, string sourceName, bool forceSimulated = false)
     {
         AppendNmeaLine(line);
+
+        // Audit F25: a $ sentence is used only with a valid checksum, whatever transport carried it
+        var verdict = TransportIntake.CheckLine(line);
+        if (verdict is TransportVerdict.MissingChecksum or TransportVerdict.BadChecksum)
+        {
+            NoteRejectedTransport(sourceName, verdict, line.Length > 24 ? line[..24] + "..." : line);
+            return;
+        }
+
+        // Galileo pseudoranges relayed over Wi-Fi by the ESP32 bridge ($PTRSRAWX,<hex RAWX payload>*HH)
+        if (line.StartsWith("$PTRSRAWX,", StringComparison.Ordinal))
+        {
+            if (forceSimulated || IsSerialConnected) return; // never mix two receivers
+            var relayEpoch = TransportIntake.TryParseRawxRelay(line, DateTimeOffset.UtcNow, out var relayPayload);
+            if (relayEpoch is null) NoteRejectedTransport(sourceName, TransportVerdict.Partial, "$PTRSRAWX payload");
+            else HandleRawxEpoch(relayEpoch);
+            return;
+        }
 
         if (line.StartsWith('{'))
         {

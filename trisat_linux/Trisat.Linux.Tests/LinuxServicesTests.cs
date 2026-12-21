@@ -120,8 +120,13 @@ public sealed class LinuxServicesTests
 
         Assert.Contains("python3", vm.PythonExecutable);
 
-        vm.IngestTelemetryLine("$GNGGA,123519,4138.268,N,00352.134,W,1,08,0.9,837.0,M,46.9,M,,*47", "UnitTest");
-        vm.IngestTelemetryLine("$GAGSV,1,1,02,02,52,135,44,11,38,240,41*7B", "UnitTest");
+        // A sentence with a wrong checksum is dropped before it reaches any parser (audit F25)
+        vm.IngestTelemetryLine("$GNGGA,123519,4138.268,N,00352.134,W,1,08,0.9,837.0,M,46.9,M,,*00", "UnitTest");
+        Assert.Null(vm.EffectivePosition);
+        Assert.Equal(1, vm.RejectedTransportCount);
+
+        vm.IngestTelemetryLine("$GNGGA,123519,4138.268,N,00352.134,W,1,08,0.9,837.0,M,46.9,M,,*45", "UnitTest");
+        vm.IngestTelemetryLine("$GAGSV,1,1,02,02,52,135,44,11,38,240,41*60", "UnitTest");
 
         Assert.NotNull(vm.EffectivePosition);
         Assert.Equal(2, vm.VisibleSatelliteCount);
