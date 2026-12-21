@@ -33,6 +33,15 @@ sealed class ReplayEntry {
     data class Nmea(override val atMillis: Long, val sentence: String) : ReplayEntry()
 }
 
+/**
+ * The forms a `[RAWX]` line takes across platforms (audit F28). Replayed: a whole UBX-RXM-RAWX frame (Windows, Android
+ * USB, iPad/Mac), a bare RAWX payload in hex, and the phone's own `PHONE WN ...` text. Not replayable: an epoch summary
+ * (`WN ... TOW ... · n measurements`, written by iPad/Mac when the frame was not kept), which has no pseudoranges.
+ */
+enum class RawxLineKind(val label: String) {
+    FRAME("UBX frames"), PAYLOAD("RAWX payloads"), PHONE("phone epochs"), SUMMARY("summaries without ranges"), UNREADABLE("unreadable")
+}
+
 /** A session log read for replay: what can be fed back, in time order, and what was left out. */
 data class ParsedSessionLog(
     val entries: List<ReplayEntry>,
@@ -54,8 +63,18 @@ data class ParsedSessionLog(
      * the last measurement: the replay's clock runs on to it, so the end state is the state when the log ended, not
      * when the last page arrived (audit F33).
      */
-    val lastLineMillis: Long? = null
+    val lastLineMillis: Long? = null,
+    /** `[RAWX]` lines by form, replayed or not (audit F28). */
+    val rawxKinds: Map<RawxLineKind, Int> = emptyMap()
 ) {
+    /** For the card: "412 UBX frames · 3 summaries without ranges (not replayable)". */
+    val rawxKindsText: String
+        get() = RawxLineKind.entries.mapNotNull { k ->
+            rawxKinds[k]?.takeIf { it > 0 }?.let {
+                "$it ${k.label}" + if (k == RawxLineKind.SUMMARY || k == RawxLineKind.UNREADABLE) " (not replayable)" else ""
+            }
+        }.joinToString(" · ")
+
     val mixesSessions: Boolean get() = sessionStarts > 1
     val startMillis: Long? get() = entries.firstOrNull()?.atMillis
     val lastMeasurementMillis: Long? get() = entries.lastOrNull()?.atMillis
@@ -75,6 +94,7 @@ object SessionLogParser {
     private val phoneMeasurement =
         Regex("""E(\d{1,2}) sig (\d+) (-?[\d.]+) m (-?[\d.]+) dB-Hz sigma (-?[\d.]+) m""")
     private val phoneHeader = Regex("""^PHONE WN (\d+) TOW (-?[\d.]+)""")
+    private val rawxSummary = Regex("""^(SUMMARY )?WN \d+ TOW -?[\d.]+ · \d+ measurements""")
 
     fun parse(text: String): ParsedSessionLog {
         val withMillis = utcFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
@@ -88,6 +108,7 @@ object SessionLogParser {
         var unreadable = 0
         var starts = 0
         var lastLine: Long? = null
+        val kinds = java.util.EnumMap<RawxLineKind, Int>(RawxLineKind::class.java)
 
         text.lineSequence().forEach { raw ->
             val line = raw.trimStart('\uFEFF').trimEnd('\r')
@@ -113,9 +134,20 @@ object SessionLogParser {
                     else -> { entries += entry; pages++ }
                 }
                 "INAV-SIMULATED" -> simulated++
-                "RAWX" -> when (val entry = parseRawx(at, message)) {
-                    null -> unreadable++
-                    else -> { entries += entry; epochs++ }
+                "RAWX" -> {
+                    val entry = parseRawx(at, message)
+                    val kind = when {
+                        entry == null && rawxSummary.containsMatchIn(message) -> RawxLineKind.SUMMARY
+                        entry == null -> RawxLineKind.UNREADABLE
+                        message.startsWith("PHONE") -> RawxLineKind.PHONE
+                        message.startsWith("B562", ignoreCase = true) -> RawxLineKind.FRAME
+                        else -> RawxLineKind.PAYLOAD
+                    }
+                    kinds[kind] = (kinds[kind] ?: 0) + 1
+                    when {
+                        entry != null -> { entries += entry; epochs++ }
+                        kind == RawxLineKind.UNREADABLE -> unreadable++
+                    }
                 }
                 "RX" -> if (message.startsWith("$")) { entries += ReplayEntry.Nmea(at, message); nmea++ }
                 "OSNMA-DSM" -> message.removePrefix(LiveOsnmaSession.DSM_KROOT_PREFIX).substringBefore(' ')
@@ -124,7 +156,7 @@ object SessionLogParser {
         }
         // Lines come from several threads: keep the log's own time order (stable sort)
         entries.sortBy { it.atMillis }
-        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable, starts, lastLine)
+        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable, starts, lastLine, kinds)
     }
 
     /** `E25 GAL_E1 WT1 CRC OK <hex>`; E5b pages carry no OSNMA and are left out. */
@@ -159,8 +191,14 @@ object SessionLogParser {
             }.toList()
             return ReplayEntry.Rawx(at, RawxEpoch(tow, week, measurements, at), external = false)
         }
-        // A whole UBX frame: B5 62 02 15 <length LE> <payload> <checksum>
         val frame = OsnmaHex.decode(message) ?: return null
+        // A bare RAWX payload (16-byte header, then 32 bytes per measurement): as some iPad/Mac relays wrote it
+        if (frame.size >= 16 && (frame[0] != 0xB5.toByte() || frame[1] != 0x62.toByte()) &&
+            frame.size == 16 + 32 * (frame[11].toInt() and 0xFF)
+        ) {
+            return UbxRawxParser.parsePayload(frame, at)?.let { ReplayEntry.Rawx(at, it, external = true) }
+        }
+        // A whole UBX frame: B5 62 02 15 <length LE> <payload> <checksum>
         if (frame.size < 8 || frame[0] != 0xB5.toByte() || frame[1] != 0x62.toByte() || frame[2] != 0x02.toByte() ||
             frame[3] != 0x15.toByte()
         ) return null

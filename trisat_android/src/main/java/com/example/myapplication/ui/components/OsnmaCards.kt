@@ -552,6 +552,7 @@ fun SessionLogReplayCard(
                 (if (log.skippedSimulated > 0) " · ${log.skippedSimulated} simulated pages left out" else "") +
                 if (log.unreadable > 0) " · ${log.unreadable} unreadable lines" else ""
         )
+        if (log.rawxKindsText.isNotEmpty()) Note("Pseudorange lines: ${log.rawxKindsText}")
         if (log.trailingSilenceMillis >= 1_000) {
             Note(
                 "The last measurement is ${duration(log.trailingSilenceMillis)} before the end of the log; the replay runs " +

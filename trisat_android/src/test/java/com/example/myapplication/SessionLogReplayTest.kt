@@ -5,6 +5,7 @@ import com.example.myapplication.data.gnss.osnma.EuspaKeyFileStore
 import com.example.myapplication.data.gnss.osnma.LiveOsnmaSession
 import com.example.myapplication.data.gnss.osnma.OsnmaHex
 import com.example.myapplication.data.gnss.osnma.OsnmaLiveStatus
+import com.example.myapplication.data.gnss.osnma.RawxLineKind
 import com.example.myapplication.data.gnss.osnma.ReplayEntry
 import com.example.myapplication.data.gnss.osnma.ReplayUiState
 import com.example.myapplication.data.gnss.osnma.SessionLog
@@ -179,6 +180,35 @@ class SessionLogReplayTest {
         replayer.stop()
         assertNull(replayer.session.value)
         assertEquals(ReplayUiState.Status.READY, replayer.state.value.status)
+    }
+
+    @Test
+    fun parser_tellsEveryRawxFormApart() {
+        // Audit F28: frame, bare payload and phone text are replayed; an iPad/Mac summary has no ranges
+        val payload = OsnmaHex.encode(rawxPayload())
+        val frame = OsnmaHex.encode(UbxProtocol.build(0x02, 0x15, rawxPayload()))
+        val text = """
+            |2026-12-18T17:42:25.000Z [RAWX] $frame
+            |2026-12-18T17:42:26.000Z [RAWX] $payload
+            |2026-12-18T17:42:27.000Z [RAWX] PHONE WN 2449 TOW 495763.0 · E36 sig 0 24449938.460 m 36.2 dB-Hz sigma 3.9 m
+            |2026-12-18T17:42:28.000Z [RAWX] WN 2449 TOW 495765.000 · 7 measurements
+            |2026-12-18T17:42:29.000Z [RAWX] SUMMARY WN 2449 TOW 495766.000 · 7 measurements
+            |2026-12-18T17:42:30.000Z [RAWX] B562FFFF
+        """.trimMargin()
+        val log = SessionLogParser.parse(text)
+        assertEquals(3, log.rawxEpochs)
+        assertEquals(
+            mapOf(RawxLineKind.FRAME to 1, RawxLineKind.PAYLOAD to 1, RawxLineKind.PHONE to 1, RawxLineKind.SUMMARY to 2, RawxLineKind.UNREADABLE to 1),
+            log.rawxKinds
+        )
+        assertEquals(1, log.unreadable)
+        val fromPayload = log.entries[1] as ReplayEntry.Rawx
+        assertEquals(12, fromPayload.epoch.measurements.single().svId)
+        assertTrue(fromPayload.external)
+        assertEquals(
+            "1 UBX frames · 1 RAWX payloads · 1 phone epochs · 2 summaries without ranges (not replayable) · 1 unreadable (not replayable)",
+            log.rawxKindsText
+        )
     }
 
     /** Plays [text] to its end and returns the replay session's final state. */

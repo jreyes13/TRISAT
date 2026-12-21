@@ -87,10 +87,23 @@ fun ThreatAnalysisScreen(
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
     val assistedOsnma by gnssViewModel.assistedOsnmaState.collectAsState()
     val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
+    val rfMonitor by gnssViewModel.rfMonitorState.collectAsState()
 
     val isStandby = gnssStatus.satellites.isEmpty() && !isMockMode && receiverMode != com.example.myapplication.data.gnss.model.GnssReceiverMode.SIMULATION_TLE
     if (isStandby) {
-        ThreatStandbyView(onNavigateToSettings = onNavigateToSettings)
+        // The RTL-SDR measures the RF band itself, so its card is shown even without GNSS telemetry
+        // (RTL-SDR plugged in alone). It never feeds the position or the OSNMA status.
+        if (rfMonitor.isConnected) {
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                com.example.myapplication.ui.components.RfInterferenceCard(
+                    state = rfMonitor,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
+                )
+                ThreatStandbyView(onNavigateToSettings = onNavigateToSettings, modifier = Modifier.weight(1f))
+            }
+        } else {
+            ThreatStandbyView(onNavigateToSettings = onNavigateToSettings)
+        }
         return
     }
 
@@ -141,6 +154,10 @@ fun ThreatAnalysisScreen(
                     item {
                         com.example.myapplication.ui.components.OsnmaLiveEventsCard(state = liveOsnma)
                     }
+                }
+
+                item {
+                    com.example.myapplication.ui.components.RfInterferenceCard(state = rfMonitor)
                 }
 
                 if (com.example.myapplication.data.gnss.engine.AssistedOsnmaFeature.ENABLED) item {
@@ -258,6 +275,10 @@ fun ThreatAnalysisScreen(
                 item {
                     com.example.myapplication.ui.components.OsnmaLiveEventsCard(state = liveOsnma)
                 }
+            }
+
+            item {
+                com.example.myapplication.ui.components.RfInterferenceCard(state = rfMonitor)
             }
 
             if (com.example.myapplication.data.gnss.engine.AssistedOsnmaFeature.ENABLED) item {

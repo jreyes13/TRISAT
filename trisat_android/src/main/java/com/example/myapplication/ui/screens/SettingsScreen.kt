@@ -324,6 +324,21 @@ fun SettingsScreen(
             }
         }
 
+        // RTL-SDR interference monitor: available in every mode (RTL-SDR alone or next to a u-blox)
+        item {
+            val rf by gnssViewModel.rfMonitorState.collectAsState()
+            com.example.myapplication.ui.components.RfInterferenceSettingsCard(
+                state = rf,
+                onHost = { h -> gnssViewModel.rfMonitor.updateSettings { it.copy(host = h) } },
+                onPort = { p -> gnssViewModel.rfMonitor.updateSettings { it.copy(port = p) } },
+                onGainTenthsDb = { g -> gnssViewModel.rfMonitor.updateSettings { it.copy(gainTenthsDb = g) } },
+                onBiasTee = { b -> gnssViewModel.rfMonitor.updateSettings { it.copy(biasTee = b) } },
+                onConnect = { gnssViewModel.rfMonitor.connect() },
+                onDisconnect = { gnssViewModel.rfMonitor.disconnect() },
+                onRelearn = { gnssViewModel.rfMonitor.resetBaseline() }
+            )
+        }
+
         // Section 2: CelesTrak TLE Catalog Manager (Visible when Mode 2 is Active)
         if (receiverMode == GnssReceiverMode.SIMULATION_TLE) {
             item {
