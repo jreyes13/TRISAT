@@ -7,6 +7,7 @@ import io
 import math
 import sys
 import unittest
+from unittest import mock
 from datetime import datetime
 from pathlib import Path
 
@@ -205,6 +206,30 @@ class TestTrajectory(unittest.TestCase):
         self.assertIn("1 fix(es) used signals below 35 dB-Hz", text)
         self.assertIn("1 fix(es) from an older app", text)
         self.assertIn("not recorded", certifier._cno_floor_text({}))
+
+    def test_the_tag_age_limit_is_300_s_included(self):
+        """Audit F07: the same position 299, 300 and 301 s after the oldest of its satellites' last tags."""
+        lines, last_ts = _fixture_inav_lines()
+        sats = "4 SVs E03,E05,E13,E27 · PDOP 3.2 · residual check passed"
+        green = f"{last_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · {sats}"
+
+        def stamp(utc_s: float) -> str:
+            return datetime.utcfromtimestamp(round(utc_s, 3)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+        def parse(*extra: str) -> dict:
+            return trajectory.parse_trajectory_log("\n".join(lines + [green, *extra]).encode("utf-8"), clock_offset_s=-7.7)
+
+        seen = []
+        real = ov.OsnmaLiveVerifier.last_sv_authentication_s
+        with mock.patch.object(ov.OsnmaLiveVerifier, "last_sv_authentication_s",
+                               lambda self, sv, utc_s: seen.append(real(self, sv, utc_s)) or seen[-1]):
+            parse()
+        oldest_s = min(seen)
+        ev = parse(*(f"{stamp(oldest_s + age)} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · {sats}" for age in (299, 300, 301)))
+        self.assertEqual([f["cls"] for f in ev["fixes"][1:]], ["authenticated", "authenticated", "auth-earlier"])
+        self.assertEqual(ev["auth_earlier_count"], 1)
+        self.assertAlmostEqual(ev["auth_earlier_max_age_s"], 301, delta=0.2)
+        self.assertEqual(ev["unauthenticated_count"], 0)
 
     def test_server_recomputes_from_real_inav_fixture_and_builds_pdf(self):
         # Build a synthetic session log using REAL [INAV] pages from zedf9p_e1b_sfrbx_live.csv
