@@ -207,6 +207,20 @@ class IssuanceRulesTest(unittest.TestCase):
         with self.assertRaises(self.server.HTTPException):
             self.server.certificates_for_log("not-a-hash")
 
+    def test_a_log_over_the_size_budget_is_refused_before_parsing(self) -> None:
+        # Audit F32: the upload is read up to the budget, never in full
+        import io
+        from unittest import mock
+
+        big = mock.Mock()
+        big.file = io.BytesIO(b"x" * 2049)
+        with mock.patch.object(self.server, "MAX_TRAJECTORY_LOG_BYTES", 2048), \
+                mock.patch.object(self.server, "parse_trajectory_log") as parse:
+            with self.assertRaises(self.server.HTTPException) as caught:
+                self.server.certify_trajectory(_FakeRequest(), file=big, lang="en", verify_base_url=None)
+        self.assertEqual(caught.exception.status_code, 413)
+        parse.assert_not_called()
+
     def test_pdf_maps_ask_no_tile_server_unless_the_operator_allows_it(self) -> None:
         import certifier
         from unittest import mock

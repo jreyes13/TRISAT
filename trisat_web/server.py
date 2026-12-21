@@ -33,6 +33,8 @@ STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.getenv("TRISAT_DATA_DIR") or BASE_DIR)
 STORAGE_DIR = DATA_DIR / "issued_pdfs"
 DB_PATH = DATA_DIR / "trisat_certs.db"
+# Audit F32: the largest session log a trajectory certificate reads, the size at which the apps start a new log part
+MAX_TRAJECTORY_LOG_BYTES = 64 * 1024 * 1024
 
 # Single-position issuance trusts coordinates and satellite counts declared by the
 # client: the server cannot re-verify them. It stays disabled unless the operator
@@ -454,7 +456,13 @@ def certify_trajectory(
     lang: str = Form("en"),
     verify_base_url: str | None = Form(None),
 ) -> dict[str, Any]:
-    raw_bytes = file.file.read()
+    raw_bytes = file.file.read(MAX_TRAJECTORY_LOG_BYTES + 1)
+    if len(raw_bytes) > MAX_TRAJECTORY_LOG_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"The log is larger than {MAX_TRAJECTORY_LOG_BYTES // (1024 * 1024)} MiB. "
+            "Certify one part of it (the apps split long sessions into parts).",
+        )
     try:
         evidence = parse_trajectory_log(raw_bytes)
     except ValueError as exc:
