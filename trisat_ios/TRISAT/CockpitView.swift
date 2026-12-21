@@ -37,6 +37,18 @@ extension PointTrust {
     }
 }
 
+/// Which part of the cockpit a view shows. Landscape iPad and wide Mac windows lay the parts out as columns.
+enum CockpitPart {
+    /// Everything, in one card (phone, portrait iPad)
+    case all
+    /// Status, map, map buttons, recording and go-to
+    case map
+    /// Speed and signal ring, compass and horizon
+    case instruments
+    /// The tiles in one row, with the "not certified" note (full width under the columns)
+    case tiles
+}
+
 /// Cockpit dashboard: speed, track, altitude, accuracy, OSNMA state, compass and tilt, map with the GPX route,
 /// and go-to guidance to a point of interest. Same layout and rules as Android `CockpitDashboard.kt`.
 struct CockpitView: View {
@@ -45,15 +57,17 @@ struct CockpitView: View {
     @ObservedObject var sensors: OrientationSensors
     /// iPad and Mac: map and ring side by side, then instruments and tiles side by side.
     var wide: Bool = false
+    var part: CockpitPart = .all
 
     @State private var showRoutes = false
     @State private var showPois = false
     @State private var showMaps = false
     @Environment(\.colorScheme) private var scheme
 
-    init(viewModel: GnssViewModel, wide: Bool = false) {
+    init(viewModel: GnssViewModel, wide: Bool = false, part: CockpitPart = .all) {
         self.viewModel = viewModel
         self.wide = wide
+        self.part = part
         self.nav = viewModel.navigation
         self.sensors = viewModel.navigation.sensors
     }
@@ -65,8 +79,20 @@ struct CockpitView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            statusStrip
-            if wide {
+            if part == .all || part == .map { statusStrip }
+            if part == .map {
+                CockpitMap(nav: nav, fix: fix, heading: sensors.state.trueHeadingDeg, height: 380)
+                mapActions
+                if nav.recording != nil { recordBar }
+                if nav.target != nil { goTo }
+            } else if part == .instruments {
+                ringView
+                    .frame(maxWidth: 380)
+                    .frame(maxWidth: .infinity)
+                instrumentsView(dialHeight: 130, compact: true)
+            } else if part == .tiles {
+                tilesGrid(columns: 5)
+            } else if wide {
                 // iPad and Mac: map with its buttons beside the ring, then instruments beside the tiles
                 HStack(alignment: .top, spacing: 14) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -76,9 +102,13 @@ struct CockpitView: View {
                         if nav.target != nil { goTo }
                     }
                     .frame(maxWidth: .infinity)
-                    ringView
-                        .frame(maxWidth: 420)
-                        .frame(maxWidth: .infinity)
+                    VStack(spacing: 12) {
+                        ringView
+                            .frame(maxWidth: 420)
+                            .frame(maxWidth: .infinity)
+                        OsnmaCockpitCard(viewModel: viewModel)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 HStack(alignment: .top, spacing: 14) {
                     instruments.frame(maxWidth: .infinity)
@@ -93,12 +123,15 @@ struct CockpitView: View {
                 ringView
                     .frame(maxWidth: 420)
                     .frame(maxWidth: .infinity)
+                OsnmaCockpitCard(viewModel: viewModel)
                 instruments
                 tiles
             }
+            if part == .all || part == .tiles {
             Text("Supplementary aid, not certified for navigation. Speed, track and altitude come from the GNSS receiver and are not authenticated; the OSNMA state says whether an authenticated Galileo position confirms it.")
                 .font(.caption2)
                 .foregroundColor(.secondary)
+            }
         }
         .padding(12)
         .background(Color.gray.opacity(0.08))
@@ -172,6 +205,7 @@ struct CockpitView: View {
         }
         .font(.callout)
         .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
 
     // MARK: - Status
@@ -213,7 +247,9 @@ struct CockpitView: View {
 
     // MARK: - Tiles
 
-    private var tiles: some View {
+    private var tiles: some View { tilesGrid(columns: 2) }
+
+    private func tilesGrid(columns: Int) -> some View {
         let p = nav.preferences
         let speed = fix?.speedMps
         let moving = NavMath.isMoving(speed)
@@ -226,7 +262,7 @@ struct CockpitView: View {
         }()
         let vs = nav.verticalSpeedMps
         let pressureAlt = sensors.state.pressureAltitudeM
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
             CockpitTile(label: "TRK · true track",
                         value: moving ? fix?.courseDeg.map { String(format: "%03.0f", $0) } ?? "---" : "---",
                         unit: "°", source: moving && fix?.courseDeg != nil ? .gnss : .none,
@@ -260,7 +296,11 @@ struct CockpitView: View {
 
     // MARK: - Instruments
 
-    private var instruments: some View {
+    private var instruments: some View { instrumentsView(dialHeight: 170) }
+
+    /// Compass and horizon. `compact` (landscape columns) leaves out the explanations; the footer
+    /// and the portrait layout keep them.
+    private func instrumentsView(dialHeight: CGFloat, compact: Bool = false) -> some View {
         let s = sensors.state
         let p = nav.preferences
         let targetBearing: Double? = {
@@ -271,19 +311,21 @@ struct CockpitView: View {
         return HStack(alignment: .top, spacing: 12) {
             VStack(spacing: 6) {
                 CompassRose(headingDeg: s.trueHeadingDeg ?? s.magneticHeadingDeg, trackDeg: track, targetBearingDeg: targetBearing)
-                    .frame(height: 170)
+                    .frame(height: dialHeight)
                 Text(s.trueHeadingDeg.map { String(format: "HDG %03.0f°T", $0) } ?? s.magneticHeadingDeg.map { String(format: "HDG %03.0f°M", $0) } ?? "No compass")
                     .font(.system(.subheadline, design: .monospaced).weight(.bold))
                 SourceTag(source: s.magneticHeadingDeg == nil ? .none : .phoneSensor)
-                Text("Deflected in a car or aircraft: when moving, trust the GNSS track (cyan).")
-                    .font(.caption2).foregroundColor(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                if !compact {
+                    Text("Deflected in a car or aircraft: when moving, trust the GNSS track (cyan).")
+                        .font(.caption2).foregroundColor(.secondary)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: .infinity)
             VStack(spacing: 6) {
                 let pitch = s.pitchDeg - p.levelPitchDeg
                 let roll = s.rollDeg - p.levelRollDeg
-                TiltIndicator(pitchDeg: pitch, rollDeg: roll).frame(height: 170)
+                TiltIndicator(pitchDeg: pitch, rollDeg: roll).frame(height: dialHeight)
                 Text(s.hasTilt ? String(format: "P %+.0f°  R %+.0f°", pitch, roll) : "No tilt sensor")
                     .font(.system(.subheadline, design: .monospaced).weight(.bold))
                     .lineLimit(1)
@@ -293,7 +335,7 @@ struct CockpitView: View {
                     nav.preferences.levelRollDeg = s.rollDeg
                 }
                 .font(.caption).disabled(!s.hasTilt)
-                Text("Phone tilt, not an attitude indicator: reads level in a coordinated turn.")
+                Text(compact ? "Phone tilt, not attitude" : "Phone tilt, not an attitude indicator: reads level in a coordinated turn.")
                     .font(.caption2).foregroundColor(.orange)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
@@ -424,7 +466,7 @@ struct CockpitTile: View {
             }
         }
         .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
         .background(Color.gray.opacity(0.12))
         .cornerRadius(12)
         .contentShape(Rectangle())

@@ -18,9 +18,9 @@ struct DashboardView: View {
         #endif
     }
 
-    /// Square skyplot: as tall as its half of the window is wide (iPad portrait ≈ 400 pt, landscape and Mac larger).
-    private func skyPlotHeight(for width: CGFloat) -> CGFloat {
-        min(max((width - 32 - 14) / 2 - 24, 320), 640)
+    /// Square skyplot: as tall as its column is wide (two columns on a portrait iPad, three in landscape).
+    private func skyPlotHeight(for width: CGFloat, columns: CGFloat) -> CGFloat {
+        min(max((width - 32 - 14 * (columns - 1)) / columns - 24, 300), 560)
     }
 
     var body: some View {
@@ -33,14 +33,43 @@ struct DashboardView: View {
                     // Cockpit first (speed, track, altitude, accuracy, compass, map, GPX route, go-to).
                     // The skyplot and the authenticated position live in Signal Processing; with device
                     // location (mode 0) Signal Processing is in standby, so the TLE skyplot stays here.
-                    if isWideLayout {
-                        // Full-width cockpit in rows, then the sky and position blocks side by side.
+                    if isWideLayout && geometry.size.width >= 1100 {
+                        // Landscape iPad and wide Mac windows: three independent columns, each a stack,
+                        // so no row leaves a hole under a short block.
+                        //   where (map, position) · how (ring, compass, horizon, tiles) · sky (skyplot, signal, DOP)
+                        let colWidth = (geometry.size.width - 32 - 28) / 3
+                        HStack(alignment: .top, spacing: 14) {
+                            VStack(spacing: 12) {
+                                CockpitView(viewModel: viewModel, wide: true, part: .map)
+                                positionTelemetrySection
+                            }
+                            .frame(maxWidth: .infinity, alignment: .top)
+                            VStack(spacing: 12) {
+                                CockpitView(viewModel: viewModel, wide: true, part: .instruments)
+                                OsnmaCockpitCard(viewModel: viewModel)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .top)
+                            VStack(spacing: 12) {
+                                if viewModel.selectedMode == 0 {
+                                    skyPlotSection(height: min(colWidth - 24, 520))
+                                }
+                                constellationSummaryGridSection
+                                dopGeometrySection
+                            }
+                            .frame(maxWidth: .infinity, alignment: .top)
+                        }
+                        .padding(.horizontal, 16)
+                        // Tiles in one row under the three columns
+                        CockpitView(viewModel: viewModel, wide: true, part: .tiles)
+                            .padding(.horizontal, 16)
+                    } else if isWideLayout {
+                        // Portrait iPad and narrower Mac windows: two columns in rows.
                         // The page scrolls vertically; no block is squeezed into a narrow column.
                         VStack(spacing: 14) {
                             CockpitView(viewModel: viewModel, wide: true)
                             HStack(alignment: .top, spacing: 14) {
                                 if viewModel.selectedMode == 0 {
-                                    skyPlotSection(height: skyPlotHeight(for: geometry.size.width))
+                                    skyPlotSection(height: skyPlotHeight(for: geometry.size.width, columns: 2))
                                         .frame(maxWidth: .infinity, alignment: .top)
                                     VStack(spacing: 12) {
                                         positionTelemetrySection
@@ -512,5 +541,48 @@ struct DopMetricTile: View {
         .padding(8)
         .background(Color.gray.opacity(0.12))
         .cornerRadius(8)
+    }
+}
+
+/// The OSNMA start lights under the speed ring (iPad and Mac). In device-location mode there is no Galileo
+/// navigation data, so the card says how to get an authenticated position instead of showing lights.
+struct OsnmaCockpitCard: View {
+    @ObservedObject var viewModel: GnssViewModel
+
+    @ViewBuilder
+    var body: some View {
+        if viewModel.selectedMode != 0 {
+            AuthenticationLightsCard(viewModel: viewModel)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "shield.lefthalf.filled").foregroundColor(.cyan)
+                    Text("Galileo OSNMA Authentication").font(.tSubheadline).fontWeight(.bold)
+                    Spacer()
+                    Text("STANDBY")
+                        .font(.tCaption2).fontWeight(.bold)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.gray.opacity(0.2))
+                        .foregroundColor(.secondary)
+                        .cornerRadius(6)
+                }
+                // Same spacing as the live lights: spread evenly across the card
+                HStack(spacing: 0) {
+                    ForEach(0..<6, id: \.self) { _ in
+                        Circle().fill(Color.gray.opacity(0.25)).frame(width: 20, height: 20)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.vertical, 4)
+                Text("The device location carries no Galileo navigation messages, so nothing can be authenticated. Connect a receiver (Bluetooth or USB) or the UDP bridge to start the OSNMA checks.")
+                    .font(.tCaption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.gray.opacity(0.08))
+            .cornerRadius(14)
+        }
     }
 }
