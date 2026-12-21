@@ -120,6 +120,7 @@ fun SettingsScreen(
     val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
     val keyMessage by gnssViewModel.keyMessage.collectAsState()
     val isDownloadingKeys by gnssViewModel.isDownloadingKeys.collectAsState()
+    val recording by gnssViewModel.recording.collectAsState()
     val logMessage by gnssViewModel.logMessage.collectAsState()
     var sensitivityThreshold by remember { mutableFloatStateOf(0.80f) }
 
@@ -535,6 +536,7 @@ fun SettingsScreen(
             val replay by gnssViewModel.replayState.collectAsState()
             com.example.myapplication.ui.components.SessionLogReplayCard(
                 state = replay,
+                recording = recording,
                 loadLogs = { gnssViewModel.savedSessionLogs() },
                 onLoadSaved = { gnssViewModel.loadReplay(it) },
                 onLoadDocument = { gnssViewModel.loadReplay(it) },
@@ -549,6 +551,7 @@ fun SettingsScreen(
         item {
             com.example.myapplication.ui.components.SessionLogCard(
                 message = logMessage,
+                recording = recording,
                 loadLogs = { gnssViewModel.savedSessionLogs() },
                 onExport = { log, target -> gnssViewModel.exportSessionLog(log, target) }
             )

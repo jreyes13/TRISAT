@@ -1,6 +1,8 @@
 package com.example.myapplication.data.gnss.osnma
 
 import com.example.myapplication.data.gnss.engine.ParsedGalileoINavPage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -22,14 +24,19 @@ import java.util.concurrent.TimeUnit
 class SessionLog(
     private val directory: File,
     startMillis: Long = System.currentTimeMillis(),
-    private val enabled: Boolean = true
+    private val enabled: Boolean = true,
+    private val openOutput: (File) -> OutputStream = { FileOutputStream(it, true).buffered() }
 ) {
 
     val file = File(directory, local("yyyyMMdd_HHmmss").format(Date(startMillis)) + "_TRISAT.log")
 
-    @Volatile
-    var lastError: String? = null
-        private set
+    data class Recording(val file: File, val lastFlushMillis: Long? = null, val error: String? = null)
+    enum class CopyStatus { SNAPSHOT, CLOSED, INCOMPLETE }
+
+    private val _recording = MutableStateFlow(Recording(file))
+    val recording = _recording.asStateFlow()
+    val lastError: String? get() = recording.value.error
+    private var pendingData = false
 
     private val writer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "trisat-session-log").apply { isDaemon = true } }
     private var out: OutputStream? = null // only touched on the writer thread
@@ -43,7 +50,7 @@ class SessionLog(
         execute {
             directory.mkdirs()
             deleteOldLogs()
-            out = FileOutputStream(file, true).buffered()
+            out = openOutput(file)
             if (file.length() == 0L) out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())) // UTF-8 BOM, as on Windows
             val start = Date(startMillis)
             val zone = local("Z").format(start).let { it.take(3) + ":" + it.drop(3) }
@@ -51,7 +58,7 @@ class SessionLog(
             out?.flush()
         }
         // At most two seconds are lost if the app is killed
-        writer.scheduleWithFixedDelay({ guarded { out?.flush() } }, FLUSH_SECONDS, FLUSH_SECONDS, TimeUnit.SECONDS)
+        writer.scheduleWithFixedDelay({ guarded { flushData() } }, FLUSH_SECONDS, FLUSH_SECONDS, TimeUnit.SECONDS)
     }
 
     fun write(category: String, message: String, atMillis: Long = System.currentTimeMillis()) {
@@ -61,6 +68,7 @@ class SessionLog(
     fun close() {
         execute {
             emit("# session closed ${local(LOCAL_TIME).format(Date())} local\n")
+            flushData()
             out?.close()
             out = null
         }
@@ -71,10 +79,45 @@ class SessionLog(
     fun savedLogs(): List<File> =
         directory.listFiles { f -> f.name.endsWith("_TRISAT.log") }?.sortedByDescending { it.name }.orEmpty()
 
-    /** Copies a saved log, first writing out everything logged so far. Blocking: call it from an IO thread. */
-    fun copyTo(log: File, target: OutputStream) {
-        if (!writer.isShutdown) writer.submit { out?.flush() }.get(5, TimeUnit.SECONDS)
-        log.inputStream().use { it.copyTo(target) }
+    /** Freeze the byte count on the writer thread. Never block recording on the export destination. */
+    fun copyTo(log: File, target: OutputStream): CopyStatus {
+        val active = log == file && !writer.isShutdown
+        val size = if (active) {
+            writer.submit<Long> {
+                guarded { flushData() }
+                log.length()
+            }.get(5, TimeUnit.SECONDS)
+        } else {
+            if (log == file && !writer.awaitTermination(5, TimeUnit.SECONDS)) throw IOException("Log is still closing")
+            log.length()
+        }
+        if (size == 0L) throw IOException("No recorded data to copy")
+        log.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var remaining = size
+            while (remaining > 0) {
+                val count = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                if (count < 0) throw IOException("Session log was truncated during export")
+                target.write(buffer, 0, count)
+                remaining -= count
+            }
+            if (log == file && lastError != null) return CopyStatus.INCOMPLETE
+            if (active) return CopyStatus.SNAPSHOT
+
+            // An interrupted session can outlive the writer that knew why it stopped.
+            input.channel.position((size - 64).coerceAtLeast(0))
+            val tail = input.bufferedReader().readText()
+            return if (tail.endsWith("\n") && tail.trimEnd().substringAfterLast('\n').startsWith("# session closed ")) {
+                CopyStatus.CLOSED
+            } else CopyStatus.INCOMPLETE
+        }
+    }
+
+    private fun flushData() {
+        if (!pendingData) return
+        out?.flush() ?: return
+        pendingData = false
+        _recording.value = recording.value.copy(lastFlushMillis = System.currentTimeMillis())
     }
 
     private fun execute(action: () -> Unit) {
@@ -87,7 +130,7 @@ class SessionLog(
         try {
             action()
         } catch (e: IOException) {
-            lastError = e.message ?: "write error"
+            _recording.value = recording.value.copy(error = e.message?.takeIf { it.isNotBlank() } ?: "Write failed")
             try {
                 out?.close()
             } catch (_: IOException) {
@@ -98,6 +141,7 @@ class SessionLog(
 
     private fun emit(line: String) {
         out?.write(line.toByteArray(Charsets.UTF_8))
+        if (!line.startsWith("#")) pendingData = true
     }
 
     /** The logs are in the app's private storage, so old sessions must not pile up unseen. */

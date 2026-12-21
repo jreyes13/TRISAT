@@ -68,6 +68,7 @@ import com.example.myapplication.data.gnss.usb.UsbReceiverStatus
 import com.example.myapplication.data.gnss.osnma.OsnmaLiveEventKind
 import com.example.myapplication.data.gnss.osnma.PvtConsistency
 import com.example.myapplication.data.gnss.osnma.ReplayUiState
+import com.example.myapplication.data.gnss.osnma.SessionLog
 import androidx.compose.foundation.background
 import com.example.myapplication.ui.theme.StatusAlertRed
 import com.example.myapplication.ui.theme.StatusSecureGreen
@@ -375,9 +376,17 @@ private fun eventColor(kind: OsnmaLiveEventKind): Color = when (kind) {
     OsnmaLiveEventKind.TAG_INCONSISTENT_UNAUTHENTICATED -> StatusAlertRed
 }
 
+private fun SessionLog.Recording.labelFor(log: File): String = when {
+    log != file -> ""
+    error != null -> " (incomplete)"
+    else -> " (current)"
+}
+
 /** Settings: saves a copy of this session's log, or of an earlier one, wherever the user chooses. */
 @Composable
-fun SessionLogCard(message: String?, loadLogs: suspend () -> List<File>, onExport: (File, Uri) -> Unit) {
+fun SessionLogCard(
+    recording: SessionLog.Recording, message: String?, loadLogs: suspend () -> List<File>, onExport: (File, Uri) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var logs by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -388,6 +397,11 @@ fun SessionLogCard(message: String?, loadLogs: suspend () -> List<File>, onExpor
         if (target != null && log != null) onExport(log, target)
     }
     OsnmaCard("Session Logs", Icons.Rounded.Save, badge = null) {
+        recording.error?.let { reason ->
+            Note("Recording stopped · $reason", MaterialTheme.colorScheme.error)
+            Note("Check storage and restart the app to start a new log. A saved copy may be incomplete.")
+        }
+        Note(recording.lastFlushMillis?.let { "Last data saved · ${utcTime(it)}" } ?: "No session data saved yet")
         Note(
             "Each run writes a log with the received data, OSNMA events and authenticated positions, for the Log Analyzer on " +
                 "trisat.jreyes13.net. Logs contain your position and stay in the app's private storage until you save a copy. " +
@@ -405,10 +419,10 @@ fun SessionLogCard(message: String?, loadLogs: suspend () -> List<File>, onExpor
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Save a session log…") }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                logs.forEachIndexed { i, log ->
+                logs.forEach { log ->
                     DropdownMenuItem(
                         text = {
-                            Text("${log.name.removeSuffix(".log")} · ${Formatter.formatShortFileSize(context, log.length())}" + if (i == 0) " (current)" else "")
+                            Text("${log.name.removeSuffix(".log")} · ${Formatter.formatShortFileSize(context, log.length())}" + recording.labelFor(log))
                         },
                         onClick = {
                             menuOpen = false
@@ -460,6 +474,7 @@ fun ReplayStrip(state: ReplayUiState) {
  */
 @Composable
 fun SessionLogReplayCard(
+    recording: SessionLog.Recording,
     state: ReplayUiState,
     loadLogs: suspend () -> List<File>,
     onLoadSaved: (File) -> Unit,
@@ -499,10 +514,10 @@ fun SessionLogReplayCard(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Saved log…") }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        logs.forEachIndexed { i, log ->
+                        logs.forEach { log ->
                             DropdownMenuItem(
                                 text = {
-                                    Text("${log.name.removeSuffix(".log")} · ${Formatter.formatShortFileSize(context, log.length())}" + if (i == 0) " (current)" else "")
+                                    Text("${log.name.removeSuffix(".log")} · ${Formatter.formatShortFileSize(context, log.length())}" + recording.labelFor(log))
                                 },
                                 onClick = { menuOpen = false; onLoadSaved(log) }
                             )

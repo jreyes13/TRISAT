@@ -19,6 +19,8 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 >   failed tag. Replayed cold on the phone (§6): first fix at 17:52:15 UTC, 697 fixes, no failed tag.
 > - **ESP32 bridge over Wi-Fi:** OSNMA verification only; the bridge sends no pseudoranges to Android, so no
 >   authenticated position.
+> - **Session log warnings (unit tests only):** A persistent warning appears if the live log stops writing.
+>   Settings shows the error and the last successful data flush. See §6.
 > - Published APK: v2.5.2 (2026-12-18), debug-signed. v2.5.3 (C/N0 slider, session log replay) is installed on the
 >   test S22 but not published yet.
 > - **v2.6.0 (not on a phone yet, checked on the Pixel 9 emulator only, 2026-12-20):** tabs renamed *Cockpit · Signal ·
@@ -125,6 +127,11 @@ Galileo I/NAV & OSNMA Receiver Test** outdoors: `OSNMA BITS RECEIVED` means the 
 the firmware strips the field. The Exynos S22 works; the Snapdragon S22 does not expose navigation messages.
 
 ## 6. Session logs
+
+If a live log stops, open **Settings → Session Logs** for the storage error and the last successful
+data flush in UTC. Check free space and restart the app to start a new session. Missing data cannot
+be recovered. You can still save the bytes available. The app flags interrupted logs and older files
+without a closing line as potentially incomplete. A copy made while recording is a snapshot.
 
 Every run writes `YYYYMMDD_HHMMSS_TRISAT.log` (local start time in the name, UTC in each line) in the app's private
 storage (`no_backup/Logs/`). **Settings → Session Logs → Save a session log…** saves a copy where you choose; the
