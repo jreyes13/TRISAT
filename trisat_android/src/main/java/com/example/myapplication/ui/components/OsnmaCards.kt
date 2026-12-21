@@ -377,7 +377,14 @@ private fun eventColor(kind: OsnmaLiveEventKind): Color = when (kind) {
 
 /** Settings: saves a copy of this session's log, or of an earlier one, wherever the user chooses. */
 @Composable
-fun SessionLogCard(message: String?, loadLogs: suspend () -> List<File>, onExport: (File, Uri) -> Unit) {
+fun SessionLogCard(
+    message: String?,
+    loadLogs: suspend () -> List<File>,
+    onExport: (File, Uri) -> Unit,
+    recordingStatus: () -> String = { "" },
+    isRecording: () -> Boolean = { true },
+    onNewFile: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var logs by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -393,6 +400,26 @@ fun SessionLogCard(message: String?, loadLogs: suspend () -> List<File>, onExpor
                 "trisat.jreyes13.net. Logs contain your position and stay in the app's private storage until you save a copy. " +
                 "The oldest are deleted above 200 MB."
         )
+        // Audit F31: the recording state is always visible, so a log that stopped writing does not go unnoticed.
+        var status by remember { mutableStateOf(recordingStatus()) }
+        var recording by remember { mutableStateOf(isRecording()) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                status = recordingStatus()
+                recording = isRecording()
+                kotlinx.coroutines.delay(2_000)
+            }
+        }
+        if (status.isNotEmpty()) {
+            Text(
+                status,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (recording) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+            )
+        }
+        if (!recording) {
+            OutlinedButton(onClick = onNewFile, modifier = Modifier.fillMaxWidth()) { Text("Start a new log file") }
+        }
         if (message != null) Note(message)
         Box {
             OutlinedButton(
@@ -525,6 +552,12 @@ fun SessionLogReplayCard(
                 (if (log.skippedSimulated > 0) " · ${log.skippedSimulated} simulated pages left out" else "") +
                 if (log.unreadable > 0) " · ${log.unreadable} unreadable lines" else ""
         )
+        if (log.mixesSessions) {
+            Note(
+                "Warning: this file holds ${log.sessionStarts} sessions (an older app version appended runs started in " +
+                    "the same second to one file). The replay plays them as one session."
+            )
+        }
         if (status == ReplayUiState.Status.READY && log.durationMillis > 0) {
             var offset by remember(state.fileName) { mutableFloatStateOf(state.startOffsetMillis.toFloat()) }
             Text(

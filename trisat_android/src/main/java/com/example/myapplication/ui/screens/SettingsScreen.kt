@@ -550,7 +550,10 @@ fun SettingsScreen(
             com.example.myapplication.ui.components.SessionLogCard(
                 message = logMessage,
                 loadLogs = { gnssViewModel.savedSessionLogs() },
-                onExport = { log, target -> gnssViewModel.exportSessionLog(log, target) }
+                onExport = { log, target -> gnssViewModel.exportSessionLog(log, target) },
+                recordingStatus = { gnssViewModel.sessionLogStatus() },
+                isRecording = { gnssViewModel.isSessionLogRecording() },
+                onNewFile = { gnssViewModel.startNewSessionLog() }
             )
         }
 

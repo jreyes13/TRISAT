@@ -247,14 +247,28 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
             _logMessage.value = try {
                 val out = getApplication<Application>().contentResolver.openOutputStream(target)
                     ?: throw java.io.IOException("the destination cannot be written")
-                out.use { gnssManager.liveOsnma.log.copyTo(log, it) }
-                "Saved ${log.name}"
+                val current = gnssManager.liveOsnma.log
+                out.use { current.copyTo(log, it) }
+                // Audit F31: a log that stopped writing is exported, but never as if it were complete.
+                if (log.name == current.file.name && current.lastError != null) {
+                    "Saved ${log.name}, but it is INCOMPLETE: logging stopped (${current.lastError})"
+                } else {
+                    "Saved ${log.name}"
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 "Could not save the log: ${e.message}"
             }
         }
+    }
+
+    fun sessionLogStatus(): String = gnssManager.liveOsnma.log.statusText()
+    fun isSessionLogRecording(): Boolean = gnssManager.liveOsnma.log.isRecording
+
+    fun startNewSessionLog() {
+        val started = gnssManager.liveOsnma.log.startNewFile()
+        _logMessage.value = if (started) "Started a new log file" else "Could not start a new log file"
     }
 
     override fun onCleared() {

@@ -16,7 +16,8 @@ import java.util.concurrent.TimeUnit
  * Per-session text log in the format shared by every TRISAT platform (`SessionLogWriter.swift`,
  * `Trisat.Core/Services/SessionLogWriter.cs`), read by the web Log Analyzer.
  *
- * One file per run, `YYYYMMDD_HHMMSS_TRISAT.log` after the local start time. Each line is
+ * One file per run, `YYYYMMDD_HHMMSS_TRISAT.log` after the local start time, created exclusively (a second run
+ * in the same second gets `YYYYMMDD_HHMMSS_2_TRISAT.log`), with a session id in its header. Each line is
  * `UTC timestamp [CATEGORY] message`. Writing never throws: on an error the log disables itself.
  */
 class SessionLog(
@@ -25,11 +26,30 @@ class SessionLog(
     private val enabled: Boolean = true
 ) {
 
-    val file = File(directory, local("yyyyMMdd_HHmmss").format(Date(startMillis)) + "_TRISAT.log")
+    private val baseName = local("yyyyMMdd_HHmmss").format(Date(startMillis))
+
+    /** Becomes `…_2_TRISAT.log`, `…_3_…` if a session started in the same second already has the name (audit F30). */
+    @Volatile
+    var file: File = File(directory, "${baseName}_TRISAT.log")
+        private set
+
+    /** Written in the header, so a file always says which run it belongs to. */
+    val sessionId: String = java.util.UUID.randomUUID().toString().take(8)
 
     @Volatile
     var lastError: String? = null
         private set
+
+    /** When data last reached the file (audit F31: the screen shows it, so a stopped log is visible). */
+    @Volatile
+    var lastSavedMillis: Long? = null
+        private set
+
+    @Volatile
+    var stoppedAtMillis: Long? = null
+        private set
+
+    val isRecording: Boolean get() = enabled && lastError == null && !writer.isShutdown
 
     private val writer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "trisat-session-log").apply { isDaemon = true } }
     private var out: OutputStream? = null // only touched on the writer thread
@@ -40,18 +60,25 @@ class SessionLog(
     }
 
     private fun initialise(startMillis: Long) {
+        // The name is reserved before the constructor returns, so `file` never changes under a caller.
+        try {
+            if (!directory.isDirectory && !directory.mkdirs()) throw IOException("cannot create ${directory.path}")
+            file = createExclusively()
+        } catch (e: IOException) {
+            lastError = e.message ?: "cannot create the log file"
+            stoppedAtMillis = System.currentTimeMillis()
+        }
         execute {
-            directory.mkdirs()
             deleteOldLogs()
-            out = FileOutputStream(file, true).buffered()
-            if (file.length() == 0L) out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())) // UTF-8 BOM, as on Windows
+            out = FileOutputStream(file, false).buffered()
+            out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())) // UTF-8 BOM, as on Windows
             val start = Date(startMillis)
             val zone = local("Z").format(start).let { it.take(3) + ":" + it.drop(3) }
-            emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(start)} local ($zone) · timestamps below are UTC\n")
-            out?.flush()
+            emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(start)} local ($zone) · timestamps below are UTC · session $sessionId\n")
+            flushNow()
         }
         // At most two seconds are lost if the app is killed
-        writer.scheduleWithFixedDelay({ guarded { out?.flush() } }, FLUSH_SECONDS, FLUSH_SECONDS, TimeUnit.SECONDS)
+        writer.scheduleWithFixedDelay({ guarded { flushNow() } }, FLUSH_SECONDS, FLUSH_SECONDS, TimeUnit.SECONDS)
     }
 
     fun write(category: String, message: String, atMillis: Long = System.currentTimeMillis()) {
@@ -61,19 +88,76 @@ class SessionLog(
     fun close() {
         execute {
             emit("# session closed ${local(LOCAL_TIME).format(Date())} local\n")
+            flushNow()
             out?.close()
             out = null
         }
         writer.shutdown()
     }
 
+    /**
+     * After a write error: clears it and continues in a new file (`…_2_TRISAT.log` if needed), whose header says it
+     * continues an interrupted session. Returns false if the log is closed or disabled.
+     */
+    fun startNewFile(): Boolean {
+        if (!enabled || writer.isShutdown) return false
+        writer.execute {
+            try {
+                out?.close()
+            } catch (_: IOException) {
+            }
+            out = null
+            lastError = null
+            stoppedAtMillis = null
+            guarded {
+                if (!directory.isDirectory && !directory.mkdirs()) throw IOException("cannot create ${directory.path}")
+                file = createExclusively()
+                out = FileOutputStream(file, false).buffered()
+                out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+                val now = Date()
+                val zone = local("Z").format(now).let { it.take(3) + ":" + it.drop(3) }
+                emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(now)} local ($zone) · timestamps below are UTC · session $sessionId (new file after a write error)\n")
+                flushNow()
+            }
+        }
+        return true
+    }
+
+    /** One line for the screen: where the log goes and when data last reached it, or why it stopped. */
+    fun statusText(): String {
+        val saved = lastSavedMillis?.let { "last saved ${local("HH:mm:ss").format(Date(it))}" } ?: "nothing saved yet"
+        val error = lastError
+        return when {
+            !enabled -> "Not recording (replay)"
+            error != null -> "STOPPED${stoppedAtMillis?.let { " at ${local("HH:mm:ss").format(Date(it))}" } ?: ""}: $error · $saved · ${file.name} is incomplete"
+            writer.isShutdown -> "Closed · ${file.name} · $saved"
+            else -> "Recording to ${file.name} · $saved"
+        }
+    }
+
+    private fun createExclusively(): File {
+        for (n in 1..99) {
+            val candidate = File(directory, if (n == 1) "${baseName}_TRISAT.log" else "${baseName}_${n}_TRISAT.log")
+            if (candidate.createNewFile()) return candidate
+        }
+        throw IOException("no free log file name for $baseName")
+    }
+
+    private fun flushNow() {
+        val o = out ?: return
+        o.flush()
+        lastSavedMillis = System.currentTimeMillis()
+    }
+
     /** Saved sessions, newest first. */
     fun savedLogs(): List<File> =
-        directory.listFiles { f -> f.name.endsWith("_TRISAT.log") }?.sortedByDescending { it.name }.orEmpty()
+        directory.listFiles { f -> f.name.endsWith("_TRISAT.log") }
+            ?.sortedWith(compareByDescending<File> { it.name.take(15) }.thenByDescending { sequenceOf(it) })
+            .orEmpty()
 
     /** Copies a saved log, first writing out everything logged so far. Blocking: call it from an IO thread. */
     fun copyTo(log: File, target: OutputStream) {
-        if (!writer.isShutdown) writer.submit { out?.flush() }.get(5, TimeUnit.SECONDS)
+        if (!writer.isShutdown) writer.submit { guarded { flushNow() } }.get(5, TimeUnit.SECONDS)
         log.inputStream().use { it.copyTo(target) }
     }
 
@@ -88,6 +172,7 @@ class SessionLog(
             action()
         } catch (e: IOException) {
             lastError = e.message ?: "write error"
+            stoppedAtMillis = System.currentTimeMillis()
             try {
                 out?.close()
             } catch (_: IOException) {
@@ -116,6 +201,9 @@ class SessionLog(
 
         /** Writes nothing and creates no file: used by a session log replay, whose data must not look live. */
         fun disabled() = SessionLog(File("replay-not-logged"), enabled = false)
+
+        /** 1 for `YYYYMMDD_HHMMSS_TRISAT.log`, n for `YYYYMMDD_HHMMSS_n_TRISAT.log` (a run started in the same second). */
+        private fun sequenceOf(f: File): Int = f.name.drop(16).substringBefore("_TRISAT.log").toIntOrNull() ?: 1
 
         private fun local(format: String) = SimpleDateFormat(format, Locale.US)
 

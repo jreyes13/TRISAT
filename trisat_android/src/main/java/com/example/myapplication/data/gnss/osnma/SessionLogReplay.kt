@@ -43,8 +43,15 @@ data class ParsedSessionLog(
     /** `[INAV-SIMULATED]` pages: never replayed, so simulated data can never look authenticated. */
     val skippedSimulated: Int,
     /** `[INAV]` and `[RAWX]` lines that could not be read. */
-    val unreadable: Int
+    val unreadable: Int,
+    /**
+     * "session log · started" headers in the file. Logs written before audit F30 were opened in append mode, so two runs
+     * started in the same second share one file: more than one header means the file mixes runs.
+     */
+    val sessionStarts: Int = 0
 ) {
+    val mixesSessions: Boolean get() = sessionStarts > 1
+
     val startMillis: Long? get() = entries.firstOrNull()?.atMillis
     val endMillis: Long? get() = entries.lastOrNull()?.atMillis
     val durationMillis: Long get() = (endMillis ?: 0L) - (startMillis ?: 0L)
@@ -71,11 +78,13 @@ object SessionLogParser {
         var nmea = 0
         var simulated = 0
         var unreadable = 0
+        var starts = 0
 
         text.lineSequence().forEach { raw ->
             val line = raw.trimStart('\uFEFF').trimEnd('\r')
             if (line.startsWith("#")) {
                 if (header == null) header = line.drop(1).trim()
+                if (line.contains(" session log · started ")) starts++
                 return@forEach
             }
             val space = line.indexOf(' ')
@@ -105,7 +114,7 @@ object SessionLogParser {
         }
         // Lines come from several threads: keep the log's own time order (stable sort)
         entries.sortBy { it.atMillis }
-        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable)
+        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable, starts)
     }
 
     /** `E25 GAL_E1 WT1 CRC OK <hex>`; E5b pages carry no OSNMA and are left out. */
