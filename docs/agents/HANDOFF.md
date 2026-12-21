@@ -19,7 +19,7 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 - F25 Core, iOS, docs: every transport line and UDP datagram checked before use (`TransportIntake`; table in `MULTIPLATFORM_USB_ARCHITECTURE.md` §6).
 - F32 Android, iOS, web: session log 64 MiB per part with a bounded writer queue (`[LOG-DROPPED]`); replay and certifier refuse logs over 64 MiB before reading.
 - F35 one set of Gradle/AGP versions for the root and standalone Android builds (CI compares them). F36 `requirements.txt` for the bridges; SDR tests also run without numpy/scipy.
-- F37 Core: `DesktopSessionRecorder` (the Windows session log lines, shareable). **Not wired** into Windows or Linux: their `MainViewModel.cs` were claimed by the RTL-SDR session. The wiring is ready to apply once the claim is released (Linux then writes `~/TRISAT/Logs` like Windows).
+- F37 Core, Windows, Linux: `DesktopSessionRecorder` writes the session log for both desktop apps (`6611d6f`, after the RTL-SDR claim was released; only my hunks were committed, the RTL-SDR edits stay uncommitted). Linux now writes `TRISAT/Logs` under Documents like Windows.
 - F38 shared captures moved to `testdata/osnma` with `testdata/README.md` (origin, format, expected results) and `SHA256SUMS` checked in CI.
 - F39 `docs/REPOSITORY_INVENTORY.md`: maintained, legacy and third-party files; nothing removed, questions for the maintainer at the end.
 - F26 hw: `sxblue_stream.py` drops FTDI status bytes per packet and frames `$BIN` by length; used by the three SXblue scripts; tests in CI.
@@ -29,7 +29,7 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 **Not verified**: Trisat.Win was not built here (WPF needs Windows; CI builds it). iOS has no unit test target: its changes are build-checked only. Nothing was tried on a device or with hardware: ESP32 over Wi-Fi (F22, F23), SXblue (F26, its `$BIN` layout is assumed), USB silence on the S22 (F24), full disk (F31), memory under a large import (F32). CI has not run these commits. The web changes (F29, F32) are not deployed.
 
-**Open**: wire F37 into Windows/Linux after the RTL-SDR claim; F39 decisions (`trisat_mac/`, Geneq installers/SDK/PDFs, `trisat_linux/.idea/`); field tests for F22–F24, F26, F31, F32; F18 and F20 need external evidence.
+**Open**: F39 decisions (`trisat_mac/`, Geneq installers/SDK/PDFs, `trisat_linux/.idea/`); field tests for F22–F24, F26, F31, F32; F18 and F20 need external evidence.
 
 ### 2026-12-21 · Claude Code · Audit F16 (public location detail)
 
