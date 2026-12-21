@@ -24,22 +24,37 @@ public partial class MainWindow : Window
         _viewModel = new MainViewModel(Dispatcher);
         DataContext = _viewModel;
         KeyDown += OnWindowKeyDown;
+        ThemeButton.Content = $"Theme: {TrisatThemes.Current}";
+        TrisatThemes.Changed += OnThemeChanged;
+    }
+
+    private void OnThemeClick(object sender, RoutedEventArgs e)
+    {
+        TrisatThemes.Apply(TrisatThemes.Next(TrisatThemes.Current));
+        ThemeButton.Content = $"Theme: {TrisatThemes.Current}";
+    }
+
+    /// <summary>Badges re-read their colours and the title bar follows the palette (light only in Day).</summary>
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        _viewModel.OnThemeChanged();
+        UpdateTitleBar();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        EnableDarkTitleBar();
+        UpdateTitleBar();
     }
 
-    private void EnableDarkTitleBar()
+    private void UpdateTitleBar()
     {
         try
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
 
-            int useDark = 1;
+            int useDark = TrisatThemes.Effective == ThemeMode.Day ? 0 : 1;
             if (DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int)) != 0)
             {
                 _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkModeBefore20H1, ref useDark, sizeof(int));
@@ -93,6 +108,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        TrisatThemes.Changed -= OnThemeChanged;
         _viewModel.Dispose();
         base.OnClosing(e);
     }

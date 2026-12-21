@@ -5,6 +5,8 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <!-- Palette first: TrisatThemes.cs swaps it for Palette.Day or Palette.Night -->
+                <ResourceDictionary Source="Themes/Palette.Dark.xaml" />
                 <ResourceDictionary Source="Themes/DarkAerospaceTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>

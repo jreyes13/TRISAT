@@ -58,9 +58,28 @@ public sealed class SkyPlotControl : Border
     {
         Child = _canvas;
         Background = Brushes.Transparent;
-        Loaded += (_, _) => Redraw();
+        Loaded += (_, _) => { TrisatThemes.Changed += OnThemeChanged; Redraw(); };
+        Unloaded += (_, _) => TrisatThemes.Changed -= OnThemeChanged;
         SizeChanged += (_, _) => Redraw();
     }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => Redraw();
+
+    /// <summary>Constellation colour for the active theme: shades of red in Night, to keep night vision.</summary>
+    public static Color ConstellationColorFor(GnssConstellation c, bool night) => !night
+        ? GetConstellationColor(c)
+        : c switch
+        {
+            GnssConstellation.Galileo => Color.FromRgb(0xFF, 0x4A, 0x38),
+            GnssConstellation.Gps => Color.FromRgb(0xFF, 0x7A, 0x3A),
+            GnssConstellation.Glonass => Color.FromRgb(0xC8, 0x28, 0x1A),
+            _ => Color.FromRgb(0xFF, 0x84, 0x66)
+        };
+
+    private Color ThemeColor(string key, Color fallback) =>
+        TryFindResource(key) is SolidColorBrush b ? b.Color : fallback;
+
+    private static Color WithAlpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
 
     private static void OnVisualStateChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -93,8 +112,8 @@ public sealed class SkyPlotControl : Border
         var ringBrush = new SolidColorBrush(Color.FromArgb(0x55, 0x64, 0x74, 0x8B));
         var innerRingBrush = new SolidColorBrush(Color.FromArgb(0x40, 0x64, 0x74, 0x8B));
         var bgFill = new RadialGradientBrush(
-            Color.FromArgb(0x38, 0x06, 0xB6, 0xD4),
-            Color.FromArgb(0x14, 0x0F, 0x17, 0x2A));
+            WithAlpha(ThemeColor("CyanAccentBrush", Color.FromRgb(0x06, 0xB6, 0xD4)), 0x38),
+            WithAlpha(ThemeColor("BgCardBrush", Color.FromRgb(0x0F, 0x17, 0x2A)), 0x14));
 
         // 1. Outer horizon circle (0 deg)
         AddCircle(cx, cy, radius, ringBrush, 1.5, bgFill, null);
@@ -115,10 +134,10 @@ public sealed class SkyPlotControl : Border
         AddLine(cx - radius, cy, cx + radius, cy, innerRingBrush);
 
         // Cardinal labels
-        AddCenteredText("N", cx, cy - radius - 12, Color.FromRgb(0x38, 0xBD, 0xF8), 11, FontWeights.Bold);
-        AddCenteredText("S", cx, cy + radius + 12, Color.FromRgb(0x94, 0xA3, 0xB8), 11, FontWeights.Bold);
-        AddCenteredText("E", cx + radius + 13, cy, Color.FromRgb(0x94, 0xA3, 0xB8), 11, FontWeights.Bold);
-        AddCenteredText("W", cx - radius - 13, cy, Color.FromRgb(0x94, 0xA3, 0xB8), 11, FontWeights.Bold);
+        AddCenteredText("N", cx, cy - radius - 12, ThemeColor("CyanAccentBrush", Color.FromRgb(0x38, 0xBD, 0xF8)), 11, FontWeights.Bold);
+        AddCenteredText("S", cx, cy + radius + 12, ThemeColor("TextSecondaryBrush", Color.FromRgb(0x94, 0xA3, 0xB8)), 11, FontWeights.Bold);
+        AddCenteredText("E", cx + radius + 13, cy, ThemeColor("TextSecondaryBrush", Color.FromRgb(0x94, 0xA3, 0xB8)), 11, FontWeights.Bold);
+        AddCenteredText("W", cx - radius - 13, cy, ThemeColor("TextSecondaryBrush", Color.FromRgb(0x94, 0xA3, 0xB8)), 11, FontWeights.Bold);
 
         // Ring elevation labels
         AddCenteredText("30°", cx + 14, cy - radius * (60.0 / 90.0) + 8, Color.FromArgb(0x99, 0x94, 0xA3, 0xB8), 9, FontWeights.Normal);
@@ -140,7 +159,7 @@ public sealed class SkyPlotControl : Border
                 double x = cx + r * Math.Cos(rad);
                 double y = cy + r * Math.Sin(rad);
 
-                var color = GetConstellationColor(sat.Constellation);
+                var color = ConstellationColorFor(sat.Constellation, TrisatThemes.IsNight);
                 var fillColor = Color.FromArgb(0x66, color.R, color.G, color.B);
 
                 var dot = new Ellipse
@@ -167,7 +186,7 @@ public sealed class SkyPlotControl : Border
                     FontFamily = new FontFamily("Consolas"),
                     FontSize = labelSize,
                     FontWeight = FontWeights.Bold,
-                    Foreground = Brushes.White,
+                    Foreground = new SolidColorBrush(ThemeColor("TextPrimaryBrush", Colors.White)),
                     IsHitTestVisible = false
                 };
                 label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -186,24 +205,24 @@ public sealed class SkyPlotControl : Border
             {
                 title = "Awaiting Location Fix";
                 subtitle = "Connect receiver or switch to TLE Simulation";
-                accent = Color.FromRgb(0xFB, 0x92, 0x3C);
+                accent = ThemeColor("WarnBrush", Color.FromRgb(0xFB, 0x92, 0x3C));
             }
             else if (IsAwaitingTle)
             {
                 title = "No TLE Orbits Loaded";
                 subtitle = "Download fresh ephemeris in Settings";
-                accent = Color.FromRgb(0x22, 0xD3, 0xEE);
+                accent = ThemeColor("CyanAccentBrush", Color.FromRgb(0x22, 0xD3, 0xEE));
             }
             else
             {
                 title = $"No Satellites Above {ElevationMask:F0}° Mask";
                 subtitle = "Check constellation filters or antenna view";
-                accent = Color.FromRgb(0x94, 0xA3, 0xB8);
+                accent = ThemeColor("TextSecondaryBrush", Color.FromRgb(0x94, 0xA3, 0xB8));
             }
 
             var hud = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x02, 0x06, 0x17)),
+                Background = new SolidColorBrush(WithAlpha(ThemeColor("BgCardBrush", Color.FromRgb(0x02, 0x06, 0x17)), 0xD9)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, accent.R, accent.G, accent.B)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
@@ -224,7 +243,7 @@ public sealed class SkyPlotControl : Border
                         new TextBlock
                         {
                             Text = subtitle,
-                            Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
+                            Foreground = new SolidColorBrush(ThemeColor("TextSecondaryBrush", Color.FromRgb(0x94, 0xA3, 0xB8))),
                             FontSize = 10,
                             Margin = new Thickness(0, 3, 0, 0),
                             HorizontalAlignment = HorizontalAlignment.Center

@@ -43,7 +43,8 @@ public sealed class SnrBarChartControl : Border
 
         Child = _scrollViewer;
         Background = Brushes.Transparent;
-        Loaded += (_, _) => Redraw();
+        Loaded += (_, _) => { TrisatThemes.Changed += OnThemeChanged; Redraw(); };
+        Unloaded += (_, _) => TrisatThemes.Changed -= OnThemeChanged;
         SizeChanged += (_, _) => Redraw();
     }
 
@@ -53,12 +54,18 @@ public sealed class SnrBarChartControl : Border
             ctrl.Redraw();
     }
 
-    private static Color GetSnrColor(int cno)
+    // Strong / medium / weak, from the active theme palette (shades of red in Night)
+    private Color GetSnrColor(int cno)
     {
-        if (cno >= 35) return Color.FromRgb(0x22, 0xC5, 0x5E); // Green
-        if (cno >= 25) return Color.FromRgb(0xF5, 0x9E, 0x0B); // Amber
-        return Color.FromRgb(0xEF, 0x44, 0x44);                // Red
+        if (cno >= 35) return ThemeColor("GoodBrush", Color.FromRgb(0x22, 0xC5, 0x5E));
+        if (cno >= 25) return ThemeColor("WarnBrush", Color.FromRgb(0xF5, 0x9E, 0x0B));
+        return ThemeColor("AlertBrush", Color.FromRgb(0xEF, 0x44, 0x44));
     }
+
+    private Color ThemeColor(string key, Color fallback) =>
+        TryFindResource(key) is SolidColorBrush b ? b.Color : fallback;
+
+    private void OnThemeChanged(object? sender, EventArgs e) => Redraw();
 
     private void Redraw()
     {
@@ -71,7 +78,7 @@ public sealed class SnrBarChartControl : Border
             _barsPanel.Children.Add(new TextBlock
             {
                 Text = "Awaiting Satellite C/N0 Telemetry...",
-                Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B)),
+                Foreground = new SolidColorBrush(ThemeColor("TextMutedBrush", Color.FromRgb(0x64, 0x74, 0x8B))),
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 12,
                 Margin = new Thickness(16, 12, 16, 12),
@@ -87,7 +94,7 @@ public sealed class SnrBarChartControl : Border
         foreach (var sat in sats)
         {
             var snrColor = GetSnrColor(sat.Cno);
-            var constColor = SkyPlotControl.GetConstellationColor(sat.Constellation);
+            var constColor = SkyPlotControl.ConstellationColorFor(sat.Constellation, TrisatThemes.IsNight);
             double clamped = Math.Clamp(sat.Cno, 0, 55);
             double barHeight = (clamped / 55.0) * maxBarHeight;
 

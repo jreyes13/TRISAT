@@ -45,6 +45,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private IReadOnlyList<TleData> _cachedTles = Array.Empty<TleData>();
     private IReadOnlyList<SatelliteInfo> _externalSatellites = Array.Empty<SatelliteInfo>();
     private GnssPosition? _livePosition;
+    private DateTimeOffset? _lastReceiverFixUtc;
+    private double? _gstRmsMeters;
     private DopMetrics? _gsaDop;
     private int _bitwiseTotalChecked;
     private int _bitwiseMatched;
@@ -238,6 +240,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _displayedSatellites, value))
             {
                 OnPropertyChanged(nameof(VisibleSatelliteCount));
+                OnPropertyChanged(nameof(RingSatellites));
                 OnPropertyChanged(nameof(GalileoSummary));
                 OnPropertyChanged(nameof(GpsSummary));
                 OnPropertyChanged(nameof(GlonassSummary));
@@ -251,6 +254,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public int VisibleSatelliteCount => DisplayedSatellites.Count;
+
+    /// <summary>Tracked satellites for the ring: TLE-predicted satellites are not tracked signals, so none then.</summary>
+    public IReadOnlyList<SatelliteInfo> RingSatellites =>
+        SelectedMode == ReceiverMode.ExternalHardware ? DisplayedSatellites : Array.Empty<SatelliteInfo>();
     public int GalileoCount => DisplayedSatellites.Count(s => s.Constellation == GnssConstellation.Galileo);
     public int GpsCount => DisplayedSatellites.Count(s => s.Constellation == GnssConstellation.Gps);
     public int GlonassCount => DisplayedSatellites.Count(s => s.Constellation == GnssConstellation.Glonass);
@@ -817,6 +824,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (gga is not null)
         {
             _livePosition = gga with { IsSimulated = isSimulated || gga.IsSimulated };
+            if (!_livePosition.IsSimulated)
+                _lastReceiverFixUtc = DateTimeOffset.UtcNow;
             FixTypeDesc = _livePosition.FixDescription;
             NumSatellitesInFix = gga.SatellitesInFix;
             DgpsAge = gga.DgpsAge;
@@ -828,6 +837,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (gst is not null)
         {
             GstRmsError = gst.RmsError;
+            _gstRmsMeters = double.TryParse(gst.RmsError.Trim('±', ' ', 'm'), NumberStyles.Float, CultureInfo.InvariantCulture, out var rms)
+                ? rms
+                : null;
+            return;
+        }
+
+        var rmc = NmeaParser.TryParseRmc(line);
+        if (rmc is not null)
+        {
+            SpeedMps = rmc.SpeedMps;
+            CourseDeg = rmc.CourseDeg;
             return;
         }
 
@@ -935,6 +955,90 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             PositionTrustLevel.Alert => OsnmaBadgePalette.Alert,
             _ => OsnmaBadgePalette.NoData
         };
+        RefreshCockpit(summary: null, unavailable);
+    }
+
+    // =========================================================================
+    // Cockpit: speed and signal ring, OSNMA start lights, tiles (same rules as Linux, Android and iOS)
+    // =========================================================================
+
+    private double? _speedMps;
+    /// <summary>Ground speed from RMC, null without a valid fix.</summary>
+    public double? SpeedMps { get => _speedMps; private set { if (SetProperty(ref _speedMps, value)) OnPropertyChanged(nameof(SpeedTileText)); } }
+
+    private double? _courseDeg;
+    public double? CourseDeg { get => _courseDeg; private set { if (SetProperty(ref _courseDeg, value)) OnPropertyChanged(nameof(TrackTileText)); } }
+
+    public string SpeedTileText => SpeedMps is { } v ? FormattableString.Invariant($"{v * 3.6:F0}") : "---";
+    public string TrackTileText => CourseDeg is { } c && SpeedMps is > 0.5 ? FormattableString.Invariant($"{c:000}°") : "---";
+
+    private IReadOnlyList<int> _ringAuthenticatedSvids = Array.Empty<int>();
+    /// <summary>Galileo satellites the ring paints green: empty unless the source can be authenticated.</summary>
+    public IReadOnlyList<int> RingAuthenticatedSvids { get => _ringAuthenticatedSvids; private set => SetProperty(ref _ringAuthenticatedSvids, value); }
+
+    private string _ringAltitudeText = "---";
+    public string RingAltitudeText { get => _ringAltitudeText; private set => SetProperty(ref _ringAltitudeText, value); }
+
+    private string _ringAccuracyText = "---";
+    public string RingAccuracyText { get => _ringAccuracyText; private set => SetProperty(ref _ringAccuracyText, value); }
+
+    private string _ringOsnmaLabel = "OSNMA STANDBY";
+    public string RingOsnmaLabel { get => _ringOsnmaLabel; private set => SetProperty(ref _ringOsnmaLabel, value); }
+
+    private System.Windows.Media.Brush _ringOsnmaBrush = LampItem.BrushFor(LightColor.Off);
+    public System.Windows.Media.Brush RingOsnmaBrush { get => _ringOsnmaBrush; private set => SetProperty(ref _ringOsnmaBrush, value); }
+
+    private IReadOnlyList<LampItem> _cockpitLamps = Array.Empty<LampItem>();
+    public IReadOnlyList<LampItem> CockpitLamps { get => _cockpitLamps; private set => SetProperty(ref _cockpitLamps, value); }
+
+    private string _cockpitOsnmaHint = string.Empty;
+    public string CockpitOsnmaHint { get => _cockpitOsnmaHint; private set => SetProperty(ref _cockpitOsnmaHint, value); }
+
+    private bool _isOsnmaStandby = true;
+    /// <summary>The source can never be authenticated (device location, TLE): unlit lamps and a STANDBY badge.</summary>
+    public bool IsOsnmaStandby { get => _isOsnmaStandby; private set => SetProperty(ref _isOsnmaStandby, value); }
+
+    private void RefreshCockpit(OsnmaLiveSummary? summary, string? unavailable)
+    {
+        var now = DateTimeOffset.UtcNow;
+        summary ??= _liveOsnma.GetSummary(InavMessages.Any(m => m.Data.Length > 0));
+        bool canAuthenticate = unavailable is null;
+
+        bool tleSky = SelectedMode != ReceiverMode.ExternalHardware;
+        IsOsnmaStandby = tleSky;
+        AuthenticationLights? lights = tleSky
+            ? AuthenticationLights.Standby(SelectedMode == ReceiverMode.TleSimulation
+                ? "The predicted sky carries no Galileo navigation messages, so nothing can be authenticated. Connect a receiver (USB, Bluetooth) or the UDP bridge to start the OSNMA checks."
+                : "The device location carries no Galileo navigation messages, so nothing can be authenticated. Connect a receiver (USB, Bluetooth) or the UDP bridge to start the OSNMA checks.")
+            : AuthenticationLights.Evaluate(summary, PositionTrust, AuthenticatedFix, _lastReceiverFixUtc, canAuthenticate, now);
+        CockpitLamps = lights?.All.Select(l => new LampItem(l.Label, LampItem.BrushFor(l.Color))).ToList() ?? (IReadOnlyList<LampItem>)Array.Empty<LampItem>();
+        CockpitOsnmaHint = lights?.Hint ?? (PositionTrust.Level == PositionTrustLevel.Alert
+            ? $"{PositionTrust.Title}: {PositionTrust.Detail}"
+            : PositionTrust.Detail);
+
+        RingAuthenticatedSvids = canAuthenticate ? summary.UsableSvids : Array.Empty<int>();
+        (RingOsnmaLabel, RingOsnmaBrush) =
+            tleSky ? ("OSNMA STANDBY", LampItem.BrushFor(LightColor.Off)) :
+            !canAuthenticate ? ("SIMULATED", LampItem.BrushFor(LightColor.Off)) :
+            PositionTrust.Level switch
+            {
+                PositionTrustLevel.Authenticated => ("OSNMA AUTH FIX", LampItem.BrushFor(LightColor.Green)),
+                PositionTrustLevel.Alert => ("OSNMA FAILED", LampItem.BrushFor(LightColor.Red)),
+                _ => summary.UsableSvids.Count > 0
+                    ? ($"OSNMA {summary.UsableSvids.Count} SAT AUTH", LampItem.BrushFor(LightColor.Orange))
+                    : ("OSNMA WAITING", LampItem.BrushFor(LightColor.Off))
+            };
+
+        RingAltitudeText = EffectivePosition is { } p ? FormattableString.Invariant($"{p.AltitudeMeters:F0}") : "---";
+        RingAccuracyText = !tleSky && _gstRmsMeters is { } rms ? FormattableString.Invariant($"{rms:F1}") : "---";
+    }
+
+    /// <summary>Re-reads the theme colours of the status badges right after the user changes theme.</summary>
+    public void OnThemeChanged()
+    {
+        AuthPvtBadge = AuthPvtBadge.Rethemed();
+        RefreshPositionTrust();
+        RefreshThreats();
     }
 
     private void RefreshThreats()

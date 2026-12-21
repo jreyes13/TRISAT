@@ -1,0 +1,37 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Day: light slate background; accent colours darkened so text stays readable in sunlight.
+         Same keys and values as the Linux app (Trisat.Linux/Themes/DarkAerospaceTheme.axaml).
+         TrisatThemes.cs swaps this dictionary at run time; use these keys with DynamicResource only. -->
+    <SolidColorBrush x:Key="BgDeepBrush" Color="#EEF2F6" />
+    <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="BgCardBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="BgInputBrush" Color="#F6F8FA" />
+    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#D5DCE4" />
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="#AEB9C5" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
+    <SolidColorBrush x:Key="CyanAccentBrush" Color="#0A6B9C" />
+    <SolidColorBrush x:Key="CyanDarkBrush" Color="#075985" />
+    <SolidColorBrush x:Key="GoodBrush" Color="#12703F" />
+    <SolidColorBrush x:Key="WarnBrush" Color="#9A4A05" />
+    <SolidColorBrush x:Key="AlertBrush" Color="#BA1C1C" />
+    <SolidColorBrush x:Key="InfoBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="ComputedBrush" Color="#5B21B6" />
+    <SolidColorBrush x:Key="GoodBgBrush" Color="#DCFCE7" />
+    <SolidColorBrush x:Key="WarnBgBrush" Color="#FEF3C7" />
+    <SolidColorBrush x:Key="AlertBgBrush" Color="#FEE2E2" />
+    <SolidColorBrush x:Key="InfoBgBrush" Color="#DBEAFE" />
+    <SolidColorBrush x:Key="AccentBgBrush" Color="#E0F2FE" />
+    <SolidColorBrush x:Key="AccentButtonBrush" Color="#0A6B9C" />
+    <SolidColorBrush x:Key="AccentButtonHoverBrush" Color="#075985" />
+    <SolidColorBrush x:Key="AccentButtonPressedBrush" Color="#0C4A6E" />
+    <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SubtleButtonBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="SubtleButtonHoverBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="RingTrackBrush" Color="#E3E8EE" />
+    <SolidColorBrush x:Key="RingWeakBrush" Color="#B5BFC9" />
+    <SolidColorBrush x:Key="AuthenticatedBrush" Color="#12703F" />
+    <SolidColorBrush x:Key="MapDimBrush" Color="Transparent" />
+</ResourceDictionary>

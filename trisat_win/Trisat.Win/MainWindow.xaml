@@ -10,8 +10,8 @@
         MinHeight="600"
         WindowState="Maximized"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource BgDeepBrush}"
-        Foreground="{StaticResource TextPrimaryBrush}"
+        Background="{DynamicResource BgDeepBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="Segoe UI">
 
     <Grid>
@@ -25,8 +25,8 @@
         <!-- TOP HEADER BAR                                                      -->
         <!-- =================================================================== -->
         <Border Grid.Row="0"
-                Background="{StaticResource BgSurfaceBrush}"
-                BorderBrush="{StaticResource BorderSubtleBrush}"
+                Background="{DynamicResource BgSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="16,9">
             <DockPanel>
@@ -54,21 +54,21 @@
                     <Image Grid.Column="0" Source="Assets/trisat_logo.png" Height="32" Margin="0,0,12,0" Stretch="Uniform" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="TRISAT · WINDOWS NATIVE COCKPIT"
-                                   FontWeight="Bold" FontSize="14" Foreground="{StaticResource CyanAccentBrush}"
+                                   FontWeight="Bold" FontSize="14" Foreground="{DynamicResource CyanAccentBrush}"
                                    TextTrimming="CharacterEllipsis" />
                         <TextBlock Text="{Binding ActiveSourceHeader}"
-                                   FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"
+                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </Grid>
 
                 <!-- Quick Status Badge + Action Controls -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                    <Border Background="#0C4A6E" BorderBrush="#22D3EE" BorderThickness="1"
+                    <Border Background="{DynamicResource AccentBgBrush}" BorderBrush="{DynamicResource CyanAccentBrush}" BorderThickness="1"
                             CornerRadius="8" Padding="10,4" Margin="0,0,10,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding SkySourceLabel}"
                                    FontFamily="Consolas" FontSize="11" FontWeight="Bold"
-                                   Foreground="#67E8F9" />
+                                   Foreground="{DynamicResource CyanAccentBrush}" />
                     </Border>
                     <Button Content="{Binding TestStreamButtonText}"
                             Command="{Binding ToggleTestStreamCommand}"
@@ -77,6 +77,12 @@
                     <Button Content="Download TLEs"
                             Command="{Binding DownloadTleCommand}"
                             Style="{StaticResource AccentButtonStyle}"
+                            Margin="0,0,8,0" />
+                    <Button x:Name="ThemeButton"
+                            Content="Theme: Auto"
+                            Click="OnThemeClick"
+                            ToolTip="Auto · Day · Dark · Night (red, keeps night vision)"
+                            Style="{StaticResource SubtleButtonStyle}"
                             Margin="0,0,8,0" />
                     <Button x:Name="FullscreenButton"
                             Content="Fullscreen (F11)"
@@ -93,26 +99,246 @@
         <TabControl Grid.Row="1">
 
             <!-- =============================================================== -->
-            <!-- TAB 1: DASHBOARD                                                -->
+            <!-- TAB 1: COCKPIT (same layout as Linux, Android and iOS)          -->
             <!-- =============================================================== -->
-            <TabItem Header="Dashboard">
-                <controls:AdaptiveScrollViewer Padding="14" MinContentHeight="520">
-                    <Grid HorizontalAlignment="Stretch">
+            <TabItem Header="Cockpit">
+                <ScrollViewer Padding="14" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                    <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.05*" MinWidth="360" />
+                            <ColumnDefinition Width="*" MinWidth="280" />
                             <ColumnDefinition Width="12" />
-                            <ColumnDefinition Width="0.95*" MinWidth="360" />
+                            <ColumnDefinition Width="*" MinWidth="280" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" MinWidth="280" />
                         </Grid.ColumnDefinitions>
+                        <!-- LEFT: map, position and DOP -->
+                        <StackPanel Grid.Column="0">
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="GEOSPATIAL MINI MAP"
+                                               FontWeight="Bold" FontSize="13"
+                                               Foreground="{DynamicResource CyanAccentBrush}"
+                                               Margin="0,0,0,8" />
+                                    <controls:MiniMapControl Grid.Row="1"
+                                                             Height="300"
+                                                             Latitude="{Binding MapLatitude}"
+                                                             Longitude="{Binding MapLongitude}"
+                                                             BadgeText="{Binding MapBadgeText}" />
+                                    <Border Grid.Row="1" IsHitTestVisible="False" CornerRadius="6"
+                                            Background="{DynamicResource MapDimBrush}" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Left" Text="POSITION &amp; TELEMETRY"
+                                                   FontWeight="Bold" FontSize="13" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource CyanAccentBrush}" />
+                                        <Border DockPanel.Dock="Right" Background="{DynamicResource InfoBgBrush}" BorderBrush="{DynamicResource InfoBrush}"
+                                                BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding CopyStatusText}"
+                                                       FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                       Foreground="{DynamicResource InfoBrush}" />
+                                        </Border>
+                                    </DockPanel>
 
-                        <!-- LEFT COLUMN: SkyPlot (stretches) + Constellation Matrix -->
-                        <Grid Grid.Column="0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="*" MinHeight="270" />
-                                <RowDefinition Height="12" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+                                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,2,0,4">
+                                        <TextBlock Text="{Binding LocationText}"
+                                                   FontFamily="Consolas" FontSize="19" FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    </Viewbox>
+                                    <TextBlock Text="{Binding AccuracyText}"
+                                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap" Margin="0,0,0,10" />
 
-                            <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}">
+                                    <UniformGrid Columns="2">
+                                        <Button Content="Copy Coords" Command="{Binding CopyCoordsCommand}"
+                                                Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,0" />
+                                        <Button Content="Open in OpenStreetMap" Command="{Binding OpenMapsCommand}"
+                                                Style="{StaticResource SubtleButtonStyle}" Margin="6,0,0,0" />
+                                    </UniformGrid>
+
+                                    <!-- Galileo-only position from OSNMA-authenticated navigation data -->
+                                    <DockPanel LastChildFill="False" Margin="0,12,0,4">
+                                        <TextBlock DockPanel.Dock="Left" Text="OSNMA-AUTHENTICATED POSITION (GALILEO)"
+                                                   FontWeight="Bold" FontSize="12" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource CyanAccentBrush}" />
+                                        <Border DockPanel.Dock="Right" Background="{Binding AuthPvtBadge.Background}" BorderBrush="{Binding AuthPvtBadge.Border}"
+                                                BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding AuthPvtBadgeText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                       Foreground="{Binding AuthPvtBadge.Foreground}" />
+                                        </Border>
+                                    </DockPanel>
+                                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,2,0,2">
+                                        <TextBlock Text="{Binding AuthPvtLocationText}" FontFamily="Consolas" FontSize="16" FontWeight="Bold"
+                                                   Foreground="{Binding AuthPvtBadge.Foreground}" />
+                                    </Viewbox>
+                                    <TextBlock Text="{Binding AuthPvtDetailText}" FontSize="11" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,8">
+                                        <TextBlock DockPanel.Dock="Left" Text="DOP GEOMETRY QUALITY"
+                                                   FontWeight="Bold" FontSize="13" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource CyanAccentBrush}" />
+                                        <Border DockPanel.Dock="Right" Background="{DynamicResource InfoBgBrush}" BorderBrush="{DynamicResource CyanAccentBrush}"
+                                                BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Dop.QualityBadge}"
+                                                       FontFamily="Consolas" FontSize="10" FontWeight="Bold"
+                                                       Foreground="{DynamicResource CyanAccentBrush}" />
+                                        </Border>
+                                    </DockPanel>
+
+                                    <UniformGrid Columns="4">
+                                        <Border Style="{StaticResource InnerTileStyle}" Margin="0,0,5,0">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock Text="HDOP" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="{Binding Dop.HdopText}" FontFamily="Consolas" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource GoodBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="Horizontal" FontSize="9" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource InnerTileStyle}" Margin="3,0,3,0">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock Text="VDOP" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="{Binding Dop.VdopText}" FontFamily="Consolas" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="Vertical" FontSize="9" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource InnerTileStyle}" Margin="3,0,3,0">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock Text="PDOP" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="{Binding Dop.PdopText}" FontFamily="Consolas" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource CyanAccentBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="3D Position" FontSize="9" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Style="{StaticResource InnerTileStyle}" Margin="5,0,0,0">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock Text="GDOP" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="{Binding Dop.GdopText}" FontFamily="Consolas" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource ComputedBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="Geometric" FontSize="9" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- MIDDLE: speed and signal ring, OSNMA start lights -->
+                        <StackPanel Grid.Column="2">
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <controls:SpeedSignalRingControl MaxWidth="400" HorizontalAlignment="Center"
+                                    SpeedMps="{Binding SpeedMps}"
+                                    Satellites="{Binding RingSatellites}"
+                                    AuthenticatedSvids="{Binding RingAuthenticatedSvids}"
+                                    AltitudeText="{Binding RingAltitudeText}"
+                                    AccuracyText="{Binding RingAccuracyText}"
+                                    OsnmaLabel="{Binding RingOsnmaLabel}"
+                                    OsnmaBrush="{Binding RingOsnmaBrush}" />
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                                        <TextBlock DockPanel.Dock="Left" Text="GALILEO OSNMA AUTHENTICATION"
+                                                   FontWeight="Bold" FontSize="13" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource CyanAccentBrush}" />
+                                        <Border DockPanel.Dock="Right" Visibility="{Binding IsOsnmaStandby, Converter={StaticResource BoolToVis}}"
+                                                BorderBrush="{DynamicResource TextMutedBrush}" BorderThickness="1" CornerRadius="6" Padding="8,2">
+                                            <TextBlock Text="STANDBY" FontFamily="Consolas" FontSize="10"
+                                                       FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        </Border>
+                                    </DockPanel>
+                                    <ItemsControl ItemsSource="{Binding CockpitLamps}" Margin="0,0,0,10">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel HorizontalAlignment="Center">
+                                                    <Ellipse Width="22" Height="22" Fill="{Binding Fill}" HorizontalAlignment="Center" Margin="0,0,0,4" />
+                                                    <TextBlock Text="{Binding Label}" FontSize="11" HorizontalAlignment="Center"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="{Binding CockpitOsnmaHint}" FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                                        <TextBlock DockPanel.Dock="Left" Text="CONSTELLATION SIGNAL MATRIX"
+                                                   FontWeight="Bold" FontSize="13" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource CyanAccentBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="4 NETWORKS"
+                                                   FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    </DockPanel>
+
+                                    <UniformGrid Columns="2" Rows="2">
+                                        <Border Style="{StaticResource InnerTileStyle}" Margin="0,0,5,5" BorderBrush="{DynamicResource CyanAccentBrush}">
+                                            <StackPanel>
+                                                <DockPanel LastChildFill="False">
+                                                    <TextBlock DockPanel.Dock="Left" Text="Galileo (EU)" FontWeight="Bold" Foreground="{DynamicResource CyanAccentBrush}" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GalileoCount, StringFormat='{}{0} SVs'}"
+                                                               FontFamily="Consolas" FontWeight="Bold" Foreground="{DynamicResource CyanAccentBrush}" />
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding GalileoSummary}" FontSize="11" FontFamily="Consolas"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Style="{StaticResource InnerTileStyle}" Margin="5,0,0,5" BorderBrush="{DynamicResource WarnBrush}">
+                                            <StackPanel>
+                                                <DockPanel LastChildFill="False">
+                                                    <TextBlock DockPanel.Dock="Left" Text="GPS (US)" FontWeight="Bold" Foreground="{DynamicResource WarnBrush}" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GpsCount, StringFormat='{}{0} SVs'}"
+                                                               FontFamily="Consolas" FontWeight="Bold" Foreground="{DynamicResource WarnBrush}" />
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding GpsSummary}" FontSize="11" FontFamily="Consolas"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Style="{StaticResource InnerTileStyle}" Margin="0,5,5,0" BorderBrush="{DynamicResource AlertBrush}">
+                                            <StackPanel>
+                                                <DockPanel LastChildFill="False">
+                                                    <TextBlock DockPanel.Dock="Left" Text="GLONASS (RU)" FontWeight="Bold" Foreground="{DynamicResource AlertBrush}" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GlonassCount, StringFormat='{}{0} SVs'}"
+                                                               FontFamily="Consolas" FontWeight="Bold" Foreground="{DynamicResource AlertBrush}" />
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding GlonassSummary}" FontSize="11" FontFamily="Consolas"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Style="{StaticResource InnerTileStyle}" Margin="5,5,0,0" BorderBrush="{DynamicResource GoodBrush}">
+                                            <StackPanel>
+                                                <DockPanel LastChildFill="False">
+                                                    <TextBlock DockPanel.Dock="Left" Text="BeiDou (CN)" FontWeight="Bold" Foreground="{DynamicResource GoodBrush}" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding BeiDouCount, StringFormat='{}{0} SVs'}"
+                                                               FontFamily="Consolas" FontWeight="Bold" Foreground="{DynamicResource GoodBrush}" />
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding BeiDouSummary}" FontSize="11" FontFamily="Consolas"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- RIGHT: sky view -->
+                        <StackPanel Grid.Column="4">
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />
@@ -124,12 +350,12 @@
                                     <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
                                         <TextBlock DockPanel.Dock="Left" Text="OPEN SKY SATELLITE VIEW"
                                                    FontWeight="Bold" FontSize="13" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource CyanAccentBrush}" />
-                                        <Border DockPanel.Dock="Right" Background="#052E16" BorderBrush="#22C55E"
+                                                   Foreground="{DynamicResource CyanAccentBrush}" />
+                                        <Border DockPanel.Dock="Right" Background="{DynamicResource GoodBgBrush}" BorderBrush="{DynamicResource GoodBrush}"
                                                 BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding VisibleSatelliteCount, StringFormat={}{0} SATS}"
+                                            <TextBlock Text="{Binding VisibleSatelliteCount, StringFormat='{}{0} SATS'}"
                                                        FontFamily="Consolas" FontSize="11" FontWeight="Bold"
-                                                       Foreground="#4ADE80" />
+                                                       Foreground="{DynamicResource GoodBrush}" />
                                         </Border>
                                     </DockPanel>
 
@@ -152,238 +378,44 @@
                                         <StackPanel>
                                             <DockPanel LastChildFill="False">
                                                 <TextBlock DockPanel.Dock="Left" Text="Orbit Propagation Offset (TLE Simulation)"
-                                                           FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+                                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 <TextBlock DockPanel.Dock="Right" Text="{Binding TimeOffsetDisplay}"
                                                            FontFamily="Consolas" FontSize="11" FontWeight="Bold"
-                                                           Foreground="{StaticResource CyanAccentBrush}" />
+                                                           Foreground="{DynamicResource CyanAccentBrush}" />
                                             </DockPanel>
                                             <Slider Minimum="-12" Maximum="12" TickFrequency="0.5" IsSnapToTickEnabled="True"
                                                     Value="{Binding TimeOffsetHours}" Margin="0,4,0,0" />
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- Polar SkyPlot (adapts to available height & width) -->
+                                    <!-- Polar SkyPlot -->
                                     <controls:SkyPlotControl Grid.Row="3"
-                                                             MinHeight="170"
+                                                             Height="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static controls:SquareSideConverter.Instance}}"
                                                              Satellites="{Binding DisplayedSatellites}"
                                                              IsAwaitingLocation="{Binding IsAwaitingLocation}"
                                                              IsAwaitingTle="{Binding IsAwaitingTle}" />
                                 </Grid>
                             </Border>
-
-                            <!-- Constellation Signal Matrix -->
-                            <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}">
-                                <StackPanel>
-                                    <DockPanel LastChildFill="False" Margin="0,0,0,10">
-                                        <TextBlock DockPanel.Dock="Left" Text="CONSTELLATION SIGNAL MATRIX"
-                                                   FontWeight="Bold" FontSize="13" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource CyanAccentBrush}" />
-                                        <TextBlock DockPanel.Dock="Right" Text="4 NETWORKS"
-                                                   FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource TextSecondaryBrush}" />
-                                    </DockPanel>
-
-                                    <UniformGrid Columns="2" Rows="2">
-                                        <Border Style="{StaticResource InnerTileStyle}" Margin="0,0,5,5" BorderBrush="#0891B2">
-                                            <StackPanel>
-                                                <DockPanel LastChildFill="False">
-                                                    <TextBlock DockPanel.Dock="Left" Text="Galileo (EU)" FontWeight="Bold" Foreground="#22D3EE" />
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GalileoCount, StringFormat={}{0} SVs}"
-                                                               FontFamily="Consolas" FontWeight="Bold" Foreground="#22D3EE" />
-                                                </DockPanel>
-                                                <TextBlock Text="{Binding GalileoSummary}" FontSize="11" FontFamily="Consolas"
-                                                           Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
-                                            </StackPanel>
-                                        </Border>
-
-                                        <Border Style="{StaticResource InnerTileStyle}" Margin="5,0,0,5" BorderBrush="#B45309">
-                                            <StackPanel>
-                                                <DockPanel LastChildFill="False">
-                                                    <TextBlock DockPanel.Dock="Left" Text="GPS (US)" FontWeight="Bold" Foreground="#FBBF24" />
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GpsCount, StringFormat={}{0} SVs}"
-                                                               FontFamily="Consolas" FontWeight="Bold" Foreground="#FBBF24" />
-                                                </DockPanel>
-                                                <TextBlock Text="{Binding GpsSummary}" FontSize="11" FontFamily="Consolas"
-                                                           Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
-                                            </StackPanel>
-                                        </Border>
-
-                                        <Border Style="{StaticResource InnerTileStyle}" Margin="0,5,5,0" BorderBrush="#BE123C">
-                                            <StackPanel>
-                                                <DockPanel LastChildFill="False">
-                                                    <TextBlock DockPanel.Dock="Left" Text="GLONASS (RU)" FontWeight="Bold" Foreground="#FB7185" />
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GlonassCount, StringFormat={}{0} SVs}"
-                                                               FontFamily="Consolas" FontWeight="Bold" Foreground="#FB7185" />
-                                                </DockPanel>
-                                                <TextBlock Text="{Binding GlonassSummary}" FontSize="11" FontFamily="Consolas"
-                                                           Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
-                                            </StackPanel>
-                                        </Border>
-
-                                        <Border Style="{StaticResource InnerTileStyle}" Margin="5,5,0,0" BorderBrush="#15803D">
-                                            <StackPanel>
-                                                <DockPanel LastChildFill="False">
-                                                    <TextBlock DockPanel.Dock="Left" Text="BeiDou (CN)" FontWeight="Bold" Foreground="#4ADE80" />
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding BeiDouCount, StringFormat={}{0} SVs}"
-                                                               FontFamily="Consolas" FontWeight="Bold" Foreground="#4ADE80" />
-                                                </DockPanel>
-                                                <TextBlock Text="{Binding BeiDouSummary}" FontSize="11" FontFamily="Consolas"
-                                                           Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
-                                            </StackPanel>
-                                        </Border>
-                                    </UniformGrid>
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-
-                        <GridSplitter Grid.Column="1"
-                                      HorizontalAlignment="Stretch"
-                                      VerticalAlignment="Stretch"
-                                      ResizeDirection="Columns"
-                                      ResizeBehavior="PreviousAndNext"
-                                      ShowsPreview="False"
-                                      Style="{StaticResource SubtleGridSplitterStyle}" />
-
-                        <!-- RIGHT COLUMN: Position Telemetry + DOP Geometry + MiniMap (stretches) -->
-                        <Grid Grid.Column="2">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="12" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="12" />
-                                <RowDefinition Height="*" MinHeight="180" />
-                            </Grid.RowDefinitions>
-
-                            <!-- Position & Telemetry -->
-                            <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}">
-                                <StackPanel>
-                                    <DockPanel LastChildFill="False" Margin="0,0,0,6">
-                                        <TextBlock DockPanel.Dock="Left" Text="POSITION &amp; TELEMETRY"
-                                                   FontWeight="Bold" FontSize="13" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource CyanAccentBrush}" />
-                                        <Border DockPanel.Dock="Right" Background="#172554" BorderBrush="#3B82F6"
-                                                BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding CopyStatusText}"
-                                                       FontFamily="Consolas" FontSize="10" FontWeight="Bold"
-                                                       Foreground="#93C5FD" />
-                                        </Border>
-                                    </DockPanel>
-
-                                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,2,0,4">
-                                        <TextBlock Text="{Binding LocationText}"
-                                                   FontFamily="Consolas" FontSize="19" FontWeight="Bold"
-                                                   Foreground="White" />
-                                    </Viewbox>
-                                    <TextBlock Text="{Binding AccuracyText}"
-                                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
-                                               TextWrapping="Wrap" Margin="0,0,0,10" />
-
-                                    <UniformGrid Columns="2">
-                                        <Button Content="Copy Coords" Command="{Binding CopyCoordsCommand}"
-                                                Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,0" />
-                                        <Button Content="Open in OpenStreetMap" Command="{Binding OpenMapsCommand}"
-                                                Style="{StaticResource SubtleButtonStyle}" Margin="6,0,0,0" />
-                                    </UniformGrid>
-
-                                    <!-- Galileo-only position from OSNMA-authenticated navigation data -->
-                                    <Border BorderBrush="#1E293B" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
-                                        <StackPanel>
-                                            <DockPanel LastChildFill="False" Margin="0,0,0,4">
-                                                <TextBlock DockPanel.Dock="Left" Text="OSNMA-AUTHENTICATED POSITION (GALILEO)"
-                                                           FontWeight="Bold" FontSize="12" VerticalAlignment="Center"
-                                                           Foreground="{StaticResource CyanAccentBrush}" />
-                                                <Border DockPanel.Dock="Right" Background="{Binding AuthPvtBadge.Background}" BorderBrush="{Binding AuthPvtBadge.Border}"
-                                                        BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding AuthPvtBadgeText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold"
-                                                               Foreground="{Binding AuthPvtBadge.Foreground}" />
-                                                </Border>
-                                            </DockPanel>
-                                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,2,0,2">
-                                                <TextBlock Text="{Binding AuthPvtLocationText}" FontFamily="Consolas" FontSize="16" FontWeight="Bold"
-                                                           Foreground="{Binding AuthPvtBadge.Foreground}" />
-                                            </Viewbox>
-                                            <TextBlock Text="{Binding AuthPvtDetailText}" FontSize="11"
-                                                       Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                    </Border>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- DOP Geometry Quality -->
-                            <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}">
-                                <StackPanel>
-                                    <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="DOP GEOMETRY QUALITY"
-                                                   FontWeight="Bold" FontSize="13" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource CyanAccentBrush}" />
-                                        <Border DockPanel.Dock="Right" Background="#172554" BorderBrush="#38BDF8"
-                                                BorderThickness="1" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Dop.QualityBadge}"
-                                                       FontFamily="Consolas" FontSize="10" FontWeight="Bold"
-                                                       Foreground="#7DD3FC" />
-                                        </Border>
-                                    </DockPanel>
-
-                                    <UniformGrid Columns="4">
-                                        <Border Style="{StaticResource InnerTileStyle}" Margin="0,0,5,0">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="HDOP" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock Text="{Binding Dop.HdopText}" FontFamily="Consolas" FontSize="17" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Center" />
-                                                <TextBlock Text="Horizontal" FontSize="9" Foreground="#64748B" HorizontalAlignment="Center" />
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Style="{StaticResource InnerTileStyle}" Margin="3,0,3,0">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="VDOP" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock Text="{Binding Dop.VdopText}" FontFamily="Consolas" FontSize="17" FontWeight="Bold" Foreground="#E2E8F0" HorizontalAlignment="Center" />
-                                                <TextBlock Text="Vertical" FontSize="9" Foreground="#64748B" HorizontalAlignment="Center" />
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Style="{StaticResource InnerTileStyle}" Margin="3,0,3,0">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="PDOP" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock Text="{Binding Dop.PdopText}" FontFamily="Consolas" FontSize="17" FontWeight="Bold" Foreground="#22D3EE" HorizontalAlignment="Center" />
-                                                <TextBlock Text="3D Position" FontSize="9" Foreground="#64748B" HorizontalAlignment="Center" />
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Style="{StaticResource InnerTileStyle}" Margin="5,0,0,0">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="GDOP" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
-                                                <TextBlock Text="{Binding Dop.GdopText}" FontFamily="Consolas" FontSize="17" FontWeight="Bold" Foreground="#A5B4FC" HorizontalAlignment="Center" />
-                                                <TextBlock Text="Geometric" FontSize="9" Foreground="#64748B" HorizontalAlignment="Center" />
-                                            </StackPanel>
-                                        </Border>
-                                    </UniformGrid>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Geospatial MiniMap (adapts to remaining height & width) -->
-                            <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="*" />
-                                    </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Text="GEOSPATIAL MINI MAP"
-                                               FontWeight="Bold" FontSize="13"
-                                               Foreground="{StaticResource CyanAccentBrush}"
-                                               Margin="0,0,0,8" />
-                                    <controls:MiniMapControl Grid.Row="1"
-                                                             MinHeight="130"
-                                                             Latitude="{Binding MapLatitude}"
-                                                             Longitude="{Binding MapLongitude}"
-                                                             BadgeText="{Binding MapBadgeText}" />
-                                </Grid>
-                            </Border>
-                        </Grid>
+                        </StackPanel>
                     </Grid>
-                </controls:AdaptiveScrollViewer>
+
+                    <!-- Tiles: one full-width row -->
+                    <UniformGrid Columns="5">
+                        <Border Style="{StaticResource InnerTileStyle}" Margin="0,0,6,0"><StackPanel><TextBlock Style="{StaticResource TileLabelStyle}" Text="SPEED" /><TextBlock Style="{StaticResource TileValueStyle}" Text="{Binding SpeedTileText}" /><TextBlock Style="{StaticResource TileUnitStyle}" Text="km/h · RMC" /></StackPanel></Border>
+                        <Border Style="{StaticResource InnerTileStyle}" Margin="3,0,3,0"><StackPanel><TextBlock Style="{StaticResource TileLabelStyle}" Text="TRK" /><TextBlock Style="{StaticResource TileValueStyle}" Text="{Binding TrackTileText}" /><TextBlock Style="{StaticResource TileUnitStyle}" Text="course over ground" /></StackPanel></Border>
+                        <Border Style="{StaticResource InnerTileStyle}" Margin="3,0,3,0"><StackPanel><TextBlock Style="{StaticResource TileLabelStyle}" Text="ALT" /><TextBlock Style="{StaticResource TileValueStyle}" Text="{Binding RingAltitudeText}" /><TextBlock Style="{StaticResource TileUnitStyle}" Text="m MSL" /></StackPanel></Border>
+                        <Border Style="{StaticResource InnerTileStyle}" Margin="3,0,3,0"><StackPanel><TextBlock Style="{StaticResource TileLabelStyle}" Text="ACCURACY" /><TextBlock Style="{StaticResource TileValueStyle}" Text="{Binding RingAccuracyText}" /><TextBlock Style="{StaticResource TileUnitStyle}" Text="m RMS · GST" /></StackPanel></Border>
+                        <Border Style="{StaticResource InnerTileStyle}" Margin="6,0,0,0"><StackPanel><TextBlock Style="{StaticResource TileLabelStyle}" Text="SATS IN FIX" /><TextBlock Style="{StaticResource TileValueStyle}" Text="{Binding NumSatellitesInFix}" /><TextBlock Style="{StaticResource TileUnitStyle}" Text="{Binding FixTypeDesc}" /></StackPanel></Border>
+                    </UniformGrid>
+
+                    </StackPanel>
+                </ScrollViewer>
             </TabItem>
 
             <!-- =============================================================== -->
             <!-- TAB 2: SIGNAL PROCESSING                                        -->
             <!-- =============================================================== -->
-            <TabItem Header="Signal Processing">
+            <TabItem Header="Signal">
                 <controls:AdaptiveScrollViewer Padding="14" MinContentHeight="540">
                     <Grid HorizontalAlignment="Stretch">
                         <Grid.RowDefinitions>
@@ -399,14 +431,14 @@
                             <UniformGrid Columns="4">
                                 <Border Style="{StaticResource InnerTileStyle}" Margin="0,0,8,0">
                                     <StackPanel>
-                                        <TextBlock Text="FIX MODE" FontSize="10" Foreground="#4ADE80" FontWeight="Bold" />
+                                        <TextBlock Text="FIX MODE" FontSize="10" Foreground="{DynamicResource GoodBrush}" FontWeight="Bold" />
                                         <TextBlock Text="{Binding FixTypeDesc}" FontFamily="Consolas" FontSize="13" FontWeight="Bold"
                                                    TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource InnerTileStyle}" Margin="4,0,4,0">
                                     <StackPanel>
-                                        <TextBlock Text="SATS IN FIX / HDOP" FontSize="10" Foreground="#22D3EE" FontWeight="Bold" />
+                                        <TextBlock Text="SATS IN FIX / HDOP" FontSize="10" Foreground="{DynamicResource CyanAccentBrush}" FontWeight="Bold" />
                                         <TextBlock FontFamily="Consolas" FontSize="13" FontWeight="Bold"
                                                    TextTrimming="CharacterEllipsis" Margin="0,3,0,0">
                                             <Run Text="{Binding NumSatellitesInFix, Mode=OneWay}" /><Run Text=" Sats | HDOP " /><Run Text="{Binding Dop.HdopText, Mode=OneWay}" />
@@ -415,7 +447,7 @@
                                 </Border>
                                 <Border Style="{StaticResource InnerTileStyle}" Margin="4,0,4,0">
                                     <StackPanel>
-                                        <TextBlock Text="DGPS BASE STATION" FontSize="10" Foreground="#FBBF24" FontWeight="Bold" />
+                                        <TextBlock Text="DGPS BASE STATION" FontSize="10" Foreground="{DynamicResource WarnBrush}" FontWeight="Bold" />
                                         <TextBlock FontFamily="Consolas" FontSize="13" FontWeight="Bold"
                                                    TextTrimming="CharacterEllipsis" Margin="0,3,0,0">
                                             <Run Text="ID: " /><Run Text="{Binding DgpsStationId, Mode=OneWay}" /><Run Text=" (" /><Run Text="{Binding DgpsAge, Mode=OneWay}" /><Run Text=")" />
@@ -424,7 +456,7 @@
                                 </Border>
                                 <Border Style="{StaticResource InnerTileStyle}" Margin="8,0,0,0">
                                     <StackPanel>
-                                        <TextBlock Text="PSEUDORANGE ERROR ($GST)" FontSize="10" Foreground="#C084FC" FontWeight="Bold" />
+                                        <TextBlock Text="PSEUDORANGE ERROR ($GST)" FontSize="10" Foreground="{DynamicResource ComputedBrush}" FontWeight="Bold" />
                                         <TextBlock Text="{Binding GstRmsError}" FontFamily="Consolas" FontSize="13" FontWeight="Bold"
                                                    TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
                                     </StackPanel>
@@ -447,9 +479,9 @@
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,6">
-                                        <TextBlock DockPanel.Dock="Left" Text="OPEN SKY RADAR" FontWeight="Bold" FontSize="12" Foreground="{StaticResource CyanAccentBrush}" />
+                                        <TextBlock DockPanel.Dock="Left" Text="OPEN SKY RADAR" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource CyanAccentBrush}" />
                                         <TextBlock DockPanel.Dock="Right" Text="{Binding VisibleSatelliteCount, StringFormat={}{0} Sats}"
-                                                   FontFamily="Consolas" FontSize="11" Foreground="#4ADE80" />
+                                                   FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource GoodBrush}" />
                                     </DockPanel>
                                     <controls:SkyPlotControl Grid.Row="1"
                                                              Satellites="{Binding DisplayedSatellites}"
@@ -473,9 +505,9 @@
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,6">
-                                        <TextBlock DockPanel.Dock="Left" Text="SIGNAL STRENGTH C/N0 (dB-Hz)" FontWeight="Bold" FontSize="12" Foreground="#4ADE80" />
+                                        <TextBlock DockPanel.Dock="Left" Text="SIGNAL STRENGTH C/N0 (dB-Hz)" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource GoodBrush}" />
                                         <TextBlock DockPanel.Dock="Right" Text="Green ≥35 · Amber ≥25 · Red &lt;25"
-                                                   FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" />
+                                                   FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
                                     </DockPanel>
                                     <controls:SnrBarChartControl Grid.Row="1" Satellites="{Binding DisplayedSatellites}" />
                                 </Grid>
@@ -498,7 +530,7 @@
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="ASCII NMEA / JSON STREAM TERMINAL" FontWeight="Bold" FontSize="12" Foreground="#4ADE80" VerticalAlignment="Center" />
+                                        <TextBlock DockPanel.Dock="Left" Text="ASCII NMEA / JSON STREAM TERMINAL" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource GoodBrush}" VerticalAlignment="Center" />
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                             <CheckBox Content="Pause" IsChecked="{Binding PauseNmeaLog}" Margin="0,0,10,0" />
                                             <Button Content="Export" Command="{Binding ExportNmeaCommand}" Style="{StaticResource SubtleButtonStyle}" Padding="10,4" Margin="0,0,6,0" />
@@ -509,7 +541,7 @@
                                     <ListBox Grid.Row="1"
                                              ItemsSource="{Binding NmeaLines}"
                                              controls:AutoScrollBehavior.IsEnabled="True"
-                                             Foreground="#4ADE80"
+                                             Foreground="{DynamicResource GoodBrush}"
                                              FontFamily="Consolas"
                                              FontSize="11"
                                              ScrollViewer.HorizontalScrollBarVisibility="Auto" />
@@ -532,7 +564,7 @@
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" FontWeight="Bold" FontSize="12" Foreground="{StaticResource CyanAccentBrush}" VerticalAlignment="Center">
+                                        <TextBlock DockPanel.Dock="Left" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource CyanAccentBrush}" VerticalAlignment="Center">
                                             <Run Text="GALILEO I/NAV SUBFRAMES (" /><Run Text="{Binding InavMessages.Count, Mode=OneWay}" /><Run Text=")" />
                                         </TextBlock>
                                         <Button DockPanel.Dock="Right" Content="Clear" Command="{Binding ClearInavCommand}"
@@ -544,24 +576,24 @@
                                              HorizontalContentAlignment="Stretch">
                                         <ListBox.ItemTemplate>
                                             <DataTemplate>
-                                                <Border Background="#0F172A" BorderBrush="#1E293B" BorderThickness="1"
+                                                <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
                                                         CornerRadius="8" Padding="10" Margin="2,3">
                                                     <StackPanel>
                                                         <DockPanel LastChildFill="False">
-                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding FormattedSvid}" FontWeight="Bold" Foreground="#22D3EE" FontSize="12" />
-                                                            <Border DockPanel.Dock="Right" Background="#451A03" BorderBrush="#F59E0B"
+                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding FormattedSvid}" FontWeight="Bold" Foreground="{DynamicResource CyanAccentBrush}" FontSize="12" />
+                                                            <Border DockPanel.Dock="Right" Background="{DynamicResource WarnBgBrush}" BorderBrush="{DynamicResource WarnBrush}"
                                                                     BorderThickness="1" CornerRadius="4" Padding="6,1">
-                                                                <TextBlock Text="{Binding ProvenanceBadge}" FontFamily="Consolas" FontSize="9" Foreground="#FCD34D" />
+                                                                <TextBlock Text="{Binding ProvenanceBadge}" FontFamily="Consolas" FontSize="9" Foreground="{DynamicResource WarnBrush}" />
                                                             </Border>
                                                         </DockPanel>
                                                         <DockPanel LastChildFill="False" Margin="0,2,0,2">
-                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding WordTypeDescription}" FontSize="11" Foreground="#CBD5E1" />
-                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Band}" FontFamily="Consolas" FontSize="10" Foreground="#94A3B8" />
+                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding WordTypeDescription}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Band}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
                                                         </DockPanel>
                                                         <TextBlock Text="{Binding OsnmaFieldSummary}" FontFamily="Consolas" FontSize="10"
-                                                                   Foreground="#34D399" Margin="0,0,0,2" />
+                                                                   Foreground="{DynamicResource GoodBrush}" Margin="0,0,0,2" />
                                                         <TextBlock Text="{Binding HexPayload}" FontFamily="Consolas" FontSize="10"
-                                                                   Foreground="#60A5FA" TextWrapping="Wrap" />
+                                                                   Foreground="{DynamicResource InfoBrush}" TextWrapping="Wrap" />
                                                     </StackPanel>
                                                 </Border>
                                             </DataTemplate>
@@ -577,7 +609,7 @@
             <!-- =============================================================== -->
             <!-- TAB 3: THREAT ANALYSIS & OSNMA                                  -->
             <!-- =============================================================== -->
-            <TabItem Header="Threat Analysis">
+            <TabItem Header="Threats">
                 <controls:AdaptiveScrollViewer Padding="14" MinContentHeight="690">
                     <Grid HorizontalAlignment="Stretch">
                         <Grid.RowDefinitions>
@@ -599,18 +631,18 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                     <TextBlock Text="THREAT ANALYSIS &amp; ANTI-SPOOFING ENGINE"
-                                               FontWeight="Bold" FontSize="16" Foreground="White" />
+                                               FontWeight="Bold" FontSize="16" Foreground="{DynamicResource TextPrimaryBrush}" />
                                     <TextBlock Text="Real-time automated evaluation of C/N0 noise floor, $GPGST pseudorange residuals, DGPS/RTK base station consistency, and Galileo OSNMA reception provenance."
-                                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="20,0,0,0">
                                     <TextBlock Text="{Binding ThreatAssessment.ThreatScore, StringFormat={}{0}%}"
                                                FontFamily="Consolas" FontSize="34" FontWeight="Bold"
-                                               Foreground="{StaticResource CyanAccentBrush}" HorizontalAlignment="Center" />
-                                    <Border Background="#1E293B" BorderBrush="#38BDF8" BorderThickness="1"
+                                               Foreground="{DynamicResource CyanAccentBrush}" HorizontalAlignment="Center" />
+                                    <Border Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource CyanAccentBrush}" BorderThickness="1"
                                             CornerRadius="6" Padding="10,3">
                                         <TextBlock Text="{Binding ThreatAssessment.ThreatLevelText}"
-                                                   FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="White" />
+                                                   FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
                                     </Border>
                                 </StackPanel>
                             </Grid>
@@ -621,48 +653,48 @@
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,6,6">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="GALILEO OSNMA PROVENANCE" FontWeight="Bold" FontSize="13" Foreground="#22D3EE" VerticalAlignment="Center" />
+                                        <TextBlock DockPanel.Dock="Left" Text="GALILEO OSNMA PROVENANCE" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" VerticalAlignment="Center" />
                                         <Border DockPanel.Dock="Right" Background="{Binding OsnmaBadge.Background}" BorderBrush="{Binding OsnmaBadge.Border}" BorderThickness="1" CornerRadius="6" Padding="8,2">
                                             <TextBlock Text="{Binding ThreatAssessment.OsnmaStatusText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="{Binding OsnmaBadge.Foreground}" />
                                         </Border>
                                     </DockPanel>
-                                    <TextBlock Text="{Binding ThreatAssessment.OsnmaDetails}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ThreatAssessment.OsnmaDetails}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
 
                             <Border Style="{StaticResource CardBorderStyle}" Margin="6,0,0,6">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="JAMMING &amp; RF INTERFERENCE" FontWeight="Bold" FontSize="13" Foreground="#4ADE80" VerticalAlignment="Center" />
-                                        <Border DockPanel.Dock="Right" Background="#052E16" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8,2">
-                                            <TextBlock Text="{Binding ThreatAssessment.JammingStatusText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#86EFAC" />
+                                        <TextBlock DockPanel.Dock="Left" Text="JAMMING &amp; RF INTERFERENCE" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource GoodBrush}" VerticalAlignment="Center" />
+                                        <Border DockPanel.Dock="Right" Background="{DynamicResource GoodBgBrush}" BorderBrush="{DynamicResource GoodBrush}" BorderThickness="1" CornerRadius="6" Padding="8,2">
+                                            <TextBlock Text="{Binding ThreatAssessment.JammingStatusText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource GoodBrush}" />
                                         </Border>
                                     </DockPanel>
-                                    <TextBlock Text="{Binding ThreatAssessment.JammingDetails}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ThreatAssessment.JammingDetails}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
 
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,6,6,0">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="SPOOFING / MEACONING DETECTION" FontWeight="Bold" FontSize="13" Foreground="#FBBF24" VerticalAlignment="Center" />
-                                        <Border DockPanel.Dock="Right" Background="#172554" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="6" Padding="8,2">
-                                            <TextBlock Text="{Binding ThreatAssessment.SpoofingStatusText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#7DD3FC" />
+                                        <TextBlock DockPanel.Dock="Left" Text="SPOOFING / MEACONING DETECTION" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center" />
+                                        <Border DockPanel.Dock="Right" Background="{DynamicResource InfoBgBrush}" BorderBrush="{DynamicResource CyanAccentBrush}" BorderThickness="1" CornerRadius="6" Padding="8,2">
+                                            <TextBlock Text="{Binding ThreatAssessment.SpoofingStatusText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource CyanAccentBrush}" />
                                         </Border>
                                     </DockPanel>
-                                    <TextBlock Text="{Binding ThreatAssessment.SpoofingDetails}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ThreatAssessment.SpoofingDetails}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
 
                             <Border Style="{StaticResource CardBorderStyle}" Margin="6,6,0,0">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="DIFFERENTIAL DGPS / RTK INTEGRITY" FontWeight="Bold" FontSize="13" Foreground="#A5B4FC" VerticalAlignment="Center" />
-                                        <Border DockPanel.Dock="Right" Background="#1E1B4B" BorderBrush="#818CF8" BorderThickness="1" CornerRadius="6" Padding="8,2">
-                                            <TextBlock Text="{Binding ThreatAssessment.DgpsStatusText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="#C7D2FE" />
+                                        <TextBlock DockPanel.Dock="Left" Text="DIFFERENTIAL DGPS / RTK INTEGRITY" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource ComputedBrush}" VerticalAlignment="Center" />
+                                        <Border DockPanel.Dock="Right" Background="{DynamicResource AccentBgBrush}" BorderBrush="{DynamicResource ComputedBrush}" BorderThickness="1" CornerRadius="6" Padding="8,2">
+                                            <TextBlock Text="{Binding ThreatAssessment.DgpsStatusText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ComputedBrush}" />
                                         </Border>
                                     </DockPanel>
-                                    <TextBlock Text="{Binding ThreatAssessment.DgpsDetails}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ThreatAssessment.DgpsDetails}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
                         </UniformGrid>
@@ -678,7 +710,7 @@
 
                                 <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
                                     <TextBlock DockPanel.Dock="Left" Text="ASSISTED OSNMA, LIVE CRYPTOGRAPHIC VERIFIER &amp; INDEPENDENT GST CLOCK"
-                                               FontWeight="Bold" FontSize="13" Foreground="#34D399" VerticalAlignment="Center" />
+                                               FontWeight="Bold" FontSize="13" Foreground="{DynamicResource GoodBrush}" VerticalAlignment="Center" />
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                         <Button Content="Sync SNTP / GST Clock" Command="{Binding SyncGstClockCommand}"
                                                 Style="{StaticResource SubtleButtonStyle}" Padding="10,4" Margin="0,0,6,0" />
@@ -689,9 +721,9 @@
 
                                 <Border Grid.Row="1" Style="{StaticResource InnerTileStyle}" Margin="0,0,0,10" Padding="10,8">
                                     <StackPanel>
-                                        <TextBlock Text="{Binding GstClockBanner}" FontFamily="Consolas" FontSize="11" Foreground="#67E8F9" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding LiveOsnmaBanner}" FontFamily="Consolas" FontSize="11" Foreground="#A7F3D0" TextWrapping="Wrap" Margin="0,3,0,0" />
-                                        <TextBlock Text="{Binding BitwiseStatsBanner}" FontFamily="Consolas" FontSize="11" Foreground="#FDE68A" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                        <TextBlock Text="{Binding GstClockBanner}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource CyanAccentBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding LiveOsnmaBanner}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource GoodBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                        <TextBlock Text="{Binding BitwiseStatsBanner}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource WarnBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Border>
 
@@ -705,27 +737,27 @@
                                     <!-- Reference Server (ZED-F9P -> LAN / Hotspot) -->
                                     <DockPanel Grid.Column="0" LastChildFill="True">
                                         <TextBlock DockPanel.Dock="Left" Text="Ref Server Port:" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,6,0" />
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,0,6,0" />
                                         <TextBox DockPanel.Dock="Left" Text="{Binding AssistServerPort, UpdateSourceTrigger=PropertyChanged}"
                                                  Width="66" Margin="0,0,8,0" VerticalContentAlignment="Center" />
                                         <Button DockPanel.Dock="Left" Content="{Binding AssistServerButtonText}"
                                                 Command="{Binding ToggleAssistServerCommand}"
                                                 Style="{StaticResource SubtleButtonStyle}" Padding="10,4" Margin="0,0,8,0" />
                                         <TextBlock Text="{Binding AssistServerStatusText}" VerticalAlignment="Center"
-                                                   FontFamily="Consolas" FontSize="10" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
+                                                   FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                     </DockPanel>
 
                                     <!-- Assist Client (Fast KROOT Bootstrap + 2s Bitwise Check) -->
                                     <DockPanel Grid.Column="2" LastChildFill="True">
                                         <TextBlock DockPanel.Dock="Left" Text="Assist URL:" VerticalAlignment="Center"
-                                                   Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,6,0" />
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,0,6,0" />
                                         <TextBox DockPanel.Dock="Left" Text="{Binding AssistClientUrl, UpdateSourceTrigger=PropertyChanged}"
                                                  Width="170" Margin="0,0,8,0" VerticalContentAlignment="Center" />
                                         <Button DockPanel.Dock="Left" Content="{Binding AssistClientButtonText}"
                                                 Command="{Binding ToggleAssistClientCommand}"
                                                 Style="{StaticResource AccentButtonStyle}" Padding="10,4" Margin="0,0,8,0" />
                                         <TextBlock Text="{Binding AssistClientStatusText}" VerticalAlignment="Center"
-                                                   FontFamily="Consolas" FontSize="10" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
+                                                   FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                     </DockPanel>
                                 </Grid>
                             </Grid>
@@ -749,13 +781,13 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Text="OSNMA CRYPTOGRAPHIC SELF-TEST (ANNEX A TEST VECTORS)"
-                                               FontWeight="Bold" FontSize="13" Foreground="{StaticResource CyanAccentBrush}" Margin="0,0,0,6" />
+                                               FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" Margin="0,0,0,6" />
                                     <TextBlock Grid.Row="1" Text="Checks the fixed official Galileo OSNMA Annex A reference test vector (ECDSA P-256 KROOT, SHA-256 Merkle padding, TESLA K14→K0 chain, HMAC-SHA-256 MACSEQ &amp; ADKD=4 Tag2). Reported separately from live session reception."
-                                               FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
                                     <Border Grid.Row="2" Style="{StaticResource InnerTileStyle}" Margin="0,0,0,10" VerticalAlignment="Stretch">
                                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                                             <TextBlock Text="{Binding AnnexASelfTestBanner}"
-                                                       FontFamily="Consolas" FontSize="11" Foreground="#67E8F9" TextWrapping="Wrap"
+                                                       FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource CyanAccentBrush}" TextWrapping="Wrap"
                                                        VerticalAlignment="Center" />
                                         </ScrollViewer>
                                     </Border>
@@ -775,13 +807,13 @@
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
                                         <TextBlock DockPanel.Dock="Left" Text="INTERACTIVE THREAT SIMULATION DRILLS"
-                                                   FontWeight="Bold" FontSize="13" Foreground="#FB7185" VerticalAlignment="Center" />
+                                                   FontWeight="Bold" FontSize="13" Foreground="{DynamicResource AlertBrush}" VerticalAlignment="Center" />
                                         <Button DockPanel.Dock="Right" Content="Reset Drills"
                                                 Command="{Binding ResetThreatSimulationCommand}"
                                                 Style="{StaticResource SubtleButtonStyle}" Padding="10,4" />
                                     </DockPanel>
                                     <TextBlock Grid.Row="1" Text="Inject synthetic RF degradation or spoofing anomalies locally for operator training and UI diagnostics:"
-                                               FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,12" />
                                     <UniformGrid Grid.Row="2" Columns="2" Rows="2" VerticalAlignment="Center">
                                         <CheckBox Content="Broadband Jamming (-22 dB)" IsChecked="{Binding SimJamming}" Margin="0,8" />
                                         <CheckBox Content="Coherent Spoofing Attack" IsChecked="{Binding SimSpoofing}" Margin="0,8" />
@@ -820,10 +852,10 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="160" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="TRISAT Repo:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Column="0" Text="TRISAT Repo:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextSecondaryBrush}" />
                                 <TextBox Grid.Column="1" Text="{Binding RepoRootPath, UpdateSourceTrigger=PropertyChanged}" />
                                 <Button Grid.Column="2" Content="Browse..." Command="{Binding BrowseRepoRootCommand}" Style="{StaticResource SubtleButtonStyle}" Margin="8,0,0,0" />
-                                <TextBlock Grid.Column="4" Text="Python:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Column="4" Text="Python:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextSecondaryBrush}" />
                                 <TextBox Grid.Column="5" Text="{Binding PythonExecutable, UpdateSourceTrigger=PropertyChanged}" />
                             </Grid>
                         </Border>
@@ -846,8 +878,8 @@
                                     </Grid.RowDefinitions>
 
                                     <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
-                                        <TextBlock DockPanel.Dock="Left" Text="TRISAT-SDR DUAL-HACKRF ENGINE" FontWeight="Bold" FontSize="13" Foreground="{StaticResource CyanAccentBrush}" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SdrStatusText}" FontFamily="Consolas" FontSize="11" Foreground="#4ADE80" />
+                                        <TextBlock DockPanel.Dock="Left" Text="TRISAT-SDR DUAL-HACKRF ENGINE" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SdrStatusText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource GoodBrush}" />
                                     </DockPanel>
 
                                     <Grid Grid.Row="1" Margin="0,0,0,10">
@@ -859,15 +891,15 @@
                                             <ColumnDefinition Width="90" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Primary SDR (#0 Master)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                            <TextBlock Text="Primary SDR (#0 Master)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
                                             <ComboBox ItemsSource="{Binding SdrBands}" SelectedItem="{Binding SdrBand1}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Secondary SDR (#1 Slave)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                            <TextBlock Text="Secondary SDR (#1 Slave)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
                                             <ComboBox ItemsSource="{Binding SdrBands}" SelectedItem="{Binding SdrBand2}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="4">
-                                            <TextBlock Text="Web Port" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                            <TextBlock Text="Web Port" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
                                             <TextBox Text="{Binding SdrWebPort}" />
                                         </StackPanel>
                                     </Grid>
@@ -888,8 +920,8 @@
                             <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,10">
-                                        <TextBlock DockPanel.Dock="Left" Text="SEPTENTRIO SBF REPLAY &amp; OFFLINE OSNMA" FontWeight="Bold" FontSize="13" Foreground="#FBBF24" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SbfStatusText}" FontFamily="Consolas" FontSize="11" Foreground="#FCD34D" />
+                                        <TextBlock DockPanel.Dock="Left" Text="SEPTENTRIO SBF REPLAY &amp; OFFLINE OSNMA" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource WarnBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SbfStatusText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource WarnBrush}" />
                                     </DockPanel>
 
                                     <Grid Margin="0,0,0,6">
@@ -898,7 +930,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Recording (.sbf):" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+                                        <TextBlock Grid.Column="0" Text="Recording (.sbf):" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                                         <TextBox Grid.Column="1" Text="{Binding SbfFilePath, UpdateSourceTrigger=PropertyChanged}" />
                                         <Button Grid.Column="2" Content="..." Command="{Binding BrowseSbfFileCommand}" Style="{StaticResource SubtleButtonStyle}" Margin="6,0,0,0" />
                                     </Grid>
@@ -909,7 +941,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="MerkleTree.xml:" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+                                        <TextBlock Grid.Column="0" Text="MerkleTree.xml:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                                         <TextBox Grid.Column="1" Text="{Binding MerkleTreeXmlPath, UpdateSourceTrigger=PropertyChanged}" />
                                         <Button Grid.Column="2" Content="..." Command="{Binding BrowseMerkleXmlCommand}" Style="{StaticResource SubtleButtonStyle}" Margin="6,0,0,0" />
                                     </Grid>
@@ -920,7 +952,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="PublicKey.xml:" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+                                        <TextBlock Grid.Column="0" Text="PublicKey.xml:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                                         <TextBox Grid.Column="1" Text="{Binding PublicKeyXmlPath, UpdateSourceTrigger=PropertyChanged}" />
                                         <Button Grid.Column="2" Content="..." Command="{Binding BrowsePublicKeyXmlCommand}" Style="{StaticResource SubtleButtonStyle}" Margin="6,0,0,0" />
                                     </Grid>
@@ -931,7 +963,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="80" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="OSNMAlib Path:" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+                                        <TextBlock Grid.Column="0" Text="OSNMAlib Path:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                                         <TextBox Grid.Column="1" Text="{Binding OsnmaLibPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0" />
                                         <TextBox Grid.Column="2" Text="{Binding SbfReplayPort}" ToolTip="Replay HTTP Port" />
                                     </Grid>
@@ -951,11 +983,11 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Text="SDR / SBF PROCESS CONSOLE OUTPUT" FontWeight="Bold" FontSize="12" Foreground="{StaticResource CyanAccentBrush}" Margin="0,0,0,8" />
+                                <TextBlock Grid.Row="0" Text="SDR / SBF PROCESS CONSOLE OUTPUT" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource CyanAccentBrush}" Margin="0,0,0,8" />
                                 <ListBox Grid.Row="1"
                                          ItemsSource="{Binding SdrConsoleLines}"
                                          controls:AutoScrollBehavior.IsEnabled="True"
-                                         Foreground="#93C5FD"
+                                         Foreground="{DynamicResource InfoBrush}"
                                          FontFamily="Consolas"
                                          FontSize="11" />
                             </Grid>
@@ -967,7 +999,7 @@
             <!-- =============================================================== -->
             <!-- TAB 5: SETTINGS & HARDWARE                                      -->
             <!-- =============================================================== -->
-            <TabItem Header="Settings &amp; Hardware">
+            <TabItem Header="Settings">
                 <controls:AdaptiveScrollViewer Padding="14" MinContentHeight="760">
                     <Grid HorizontalAlignment="Stretch">
                         <Grid.ColumnDefinitions>
@@ -981,7 +1013,7 @@
                             <!-- Receiver Operating Mode -->
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="GNSS RECEIVER OPERATING MODE" FontWeight="Bold" FontSize="13" Foreground="{StaticResource CyanAccentBrush}" Margin="0,0,0,8" />
+                                    <TextBlock Text="GNSS RECEIVER OPERATING MODE" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" Margin="0,0,0,8" />
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -989,7 +1021,7 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Mode:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                            <TextBlock Text="Mode:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
                                             <ComboBox SelectedIndex="{Binding SelectedModeIndex}">
                                                 <ComboBoxItem Content="Mode 0 · Windows Location + TLE" />
                                                 <ComboBoxItem Content="Mode 1 · External Hardware (COM / BLE / UDP)" />
@@ -997,7 +1029,7 @@
                                             </ComboBox>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Simulation Reference Site (Mode 2):" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                            <TextBlock Text="Simulation Reference Site (Mode 2):" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
                                             <ComboBox ItemsSource="{Binding SitePresets}" SelectedItem="{Binding SelectedSitePreset}" DisplayMemberPath="Name" />
                                         </StackPanel>
                                     </Grid>
@@ -1008,8 +1040,8 @@
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="WINDOWS USB / HARDWARE SERIAL PORTS (COM*)" FontWeight="Bold" FontSize="13" Foreground="#4ADE80" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SerialStatusText}" FontFamily="Consolas" FontSize="11" Foreground="#86EFAC" />
+                                        <TextBlock DockPanel.Dock="Left" Text="WINDOWS USB / HARDWARE SERIAL PORTS (COM*)" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource GoodBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SerialStatusText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource GoodBrush}" />
                                     </DockPanel>
 
                                     <Grid Margin="0,0,0,8">
@@ -1043,8 +1075,8 @@
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="WINDOWS BLUETOOTH LE (ESP32 NORDIC UART &amp; TRISAT GATT)" FontWeight="Bold" FontSize="13" Foreground="#60A5FA" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding BleStatusText}" FontFamily="Consolas" FontSize="11" Foreground="#93C5FD" />
+                                        <TextBlock DockPanel.Dock="Left" Text="WINDOWS BLUETOOTH LE (ESP32 NORDIC UART &amp; TRISAT GATT)" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource InfoBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding BleStatusText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource InfoBrush}" />
                                     </DockPanel>
 
                                     <Grid Margin="0,0,0,8">
@@ -1068,8 +1100,8 @@
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="NETWORK TELEMETRY BRIDGES (UDP / TCP)" FontWeight="Bold" FontSize="13" Foreground="#22D3EE" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding UdpPacketCount, StringFormat=Datagrams Rx: {0}}" FontFamily="Consolas" FontSize="11" Foreground="#67E8F9" />
+                                        <TextBlock DockPanel.Dock="Left" Text="NETWORK TELEMETRY BRIDGES (UDP / TCP)" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding UdpPacketCount, StringFormat=Datagrams Rx: {0}}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource CyanAccentBrush}" />
                                     </DockPanel>
 
                                     <Grid Margin="0,0,0,8">
@@ -1079,9 +1111,9 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="UDP Port:" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" />
+                                        <TextBlock Grid.Column="0" Text="UDP Port:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
                                         <TextBox Grid.Column="1" Text="{Binding UdpPort}" Margin="0,0,8,0" />
-                                        <TextBlock Grid.Column="2" Text="{Binding UdpStatusText}" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" Foreground="#4ADE80" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="2" Text="{Binding UdpStatusText}" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource GoodBrush}" TextTrimming="CharacterEllipsis" />
                                         <Button Grid.Column="3" Content="{Binding UdpButtonText}" Command="{Binding ToggleUdpCommand}" Style="{StaticResource SubtleButtonStyle}" />
                                     </Grid>
 
@@ -1093,10 +1125,10 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="SDR TCP:" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" />
+                                        <TextBlock Grid.Column="0" Text="SDR TCP:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
                                         <TextBox Grid.Column="1" Text="{Binding TcpHost}" Margin="0,0,6,0" />
                                         <TextBox Grid.Column="2" Text="{Binding TcpPort}" Margin="0,0,8,0" />
-                                        <TextBlock Grid.Column="3" Text="{Binding TcpStatusText}" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" Foreground="#93C5FD" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="3" Text="{Binding TcpStatusText}" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource InfoBrush}" TextTrimming="CharacterEllipsis" />
                                         <Button Grid.Column="4" Content="{Binding TcpButtonText}" Command="{Binding ToggleTcpCommand}" Style="{StaticResource SubtleButtonStyle}" />
                                     </Grid>
                                 </StackPanel>
@@ -1105,16 +1137,16 @@
                             <!-- CelesTrak TLE Orbital Data -->
                             <Border Style="{StaticResource CardBorderStyle}">
                                 <StackPanel>
-                                    <TextBlock Text="CELESTRAK TLE ORBITAL EPHEMERIS" FontWeight="Bold" FontSize="13" Foreground="#38BDF8" Margin="0,0,0,8" />
+                                    <TextBlock Text="CELESTRAK TLE ORBITAL EPHEMERIS" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" Margin="0,0,0,8" />
                                     <DockPanel LastChildFill="False" Margin="0,0,0,4">
-                                        <TextBlock DockPanel.Dock="Left" Text="Status:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TleStatusText}" FontSize="11" FontWeight="Bold" Foreground="#22D3EE" />
+                                        <TextBlock DockPanel.Dock="Left" Text="Status:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TleStatusText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource CyanAccentBrush}" />
                                     </DockPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,4">
-                                        <TextBlock DockPanel.Dock="Left" Text="Last Download:" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TleLastDownloadText}" FontSize="11" Foreground="White" />
+                                        <TextBlock DockPanel.Dock="Left" Text="Last Download:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TleLastDownloadText}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
                                     </DockPanel>
-                                    <TextBlock Text="{Binding TleCountsSummary}" FontFamily="Consolas" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,10" />
+                                    <TextBlock Text="{Binding TleCountsSummary}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" />
                                     <Button Content="Download Fresh TLE Orbits (CelesTrak)" Command="{Binding DownloadTleCommand}" Style="{StaticResource AccentButtonStyle}" />
                                 </StackPanel>
                             </Border>
@@ -1146,8 +1178,8 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,6">
-                                        <TextBlock DockPanel.Dock="Left" Text="LIVE ORBIT PREVIEW" FontWeight="Bold" FontSize="13" Foreground="{StaticResource CyanAccentBrush}" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TimeOffsetDisplay}" FontFamily="Consolas" FontSize="11" Foreground="#67E8F9" />
+                                        <TextBlock DockPanel.Dock="Left" Text="LIVE ORBIT PREVIEW" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TimeOffsetDisplay}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource CyanAccentBrush}" />
                                     </DockPanel>
                                     <controls:SkyPlotControl Grid.Row="1"
                                                              Satellites="{Binding DisplayedSatellites}"
@@ -1164,10 +1196,10 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Text="HARDWARE &amp; SYSTEM EVENT LOG" FontWeight="Bold" FontSize="12" Foreground="{StaticResource CyanAccentBrush}" Margin="0,0,0,8" />
+                                    <TextBlock Grid.Row="0" Text="HARDWARE &amp; SYSTEM EVENT LOG" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource CyanAccentBrush}" Margin="0,0,0,8" />
                                     <ListBox Grid.Row="1"
                                              ItemsSource="{Binding SystemLogs}"
-                                             Foreground="#CBD5E1"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
                                              FontFamily="Consolas"
                                              FontSize="10" />
                                 </Grid>
@@ -1175,12 +1207,12 @@
 
                             <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}">
                                 <StackPanel>
-                                    <TextBlock Text="ABOUT TRISAT WINDOWS" FontWeight="Bold" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                                    <TextBlock Text="TRISAT v2.5 · Native .NET 8 WPF + WinRT (Windows 10/11)" FontSize="11" Foreground="White" />
+                                    <TextBlock Text="ABOUT TRISAT WINDOWS" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                                    <TextBlock Text="TRISAT v2.5 · Native .NET 8 WPF + WinRT (Windows 10/11)" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
                                     <TextBlock Text="Supports u-blox ZED-F9P (USB COM + UBX-RXM-SFRBX), Geneq SXblue (COM), ESP32 Hybrid Bridge (BLE NUS + Wi-Fi UDP), Windows Location API, CelesTrak TLE SGP4, TRISAT-SDR, and Septentrio SBF Replay."
-                                               FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,6" />
+                                               FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,6" />
                                     <TextBlock Text="Data provenance: Live Galileo I/NAV pages are displayed as unverified until checked offline with the trusted public key files. The Annex A self-test checks a fixed reference vector separately from live session status."
-                                               FontSize="10" Foreground="#FBBF24" TextWrapping="Wrap" />
+                                               FontSize="10" Foreground="{DynamicResource WarnBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
                         </Grid>
@@ -1193,13 +1225,13 @@
         <!-- STATUS FOOTER BAR                                                   -->
         <!-- =================================================================== -->
         <Border Grid.Row="2"
-                Background="{StaticResource BgSurfaceBrush}"
-                BorderBrush="{StaticResource BorderSubtleBrush}"
+                Background="{DynamicResource BgSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
                 BorderThickness="0,1,0,0"
                 Padding="16,6">
             <DockPanel LastChildFill="False">
                 <TextBlock DockPanel.Dock="Left" Text="TRISAT v2.5 · Windows Native (.NET 8 WPF + WinRT)"
-                           FontFamily="Consolas" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+                           FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                 <TextBlock DockPanel.Dock="Right"
                            Text="{Binding ThreatAssessment.OsnmaStatusText, StringFormat=OSNMA: {0}}"
                            FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="{Binding OsnmaBadge.Foreground}" />
