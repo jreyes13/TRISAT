@@ -170,14 +170,25 @@ final class SessionLogReplayer: ObservableObject {
 
     // MARK: Loading
 
+    /// The largest log a replay reads (audit F32): the size at which the Android app starts a new log part.
+    static let maxReplayBytes = 64 * 1024 * 1024
+
     func load(url: URL) {
         guard !isRunning else { return }
         state = .loading
         errorText = nil
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else {
+        // Audit F32: refuse a log over the replay budget before reading it, and release the previous one first
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if size > Self.maxReplayBytes {
             state = log == nil ? .idle : .ready
+            errorText = "\(url.lastPathComponent) is larger than \(Self.maxReplayBytes / (1024 * 1024)) MiB, the most a replay reads here. Open it in the web Log Analyzer instead."
+            return
+        }
+        log = nil
+        guard let data = try? Data(contentsOf: url) else {
+            state = .idle
             errorText = "Could not read \(url.lastPathComponent)."
             return
         }
