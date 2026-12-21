@@ -304,8 +304,12 @@ fun AuthenticatedPositionCard(state: LiveOsnmaUiState, receiverMode: GnssReceive
                 "Source: this phone's GNSS chip. Its small antenna makes the pseudoranges noisier than those of an external receiver."
             )
             receiverMode == GnssReceiverMode.EXTERNAL_HARDWARE && isWifiBridge -> Note(
-                "The ESP32 bridge does not send pseudoranges: it can authenticate satellites, but this position needs the " +
-                    "ZED-F9P on the USB-C port."
+                if (state.rawxEpochs > 0) {
+                    "Source: the ZED-F9P over the ESP32 bridge's Wi-Fi, which relays its Galileo pseudoranges."
+                } else {
+                    "The ESP32 bridge relays the receiver's Galileo pseudoranges over Wi-Fi, but none has arrived yet. Without " +
+                        "them satellites can be authenticated, not a position: check the bridge's firmware, or use the USB-C port."
+                }
             )
         }
         state.firstFixAtMillis?.let { first ->
