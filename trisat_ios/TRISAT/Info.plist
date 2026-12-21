@@ -6,5 +6,8 @@
 	<!-- Shows TRISAT's Documents folder (Logs, EUSPA) in Files › On My iPad › TRISAT. -->
 	<key>UIFileSharingEnabled</key>
 	<true/>
+	<!-- Only standard encryption: HTTPS, and OSNMA signature and MAC checks (authentication, exempt). -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

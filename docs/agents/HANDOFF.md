@@ -31,6 +31,48 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 **Open**: F39 decisions (`trisat_mac/`, Geneq installers/SDK/PDFs, `trisat_linux/.idea/`); field tests for F22–F24, F26, F31, F32; F18 and F20 need external evidence.
 
+### 2026-12-21 · Claude Code · iOS: TestFlight build configuration without the USB driver
+
+- **What changed:**
+  - `trisat_ios/TRISAT.xcodeproj`: new build configuration **TestFlight** (copy of Release) on the project, the app and the driver target.
+    - App, TestFlight only: `TRISAT_EMBED_USB_DRIVER = NO`, `SWIFT_ACTIVE_COMPILATION_CONDITIONS += TRISAT_NO_USB_DRIVER`, no iOS entitlements file (drops `communicates-with-drivers`).
+    - Driver target, TestFlight only: `CODE_SIGNING_ALLOWED = NO` (it still builds, unsigned, and is not embedded).
+    - The "Embed System Extensions" copy phase was replaced by a script phase **Embed USB driver**: on `iphoneos` it copies `$(CONFIGURATION)-driverkit/TRISATUbloxDriver.dext` into the app when `TRISAT_EMBED_USB_DRIVER = YES` (Debug, Release), and skips it otherwise. Reason: with the copy phase, stripping the dext afterwards fails Xcode's `ValidateEmbeddedBinary`. `ENABLE_USER_SCRIPT_SANDBOXING = NO` on the app target for this script.
+    - Unused `bluetooth-peripheral` removed from `INFOPLIST_KEY_UIBackgroundModes` (no `CBPeripheralManager` in the app).
+  - `IpadUsbGnssManager.swift`: with `TRISAT_NO_USB_DRIVER` the manager is `.unsupported` ("This build does not include the USB-C driver...") and `start()` does nothing; the Settings USB section shows that text.
+  - New `trisat_ios/TRISAT/PrivacyInfo.xcprivacy` (no tracking, no collected data; UserDefaults `CA92.1`, file timestamps `C617.1`) in the app resources.
+  - `TRISAT/Info.plist`: `ITSAppUsesNonExemptEncryption = false` (HTTPS plus OSNMA signature/MAC checks only). Export-compliance answer confirmed by the maintainer on 2026-12-21.
+- **Verified:** `xcodebuild archive -configuration TestFlight -destination generic/platform=iOS` succeeds; the archived app has no `SystemExtensions/`, no DriverKit entitlement, contains `PrivacyInfo.xcprivacy`, encryption key false. Debug for iOS still embeds the signed dext (`codesign --verify --deep --strict` OK, `communicates-with-drivers` present); Debug for macOS builds.
+- **Not verified:** export/upload to App Store Connect (needs a distribution certificate and the app record, maintainer's account); running the TestFlight build on a device; installing a Debug build on the iPad after the copy-phase change (should be identical bytes, but not field-tested).
+- **Found, not fixed:** `INFOPLIST_KEY_UIBackgroundModes` does not reach the generated Info.plist (the archived app has no `UIBackgroundModes`), so the BLE and external-accessory background modes were never active. Move them into `TRISAT/Info.plist` if background reception is wanted.
+- **How to upload (maintainer):** Xcode › Product › Scheme › Edit Scheme › Archive › Build Configuration = TestFlight, then Product › Archive › Distribute App › TestFlight. Or `xcodebuild archive -project trisat_ios/TRISAT.xcodeproj -scheme TRISAT -configuration TestFlight -destination 'generic/platform=iOS' -archivePath <path>`. Raise `CURRENT_PROJECT_VERSION` before each new upload.
+- **Follow-ups:** once Apple grants request `98BRG9AG33`, embed the driver in distribution builds (see `docs/APPLE_DRIVERKIT_REQUEST.md` › Before a distribution build). Mac TestFlight needs App Sandbox (serial + network entitlements), not done. External testers need Beta App Review, a privacy policy URL and an MFi review question for `external-accessory`.
+
+### 2026-12-21 · Claude Code · RTL-SDR interference monitor on Windows and Linux
+
+- **Changed:** new `Trisat.Core/Rf/` (`RfSpectrumAnalyzer`, `RfInterferenceClassifier`, `RtlTcpInterferenceMonitor`,
+  `RfThreatOverlay`), the same method and thresholds as iPad and Android. Both desktop apps get a
+  `MainViewModel.Rf.cs` partial, an `RfSpectrumControl`, an RTL-SDR card in Settings (any mode) and an RF card in
+  Threats while connected. `MainViewModel.cs` on both platforms only gained `partial`, `InitRfMonitor()`, the
+  `WithRfVerdict(...)` wrapper around `ThreatAnalyzer.Evaluate` and `_rfMonitor.Dispose()`. An INTERFERENCE verdict
+  raises the jamming card; the monitor never touches the position or the OSNMA status.
+- **Verified:** `Trisat.Core.Tests` 82/82 (8 new in `RfMonitorTests.cs`: FFT, narrowband tone, odd chunks, clipping,
+  classifier, rtl_tcp bytes and header, threat overlay, end to end against a fake rtl_tcp server), `TrisatLinux.sln`
+  9/9, Linux app build, WPF C# compile check against the reference assemblies, both XAML files well-formed.
+- **Not verified:** WPF XAML compile and a run on Windows; a run on a Linux desktop; any real RTL-SDR dongle.
+- **Note:** another agent was editing `trisat_win/Trisat.Win/ViewModels/MainViewModel.cs` (`DesktopSessionRecorder`)
+  at the same time; my four hooks sit on top of that work and leave it untouched.
+- **Follow-ups:** Android INTERFERENCE does not yet raise the jamming card (iPad, Windows and Linux do).
+
+### 2026-12-21 · Claude Code · RTL-SDR interference monitor on Android, any mode on iPad
+
+- **What changed:**
+  - Android: new `data/rf/` (`RfSpectrumAnalyzer`, `RfInterferenceClassifier`, `RtlSdrInterferenceMonitor`), a port of `RtlSdrInterferenceMonitor.swift` (rtl_tcp client, 1575.42 MHz, fixed gain, same heuristics). `ui/components/RfInterferenceCards.kt`: Settings card in every receiver mode (*Start USB RTL-SDR* opens the "SDR driver" app, rtl_tcp_andro, with an `iqsrc://` intent; *Connect to rtl_tcp* for a LAN server) and a Threats card, also shown above the standby screen when connected. `[RF]` lines go to the session log as SYS. Monitor owned by `GnssViewModel`.
+  - iOS/iPadOS/macOS: the RTL-SDR settings moved out of the Bluetooth/External mode into the common settings list, and the RF card shows on the Threats standby screen, so the RTL-SDR works without the u-blox.
+  - Docs: `ANDROID_GUIDE.md` (status + RTL-SDR section), `USB_DRIVERKIT_IPADOS.md` (status + §5).
+- **Verified:** Android unit tests including 7 new ones (`RtlSdrMonitorTest`: FFT, tone detection, clipping, odd chunks, levels, rtl_tcp bytes, end to end against a fake rtl_tcp server) and debug build, installed on the Pixel 6; iOS simulator and macOS builds.
+- **Not verified:** any real RTL-SDR (no dongle tried on the Pixel, S22 or iPad); the SDR driver intent and USB permission flow; the cards on screen (Pixel was locked). Not done: on Android an INTERFERENCE level does not yet raise the jamming threat or change the trust score (iPad does).
+
 ### 2026-12-21 · Claude Code · Audit F16 (public location detail)
 
 **Changed**: chosen by the maintainer: reduced public view. `GET /api/v1/verify/{code}` and `/verify` round the location to 2 decimals and the altitude to 100 m (`location_detail: reduced`), drop `session_id`, and for trajectories return `track_summary` instead of `fixes` and `receiver_track`. The map loads OpenStreetMap tiles only when the visitor asks for it and draws a ~1 km area. The certifier no longer requests map tiles for PDFs unless `TRISAT_MAP_TILES=osm` (new PDFs get a grid map). `?v=20261221e`. README §4.

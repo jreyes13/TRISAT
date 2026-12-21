@@ -14,6 +14,11 @@ Be clear about this before a field test (AGENTS.md rule 2):
 > contacts an Assisted OSNMA server, so the bitwise cross-check row below is unavailable for now. On-device OSNMA
 > verification is unchanged. Switch: `AssistedOsnmaFeature.enabled` in `trisat_ios/TRISAT/OsnmaEngine.swift`.
 
+> **TestFlight builds (2026-12-21):** the TestFlight build configuration ships without the USB-C driver until Apple
+> grants the DriverKit entitlement (request `98BRG9AG33`). In those builds the iPad connects to the receiver through
+> the ESP32 over Bluetooth or Wi-Fi; the USB section says the driver is not included. Builds installed from Xcode
+> keep the driver.
+
 | Capability | Windows (`trisat_win`) | iOS / iPadOS / macOS (`trisat_ios`) |
 | :--- | :--- | :--- |
 | Receive Galileo I/NAV pages, CRC-24Q check, GST | Yes | Yes |

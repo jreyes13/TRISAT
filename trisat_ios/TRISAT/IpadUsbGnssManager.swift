@@ -72,6 +72,10 @@ final class IpadUsbGnssManager: ObservableObject {
         #elseif targetEnvironment(simulator)
         state = .unsupported("The iOS Simulator has no USB: run TRISAT on an M-series iPad.")
         statusText = "USB-C receivers need a physical M-series iPad."
+        #elseif TRISAT_NO_USB_DRIVER
+        // TestFlight configuration: the DriverKit extension is left out until Apple grants the USB entitlement.
+        state = .unsupported("This build does not include the USB-C driver. Connect the receiver through the ESP32 bridge over Bluetooth or Wi-Fi.")
+        statusText = "USB-C driver not included in this build."
         #endif
     }
 
@@ -83,10 +87,14 @@ final class IpadUsbGnssManager: ObservableObject {
     /// Starts looking for the driver (every 2 s while no receiver is attached).
     func start() {
         guard !started else { return }
+        #if TRISAT_NO_USB_DRIVER
+        return
+        #else
         started = true
         #if os(iOS) && !targetEnvironment(simulator)
         tryConnect()
         startDiscoveryTimer()
+        #endif
         #endif
     }
 

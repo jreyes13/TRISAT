@@ -74,5 +74,6 @@ Compared with *Requesting Entitlements for DriverKit Development* (developer.app
 
 ## Meanwhile
 
-A first TestFlight build can leave the driver out and use the ESP32 bridge over BLE or Wi-Fi. This build
-configuration does not exist yet.
+A first TestFlight build leaves the driver out and uses the ESP32 bridge over BLE or Wi-Fi: archive with the
+**TestFlight** build configuration (`TRISAT_EMBED_USB_DRIVER = NO`, no DriverKit entitlement, USB section shows
+"This build does not include the USB-C driver"). Debug and Release still embed the driver.

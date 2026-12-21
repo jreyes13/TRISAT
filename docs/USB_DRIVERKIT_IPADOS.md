@@ -21,6 +21,7 @@ RTL-SDR on the same iPad watches the E1/L1 band for interference.
 >   - OSNMA: 9 TESLA keys, 27 tags and 7 ephemerides authenticated, no failed tag. After 15:33:29 fewer than 4 authenticated SVs were above 35 dB-Hz, so the fix dropped.
 >   - The first Galileo I/NAV page arrived 12 min after the receiver was connected, so the time to first fix was about 18 min from plug-in.
 > - **Not tested:** the 30 dB-Hz weak-signal mode (§4) live; the RTL-SDR with RTLBridge on the iPad (only against a simulated rtl_tcp server).
+> - **RTL-SDR alone or with the u-blox (2026-12-21):** the RTL-SDR settings no longer depend on the operating mode, and the RF card shows on the Threats standby screen. Builds for iPad and Mac; not yet tried with a real RTL-SDR.
 > - For comparison, the Android S22 with the same receiver over USB (2026-12-17, log `20261217_202113_TRISAT.log`) gave 256 authenticated fixes with 4 to 6 SVs, median 2.5 m horizontal against the receiver.
 
 ## 1. What runs where
@@ -89,7 +90,9 @@ The driver has two matching personalities:
 ## 5. RTL-SDR interference monitor
 
 1. Install RTLBridge (TestFlight), plug in the RTL-SDR, allow its driver in Settings › Apps › RTLBridge › Drivers (or Settings › General › Drivers), and turn on its **rtl_tcp server** (port 1234).
-2. In TRISAT, open *Settings*, select the **Bluetooth/External** mode and go to *RTL-SDR Interference Monitor*:
+2. In TRISAT, open *Settings* › *RTL-SDR Interference Monitor*. Since 2026-12-21 the card is there in every
+   operating mode, so the RTL-SDR can be plugged in **alone** (no u-blox, no hub) or next to the ZED-F9P through a
+   powered hub:
    - host `127.0.0.1`, port `1234`, gain 40 dB;
    - Bias tee as explained in §2;
    - press **Connect**.
@@ -102,6 +105,9 @@ The driver has two matching personalities:
    | INTERFERENCE | ≥ 6 dB | ≥ 12 dB | ≥ 2 % |
 
    INTERFERENCE also raises the *Jamming & RF Interference* threat card.
+
+   With the RTL-SDR alone there is no GNSS telemetry, so *Threats* keeps its standby screen and shows the RF card
+   on it. The RF card never changes the position or the OSNMA status.
 
 The same monitor works on a Mac or PC: run `rtl_tcp -a 0.0.0.0` there and enter that host.
 

@@ -29,6 +29,7 @@
 		100000000000000000000015 /* TleDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* TleDownloader.swift */; };
 		100000000000000000000016 /* TRISATApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* TRISATApp.swift */; };
 		100000000000000000000017 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* Assets.xcassets */; };
+		100000000000000000000036 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000036 /* PrivacyInfo.xcprivacy */; };
 		100000000000000000000035 /* Settings.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000035 /* Settings.bundle */; platformFilter = ios; };
 		100000000000000000000018 /* MiniMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000018 /* MiniMapView.swift */; };
 		100000000000000000000019 /* BuildInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000019 /* BuildInfo.swift */; };
@@ -52,22 +53,9 @@
 		310000000000000000000004 /* TRISATUbloxUserClient.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000004 /* TRISATUbloxUserClient.cpp */; };
 		310000000000000000000011 /* DriverKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 300000000000000000000011 /* DriverKit.framework */; };
 		310000000000000000000012 /* USBDriverKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 300000000000000000000012 /* USBDriverKit.framework */; };
-		310000000000000000000010 /* TRISATUbloxDriver.dext in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = 300000000000000000000010 /* TRISATUbloxDriver.dext */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		100000000000000000000033 /* RtlSdrInterferenceMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000033 /* RtlSdrInterferenceMonitor.swift */; };
 		100000000000000000000034 /* RfInterferenceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000034 /* RfInterferenceViews.swift */; };
 /* End PBXBuildFile section */
-
-/* Begin PBXCopyFilesBuildPhase section */
-		320000000000000000000003 /* Embed System Extensions */ = {
-			isa = PBXCopyFilesBuildPhase;
-			dstPath = "$(SYSTEM_EXTENSIONS_FOLDER_PATH)";
-			dstSubfolderSpec = 16;
-			files = (
-				310000000000000000000010 /* TRISATUbloxDriver.dext in Embed System Extensions */,
-			);
-			name = "Embed System Extensions";
-		};
-/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXContainerItemProxy section */
 		320000000000000000000004 /* PBXContainerItemProxy */ = {
@@ -103,6 +91,7 @@
 		200000000000000000000015 /* TleDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TleDownloader.swift; sourceTree = "<group>"; };
 		200000000000000000000016 /* TRISATApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TRISATApp.swift; sourceTree = "<group>"; };
 		200000000000000000000017 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		200000000000000000000036 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		200000000000000000000035 /* Settings.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; path = Settings.bundle; sourceTree = "<group>"; };
 		200000000000000000000018 /* MiniMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniMapView.swift; sourceTree = "<group>"; };
 		200000000000000000000019 /* BuildInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildInfo.swift; sourceTree = "<group>"; };
@@ -183,6 +172,7 @@
 				200000000000000000000016 /* TRISATApp.swift */,
 				200000000000000000000017 /* Assets.xcassets */,
 				200000000000000000000035 /* Settings.bundle */,
+				200000000000000000000036 /* PrivacyInfo.xcprivacy */,
 				200000000000000000000018 /* MiniMapView.swift */,
 				2000000000000000000C0004 /* FilteredPositionCard.swift */,
 				2000000000000000000C0003 /* CockpitView.swift */,
@@ -254,7 +244,7 @@
 				000000000000000120000000 /* Sources */,
 				000000000000000130000000 /* Frameworks */,
 				000000000000000140000000 /* Resources */,
-				320000000000000000000003 /* Embed System Extensions */,
+				320000000000000000000006 /* Embed USB driver */,
 			);
 			buildRules = (
 			);
@@ -326,6 +316,7 @@
 			files = (
 				100000000000000000000017 /* Assets.xcassets in Resources */,
 				100000000000000000000035 /* Settings.bundle in Resources */,
+				100000000000000000000036 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 		};
 /* End PBXResourcesBuildPhase section */
@@ -385,6 +376,28 @@
 			);
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		320000000000000000000006 /* Embed USB driver */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed USB driver";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Embeds the TRISATUbloxDriver DriverKit extension (built by the target dependency and signed by its own target).\n# The TestFlight configuration sets TRISAT_EMBED_USB_DRIVER = NO and ships without it until Apple grants the\n# USB transport entitlement (request 98BRG9AG33): see docs/APPLE_DRIVERKIT_REQUEST.md.\nset -e\n[ \"${PLATFORM_NAME}\" = \"iphoneos\" ] || exit 0\nDEST=\"${TARGET_BUILD_DIR}/${SYSTEM_EXTENSIONS_FOLDER_PATH}\"\nrm -rf \"${DEST}/TRISATUbloxDriver.dext\"\nif [ \"${TRISAT_EMBED_USB_DRIVER}\" = \"NO\" ]; then\n  rmdir \"${DEST}\" 2>/dev/null || true\n  echo \"USB driver not embedded (${CONFIGURATION})\"\n  exit 0\nfi\nSRC=\"${BUILT_PRODUCTS_DIR}/../${CONFIGURATION}-driverkit/TRISATUbloxDriver.dext\"\n[ -d \"${SRC}\" ] || { echo \"error: ${SRC} not found\"; exit 1; }\nmkdir -p \"${DEST}\"\nditto \"${SRC}\" \"${DEST}/TRISATUbloxDriver.dext\"\nfind \"${DEST}/TRISATUbloxDriver.dext\" -name Headers -prune -type d -exec rm -rf {} +\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXTargetDependency section */
 		320000000000000000000005 /* PBXTargetDependency */ = {
@@ -495,6 +508,51 @@
 			};
 			name = Release;
 		};
+		000000000000000013000000 /* TestFlight configuration for PBXProject "TRISAT" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = LT5ANEE9LF;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_FAST_MATH = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = TestFlight;
+		};
 		000000000000000111000000 /* Debug configuration for PBXNativeTarget "TRISAT" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -538,7 +596,7 @@
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UIBackgroundModes = "external-accessory bluetooth-central bluetooth-peripheral";
+				INFOPLIST_KEY_UIBackgroundModes = "external-accessory bluetooth-central";
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
@@ -564,6 +622,8 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2,7";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				TRISAT_EMBED_USB_DRIVER = YES;
 			};
 			name = Debug;
 		};
@@ -610,7 +670,7 @@
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UIBackgroundModes = "external-accessory bluetooth-central bluetooth-peripheral";
+				INFOPLIST_KEY_UIBackgroundModes = "external-accessory bluetooth-central";
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
@@ -636,8 +696,85 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2,7";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				TRISAT_EMBED_USB_DRIVER = YES;
 			};
 			name = Release;
+		};
+		000000000000000113000000 /* TestFlight configuration for PBXNativeTarget "TRISAT" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-framework",
+					IOKit,
+				);
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = YES;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = YES;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_FILE = TRISAT/Info.plist;
+				INFOPLIST_KEY_CFBundleIconFile = AppIcon;
+				INFOPLIST_KEY_CFBundleIconName = AppIcon;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "TRISAT requires Bluetooth access to connect to external GNSS receivers and stream raw satellite telemetry.";
+				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "TRISAT requires Bluetooth access to connect to external GNSS receivers.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "TRISAT requires location access to stream satellite telemetry and calculate position fixes.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "TRISAT requires location access to stream satellite telemetry and calculate position fixes.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "TRISAT reads the phone tilt and barometer for the cockpit instruments. They are phone sensors, never authenticated.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "TRISAT requires local network access to receive UDP telemetry streams from external GNSS receivers and SDR engines.";
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
+				INFOPLIST_KEY_UIBackgroundModes = "external-accessory bluetooth-central";
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
+				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
+				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
+				INFOPLIST_KEY_UISupportedExternalAccessoryProtocols = "com.geneq.sxbluegps com.geneq.sxblue com.geneq.sxblueII com.geneq.sxblueplatinum com.amanenterprises.nmea com.amanenterprises.gsl com.apple.protocols.nmea com.eos-gnss.arrow";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jreyes13.TRISAT;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = auto;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SWIFT_OBJC_BRIDGING_HEADER = "TRISAT/TRISAT-Bridging-Header.h";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2,7";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) TRISAT_NO_USB_DRIVER";
+				TRISAT_EMBED_USB_DRIVER = NO;
+			};
+			name = TestFlight;
 		};
 		330000000000000000000001 /* Debug configuration for PBXNativeTarget "TRISATUbloxDriver" */ = {
 			isa = XCBuildConfiguration;
@@ -675,6 +812,25 @@
 			};
 			name = Release;
 		};
+		330000000000000000000004 /* TestFlight configuration for PBXNativeTarget "TRISATUbloxDriver" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DRIVERKIT_DEPLOYMENT_TARGET = 23.0;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TRISATUbloxDriver/Info.plist;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jreyes13.TRISAT.UbloxDriver;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				RUN_CLANG_STATIC_ANALYZER = YES;
+				SDKROOT = driverkit;
+				SKIP_INSTALL = YES;
+				CODE_SIGNING_ALLOWED = NO;
+			};
+			name = TestFlight;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -683,6 +839,7 @@
 			buildConfigurations = (
 				000000000000000011000000 /* Debug configuration for PBXProject "TRISAT" */,
 				000000000000000012000000 /* Release configuration for PBXProject "TRISAT" */,
+				000000000000000013000000 /* TestFlight configuration for PBXProject "TRISAT" */,
 			);
 			defaultConfigurationName = Release;
 		};
@@ -691,6 +848,7 @@
 			buildConfigurations = (
 				000000000000000111000000 /* Debug configuration for PBXNativeTarget "TRISAT" */,
 				000000000000000112000000 /* Release configuration for PBXNativeTarget "TRISAT" */,
+				000000000000000113000000 /* TestFlight configuration for PBXNativeTarget "TRISAT" */,
 			);
 			defaultConfigurationName = Release;
 		};
@@ -699,6 +857,7 @@
 			buildConfigurations = (
 				330000000000000000000001 /* Debug configuration for PBXNativeTarget "TRISATUbloxDriver" */,
 				330000000000000000000002 /* Release configuration for PBXNativeTarget "TRISATUbloxDriver" */,
+				330000000000000000000004 /* TestFlight configuration for PBXNativeTarget "TRISATUbloxDriver" */,
 			);
 			defaultConfigurationName = Release;
 		};
