@@ -35,6 +35,7 @@ MAX_SAVED_KROOT_AGE_S = 40 * 3600
 NAV_WORD_HISTORY_S = 15 * 60
 MAX_NAV_WORDS = 40
 MACK_BITS = 480
+NMAS_DONT_USE = 3
 
 GPS_EPOCH_S = datetime(1980, 1, 6, 0, 0, 0, tzinfo=timezone.utc).timestamp()
 GST_OFFSET_FROM_GPS_WEEK0 = 1024 * SECONDS_PER_WEEK  # GST week 0 = 1999-08-22 (GPS week 1024)
@@ -96,6 +97,11 @@ def _format_gst(gst_total: int) -> str:
     wn = gst_total // SECONDS_PER_WEEK
     tow = gst_total % SECONDS_PER_WEEK
     return f"WN {wn} TOW {tow}"
+
+
+def _dsm_kroot_gst(dsm: bytes) -> int:
+    """GST of the KROOT: the key of the subframe before WN_K/TOWH_K."""
+    return (((dsm[4] & 0x0F) << 8) | dsm[5]) * SECONDS_PER_WEEK + dsm[6] * 3600 - SUBFRAME_SECONDS
 
 
 def _verify_p256(compressed_pk: bytes, message: bytes, sig_rs: bytes) -> bool:
@@ -324,6 +330,10 @@ class OsnmaLiveVerifier:
         self.tag_size_bits = 40
         self.mac_function = 0
         self.active_dsm_kroot: bytes | None = None
+        # Verified DSM-KROOT of the next chain, not in force yet (chain renewal)
+        self.next_dsm_kroot: bytes | None = None
+        self.latest_subframe_start: int | None = None
+        self._last_settled_header: int | None = None
         self.latest_nma_header: int | None = None
         self.last_verified_key_start: int | None = None
         self.last_verified_key = b""
@@ -353,7 +363,8 @@ class OsnmaLiveVerifier:
         # Per-satellite authentication state & timeline events
         self._sat_last_auth_s: dict[int, float] = {}
         self._sat_invalidated_at_s: dict[int, float] = {}
-        self.sat_auth_history: dict[int, list[tuple[float, bool]]] = {}
+        # True: tag verified; False: tag failed; None: everything before is discarded ("Don't use")
+        self.sat_auth_history: dict[int, list[tuple[float, bool | None]]] = {}
         self.alerts: list[dict[str, Any]] = []
 
     @property
@@ -382,9 +393,7 @@ class OsnmaLiveVerifier:
             self.kroot_rejected += 1
             self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": line_utc_s, "message": "Warm-start [OSNMA-DSM] DSM-KROOT length/NB_DK invalid"})
             return False
-        wn_k = ((dsm[4] & 0x0F) << 8) | dsm[5]
-        towh_k = dsm[6]
-        kroot_gst = wn_k * SECONDS_PER_WEEK + towh_k * 3600 - SUBFRAME_SECONDS
+        kroot_gst = _dsm_kroot_gst(dsm)
         line_gst = utc_s_to_gst_total(line_utc_s + self.clock_offset_s)
         age_s = line_gst - kroot_gst
         if age_s < 0 or age_s > MAX_SAVED_KROOT_AGE_S:
@@ -408,7 +417,8 @@ class OsnmaLiveVerifier:
                 last_ok = t_s
             else:
                 last_ok = None
-        return last_ok is not None and (utc_s - last_ok) <= AUTHENTICATION_VALIDITY_S
+        # Log times have milliseconds: without the rounding, 300.000 s can read as 300.0000002 s
+        return last_ok is not None and round(utc_s - last_ok, 3) <= AUTHENTICATION_VALIDITY_S
 
     def last_sv_authentication_s(self, svid: int, utc_s: float) -> float | None:
         """Time of the last ADKD=0 success for `svid` at or before `utc_s`, or None if never or a TagFailed came after."""
@@ -428,10 +438,10 @@ class OsnmaLiveVerifier:
         for t_s, state in hist:
             if t_s > utc_s:
                 break
-            failed = not state
+            failed = state is False
         return failed
 
-    def _record_sv_state(self, svid: int, utc_s: float, state: bool) -> None:
+    def _record_sv_state(self, svid: int, utc_s: float, state: bool | None) -> None:
         lst = self.sat_auth_history.setdefault(svid, [])
         lst.append((utc_s, state))
 
@@ -492,6 +502,10 @@ class OsnmaLiveVerifier:
 
         if idx == 0:
             self.latest_nma_header = page.osnma40[0]
+        if self.latest_subframe_start is None or sf_start > self.latest_subframe_start:
+            self.latest_subframe_start = sf_start
+            if self.next_dsm_kroot is not None and sf_start > _dsm_kroot_gst(self.next_dsm_kroot):
+                self._activate_dsm_kroot(self.next_dsm_kroot, received_s, "pages")
 
         if all(p is not None for p in buf["pages"]) and not buf["dsm_collected"]:
             buf["dsm_collected"] = True
@@ -521,6 +535,14 @@ class OsnmaLiveVerifier:
             if i in sf["conflicted"] or sf["pages"][i] is None:
                 return None
             return sf["pages"][i].osnma40[0]
+
+        # Phones lose pages, so complete subframes can be rare: the same "Don't use" header in two settled subframes in a
+        # row (any satellites) is enough. One alone could be a late page placed in the wrong slot.
+        header = hk_byte(0)
+        if header is not None:
+            if header >> 6 == NMAS_DONT_USE and header == self._last_settled_header:
+                self._discard_authentication(received_s)
+            self._last_settled_header = header
 
         ids = hk_byte(1)
         if ids is None:
@@ -554,7 +576,8 @@ class OsnmaLiveVerifier:
             expected = (nb_code + 6) if 1 <= nb_code <= 8 else 0
             if expected > 0 and all(have[: expected * 13]):
                 dsm = bytes(data[: expected * 13])
-                if not (self.has_verified_kroot and dsm == self.active_dsm_kroot):
+                known = self.has_verified_kroot and dsm == self.active_dsm_kroot
+                if not known and not (self.next_dsm_kroot and dsm == self.next_dsm_kroot):
                     self._verify_and_activate_dsm_kroot(dsm, received_s, source="pages")
 
     def _verify_and_activate_dsm_kroot(self, dsm: bytes, received_s: float, source: str = "pages") -> bool:
@@ -602,20 +625,58 @@ class OsnmaLiveVerifier:
                 self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": "DSM-KROOT P_DK padding mismatch"})
             return False
 
-        wn_k = ((dsm[4] & 0x0F) << 8) | dsm[5]
-        towh_k = dsm[6]
-        kroot_gst = wn_k * SECONDS_PER_WEEK + towh_k * 3600 - SUBFRAME_SECONDS
-        same_chain = (
-            self.active_dsm_kroot is not None
-            and (self.active_dsm_kroot[1] >> 6) == (dsm[1] >> 6)
-            and self.active_dsm_kroot[7:13] == dsm[7:13]
-        )
+        kroot_gst = _dsm_kroot_gst(dsm)
+        if hdr_ok >> 6 == NMAS_DONT_USE:
+            # The chain of this message is ready for when the status is operational again
+            self._discard_authentication(received_s)
+        elif not self._is_same_chain(dsm):
+            if self.active_dsm_kroot is not None and self.has_verified_kroot and kroot_gst < self.kroot_gst:
+                if dsm != self._last_rejected_dsm:
+                    self._last_rejected_dsm = dsm
+                    self.kroot_rejected += 1
+                    self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": "DSM-KROOT of an earlier TESLA chain than the one in force"})
+                return False
+            if self.latest_subframe_start is not None and self.latest_subframe_start <= kroot_gst:
+                # Table 2, end of chain: the current chain stays in use until the new one applies
+                self.next_dsm_kroot = dsm
+                return True
+        self._activate_dsm_kroot(dsm, received_s, source)
+        return True
+
+    def _is_same_chain(self, dsm: bytes) -> bool:
+        active = self.active_dsm_kroot
+        return active is not None and (active[1] >> 6) == (dsm[1] >> 6) and active[7:13] == dsm[7:13]
+
+    def _discard_authentication(self, received_s: float) -> None:
+        """
+        NMA status "Don't use" (Receiver Guidelines v1.3, Table 3): the chain or key in use may be compromised, so the
+        verified keys, the waiting tags and every authentication until now stop counting.
+        """
+        self._verified_keys.clear()
+        self._disclosed_keys.clear()
+        self._pending_tags.clear()
+        self.next_dsm_kroot = None
+        trusted = [sv for sv, history in self.sat_auth_history.items() if history[-1][1]]
+        if not trusted:
+            return
+        for svid in trusted:
+            self._record_sv_state(svid, received_s, None)
+        self.alerts.append({"kind": "OsnmaDontUse", "prn": None, "adkd": None, "utc_s": received_s, "message": "Galileo broadcasts the OSNMA status \"Don't use\": earlier authentications are discarded"})
+
+    def _activate_dsm_kroot(self, dsm: bytes, received_s: float, source: str) -> None:
+        """Puts a DSM-KROOT whose signature and padding were verified in force."""
+        key_bits = _KEY_SIZE_TABLE[dsm[2] >> 4]
+        kroot_off = 13
+        ds_off = kroot_off + key_bits // 8
+        same_chain = self._is_same_chain(dsm)
+        if self.next_dsm_kroot == dsm:
+            self.next_dsm_kroot = None
         self.active_dsm_kroot = dsm
         self.kroot = dsm[kroot_off:ds_off]
         self.alpha = dsm[7:kroot_off]
-        self.kroot_gst = kroot_gst
+        self.kroot_gst = _dsm_kroot_gst(dsm)
         self.key_size_bits = key_bits
-        self.tag_size_bits = tag_bits
+        self.tag_size_bits = _TAG_SIZE_MAP[dsm[2] & 0x0F]
         self.mac_function = dsm[1] & 0x03
         self.has_verified_kroot = True
         if source == "pages":
@@ -625,6 +686,9 @@ class OsnmaLiveVerifier:
 
         if not same_chain:
             self._verified_keys.clear()
+            # Keys disclosed before the new chain began belong to the old one
+            for start in [t for t in self._disclosed_keys if t <= self.kroot_gst]:
+                del self._disclosed_keys[start]
         self.last_verified_key_start = None
         for start, keys in sorted(self._disclosed_keys.items()):
             if start < self.kroot_gst or start in self._verified_keys:
@@ -634,7 +698,6 @@ class OsnmaLiveVerifier:
                     break
         for sf_s in sorted(self._pending_tags.keys()):
             self._process_pending_tags(sf_s, received_s)
-        return True
 
     def _tesla_step(self, key: bytes, gst_total: int) -> bytes:
         gw = gst_word(gst_total).to_bytes(4, "big")
@@ -697,7 +760,12 @@ class OsnmaLiveVerifier:
         hdr = hkroot[0]
         self.latest_nma_header = hdr
         nmas = (hdr >> 6) & 0x03
-        if nmas in (0, 3):  # RESERVED or DONT_USE
+        if nmas == NMAS_DONT_USE:
+            # Acted on before a signature confirms it: after a key revocation the confirmation needs a key this
+            # receiver may not have, and believing it can only take trust away
+            self._discard_authentication(received_s)
+            return
+        if nmas == 0:  # reserved
             return
 
         lt = self.tag_size_bits if self.has_verified_kroot else self.bcast_tag_size_bits

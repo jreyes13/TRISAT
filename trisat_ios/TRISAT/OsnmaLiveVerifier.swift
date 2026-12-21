@@ -125,7 +125,8 @@ struct OsnmaNmaHeader: Equatable {
 }
 
 enum OsnmaLiveEventKind: String {
-    case krootVerified, krootRejected, teslaKeyVerified, teslaKeyRejected
+    /// `osnmaDontUse`: NMA status "Don't use", everything authenticated until now stopped counting.
+    case krootVerified, krootRejected, osnmaDontUse, teslaKeyVerified, teslaKeyRejected
     case tagAuthenticated, tagFailed, tagInconclusive, tagDummy
     case tagConsistentUnauthenticated, tagInconsistentUnauthenticated
     case ephemerisAuthenticated
@@ -203,6 +204,10 @@ final class OsnmaLiveVerifier {
     private var tagSizeBits = 40
     private var macFunction = 0
     private var dsmKrootHex: String?
+    /// Verified DSM-KROOT of the next chain, not in force yet (chain renewal).
+    private var nextDsmKroot: [UInt8]?
+    private var latestSubframeStart: Int64?
+    private var lastSettledHeader: UInt8?
     private var latestNmaHeader: OsnmaNmaHeader?
     private var lastVerifiedKeyStart: Int64?
     private var lastVerifiedKey: [UInt8]?
@@ -364,6 +369,9 @@ final class OsnmaLiveVerifier {
         lastVerifiedKeyStart = nil
         lastVerifiedKey = nil
         arrivalToGstOffsetSeconds = nil
+        nextDsmKroot = nil
+        latestSubframeStart = nil
+        lastSettledHeader = nil
     }
 
     /// A satellite counts as authenticated while it has an ADKD=0 tag verified in the last 5 minutes.
@@ -471,6 +479,10 @@ final class OsnmaLiveVerifier {
         if pageIdx == 0, let osnma = OsnmaHex.decode(page.osnma40Hex), osnma.count == 5 {
             latestNmaHeader = OsnmaNmaHeader(rawByte: osnma[0])
         }
+        if latestSubframeStart.map({ sfStart > $0 }) ?? true {
+            latestSubframeStart = sfStart
+            if let next = nextDsmKroot, sfStart > Self.dsmKrootGst(next) { activateDsmKroot(next, receivedAt) }
+        }
         // DSM-KROOT bytes are taken from settled subframes only: a late page can still correct its slot until then
         if buf.isComplete && !buf.dsmCollected {
             buf.dsmCollected = true
@@ -574,6 +586,12 @@ final class OsnmaLiveVerifier {
                   osnma.count == 5 else { return nil }
             return osnma[0]
         }
+        // Phones lose pages, so complete subframes can be rare: the same "Don't use" header in two settled subframes in a
+        // row (any satellites) is enough. One alone could be a late page placed in the wrong slot.
+        if let header = hkrootByte(0) {
+            if OsnmaNmaHeader(rawByte: header).nmas == .dontUse && header == lastSettledHeader { discardAuthentication(now) }
+            lastSettledHeader = header
+        }
         guard let ids = hkrootByte(1) else { return }
         let dsmId = Int(ids >> 4)
         guard dsmId <= 11 else { return } // DSM_ID 0..11 carry DSM-KROOT, 12..15 DSM-PKR
@@ -601,7 +619,10 @@ final class OsnmaLiveVerifier {
         let nmaHeader = OsnmaNmaHeader(rawByte: hkroot[0])
         latestNmaHeader = nmaHeader
 
-        // NMAS "don't use" or reserved: the MACK must not be used
+        // NMAS "don't use" or reserved: the MACK must not be used. "Don't use" is acted on before a signature confirms
+        // it: after a key revocation the confirmation needs a key this receiver may not have, and believing it can only
+        // take trust away.
+        if nmaHeader.nmas == .dontUse { discardAuthentication(now) }
         if nmaHeader.nmas == .dontUse || nmaHeader.nmas == .reserved { return }
 
         let lt = hasVerifiedKroot ? tagSizeBits : bcastTagSizeBits
@@ -647,7 +668,7 @@ final class OsnmaLiveVerifier {
         let expected = Self.decodeNbDk(Int((received.data[0] >> 4) & 0x0F))
         guard expected > 0, received.has(0..<(expected * 13)) else { return }
         let assembled = Array(received.data.prefix(expected * 13))
-        if hasVerifiedKroot && OsnmaHex.encode(assembled) == dsmKrootHex { return }
+        if hasVerifiedKroot && OsnmaHex.encode(assembled) == dsmKrootHex || assembled == nextDsmKroot { return }
         _ = tryVerifyAndActivateDsmKroot(assembled, now)
     }
 
@@ -731,12 +752,16 @@ final class OsnmaLiveVerifier {
     }
 
     private func onKrootActivated(sameChain: Bool, _ now: Date) {
-        if !sameChain { verifiedKeys.removeAll() }
+        let krootGst = Int64(wnKroot) * Int64(GstTime.secondsPerWeek) + Int64(tow0Kroot) - Self.subframeSeconds
+        if !sameChain {
+            verifiedKeys.removeAll()
+            // Keys disclosed before the new chain began belong to the old one
+            disclosedKeys = disclosedKeys.filter { $0.key > krootGst }
+        }
         lastVerifiedKeyStart = nil
         lastVerifiedKey = nil
         // Re-check keys and tags that arrived before the KROOT could be verified. Keys older than the KROOT
         // cannot be checked against it.
-        let krootGst = Int64(wnKroot) * Int64(GstTime.secondsPerWeek) + Int64(tow0Kroot) - Self.subframeSeconds
         for s in disclosedKeys.keys.sorted() where s >= krootGst && verifiedKeys[s] == nil {
             for key in disclosedKeys[s] ?? [] where tryVerifyDisclosedKey(s, key, now) {
                 break
@@ -861,16 +886,10 @@ final class OsnmaLiveVerifier {
 
         // Byte 0: NB_DK|PKID · 1: CIDKR|res|HF|MF · 2: KS|TS · 3: MACLT · 4-5: res|WN_K · 6: TOWH_K
         // 7..12: alpha · 13..: KROOT · then DS (64 bytes, r||s) · then P_DK
-        let mf = Int(dsm[1] & 0x03)
         let keyBits = Self.decodeKeySizeBits(Int((dsm[2] >> 4) & 0x0F))
         let tagBits = Self.decodeTagSizeBits(Int(dsm[2] & 0x0F))
         guard keyBits > 0, tagBits > 0 else { return false }
-        let keyLen = keyBits / 8
-        let wnK = (Int(dsm[4] & 0x0F) << 8) | Int(dsm[5])
-        let towhK = Int(dsm[6])
-        let alphaOffset = 7
-        let krootOffset = alphaOffset + 6
-        let dsOffset = krootOffset + keyLen
+        let dsOffset = 13 + keyBits / 8
         let pdkOffset = dsOffset + 64
         guard pdkOffset <= dsm.count else { return false }
 
@@ -909,24 +928,76 @@ final class OsnmaLiveVerifier {
             }
         }
 
+        let start = Self.dsmKrootGst(dsm)
+        if OsnmaNmaHeader(rawByte: signedM[0]).nmas == .dontUse {
+            // The chain of this message is ready for when the status is operational again
+            discardAuthentication(now)
+        } else if !isSameChain(dsm) {
+            if hasVerifiedKroot, let active = dsmKrootHex.flatMap({ OsnmaHex.decode($0) }), start < Self.dsmKrootGst(active) {
+                recordKrootRejection(dsm, "it belongs to an earlier TESLA chain than the one in force", now)
+                return false
+            }
+            if let latest = latestSubframeStart, latest <= start {
+                // End of chain (Receiver Guidelines v1.3, Table 2): the current chain stays in use until the new one applies
+                nextDsmKroot = dsm
+                record(.krootVerified,
+                       "DSM-KROOT of the next TESLA chain verified · in force from \(Self.formatGst(start + Self.subframeSeconds))", now)
+                return true
+            }
+        }
+        activateDsmKroot(dsm, now)
+        return true
+    }
+
+    /// GST of the KROOT: the key of the subframe before WN_K/TOWH_K.
+    private static func dsmKrootGst(_ dsm: [UInt8]) -> Int64 {
+        ((Int64(dsm[4] & 0x0F) << 8) | Int64(dsm[5])) * Int64(GstTime.secondsPerWeek) + Int64(dsm[6]) * 3600 - subframeSeconds
+    }
+
+    private func isSameChain(_ dsm: [UInt8]) -> Bool {
+        guard let old = dsmKrootHex.flatMap({ OsnmaHex.decode($0) }), old.count > 13 else { return false }
+        return (old[1] >> 6) == (dsm[1] >> 6) && Array(old[7..<13]) == Array(dsm[7..<13])
+    }
+
+    /// NMA status "Don't use" (Receiver Guidelines v1.3, Table 3): the chain or key in use may be compromised, so the
+    /// verified keys, the waiting tags and every authentication until now stop counting.
+    private func discardAuthentication(_ now: Date) {
+        verifiedKeys.removeAll()
+        disclosedKeys.removeAll()
+        pendingTags.removeAll()
+        nextDsmKroot = nil
+        let trusted = !authenticatedEphemerides.isEmpty || satellites.values.contains { $0.lastAuthenticated != nil || $0.lastSlowMac != nil }
+        guard trusted else { return }
+        authenticatedEphemerides.removeAll()
+        for tracker in satellites.values {
+            tracker.lastAuthenticated = nil
+            tracker.lastSlowMac = nil
+        }
+        record(.osnmaDontUse, "Galileo broadcasts the OSNMA status \"Don't use\": earlier authentications are discarded", now)
+    }
+
+    /// Puts a DSM-KROOT whose signature and padding were verified in force.
+    private func activateDsmKroot(_ dsm: [UInt8], _ now: Date) {
+        let keyBits = Self.decodeKeySizeBits(Int((dsm[2] >> 4) & 0x0F))
+        let tagBits = Self.decodeTagSizeBits(Int(dsm[2] & 0x0F))
+        let wnK = (Int(dsm[4] & 0x0F) << 8) | Int(dsm[5])
+        let towhK = Int(dsm[6])
         // The hourly DSM-KROOT of the same chain (CIDKR, alpha) keeps the keys already verified
-        let sameChain = dsmKrootHex.flatMap { OsnmaHex.decode($0) }.map { old in
-            old.count > 13 && (old[1] >> 6) == (dsm[1] >> 6) && Array(old[7..<13]) == Array(dsm[7..<13])
-        } ?? false
+        let sameChain = isSameChain(dsm)
+        if dsm == nextDsmKroot { nextDsmKroot = nil }
         dsmKrootHex = OsnmaHex.encode(dsm)
-        kroot = Array(dsm[krootOffset..<dsOffset])
-        alpha = Array(dsm[alphaOffset..<krootOffset])
+        kroot = Array(dsm[13..<(13 + keyBits / 8)])
+        alpha = Array(dsm[7..<13])
         wnKroot = wnK
         tow0Kroot = towhK * 3600
         keySizeBits = keyBits
         tagSizeBits = tagBits
-        macFunction = mf
+        macFunction = Int(dsm[1] & 0x03)
         hasVerifiedKroot = true
         record(.krootVerified,
                "DSM-KROOT verified (ECDSA P-256 with local public key PKID \(publicKeyId.map { String($0) } ?? "--")) · KROOT \(OsnmaHex.encode(kroot)) · WN_K \(wnK) TOWH_K \(towhK) · key \(keyBits) b · tag \(tagBits) b",
                now)
         onKrootActivated(sameChain: sameChain, now)
-        return true
     }
 
     static func verifyEcdsaP256(compressedKeyHex: String, message: [UInt8], signature: [UInt8]) -> Bool {

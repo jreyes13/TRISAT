@@ -60,6 +60,10 @@ public sealed class OsnmaLiveVerifier
     private int _macFunction;
     private int _macltId = 34;
     private string? _dsmKrootHex;
+    /// <summary>Verified DSM-KROOT of the next chain, not in force yet (chain renewal).</summary>
+    private byte[]? _nextDsmKroot;
+    private long? _latestSubframeStart;
+    private byte? _lastSettledHeader;
     private string? _latestTeslaKeyHex;
     private OsnmaNmaHeader? _latestNmaHeader;
 
@@ -367,6 +371,13 @@ public sealed class OsnmaLiveVerifier
             if (pageIdx == 0)
                 _latestNmaHeader = OsnmaNmaHeader.Parse(page.HkrootByte);
 
+            if (_latestSubframeStart is not { } latest || sfStart > latest)
+            {
+                _latestSubframeStart = sfStart;
+                if (_nextDsmKroot is { } next && sfStart > DsmKrootGst(next))
+                    ActivateDsmKrootLocked(next, isAssistedSource: false, receivedUtc);
+            }
+
             // DSM-KROOT bytes are taken from settled subframes only: a late page can still correct its slot until then
             if (buf.IsComplete && !buf.DsmCollected)
             {
@@ -620,6 +631,9 @@ public sealed class OsnmaLiveVerifier
             _latestTeslaKeyHex = null;
             _lastVerifiedKeyStart = null;
             _lastVerifiedKeyHex = null;
+            _nextDsmKroot = null;
+            _latestSubframeStart = null;
+            _lastSettledHeader = null;
         }
     }
 
@@ -752,6 +766,15 @@ public sealed class OsnmaLiveVerifier
     /// </summary>
     private void CollectDsmKrootBytesLocked(SubframeBuffer sf, DateTimeOffset receivedUtc)
     {
+        // Phones lose pages, so complete subframes can be rare: the same "Don't use" header in two settled subframes in a
+        // row (any satellites) is enough. One alone could be a late page placed in the wrong slot.
+        if (!sf.Conflicted.Contains(0) && sf.Pages[0] is { } headerPage)
+        {
+            if (OsnmaNmaHeader.Parse(headerPage.HkrootByte).Nmas == OsnmaNmasStatus.DontUse && headerPage.HkrootByte == _lastSettledHeader)
+                DiscardAuthenticationLocked(receivedUtc);
+            _lastSettledHeader = headerPage.HkrootByte;
+        }
+
         if (sf.Conflicted.Contains(1) || sf.Pages[1] is not { } idPage)
             return;
         int dsmId = idPage.HkrootByte >> 4;
@@ -792,7 +815,11 @@ public sealed class OsnmaLiveVerifier
         var nmaHeader = OsnmaNmaHeader.Parse(hkroot[0]);
         _latestNmaHeader = nmaHeader;
 
-        // NMAS "don't use" / reserved: the MACK must not be used for authentication.
+        // NMAS "don't use" / reserved: the MACK must not be used for authentication. "Don't use" is acted on before a
+        // signature confirms it: after a key revocation the confirmation needs a key this receiver may not have, and
+        // believing it can only take trust away.
+        if (nmaHeader.Nmas == OsnmaNmasStatus.DontUse)
+            DiscardAuthenticationLocked(receivedUtc);
         if (nmaHeader.Nmas is OsnmaNmasStatus.DontUse or OsnmaNmasStatus.Reserved)
             return;
 
@@ -861,6 +888,8 @@ public sealed class OsnmaLiveVerifier
         var assembled = received.Data[..(expectedBlocks * 13)];
 
         if (_hasVerifiedKroot && string.Equals(Convert.ToHexString(assembled), _dsmKrootHex, StringComparison.OrdinalIgnoreCase))
+            return;
+        if (_nextDsmKroot is { } next && next.AsSpan().SequenceEqual(assembled))
             return;
 
         TryVerifyAndActivateDsmKrootLocked(assembled, isAssistedSource: false, now);
@@ -949,14 +978,19 @@ public sealed class OsnmaLiveVerifier
 
     private void OnKrootActivatedLocked(bool sameChain, DateTimeOffset now)
     {
+        long krootGst = (long)_wnKroot * GstTime.SecondsPerWeek + _tow0Kroot - SubframeSeconds;
         if (!sameChain)
+        {
             _verifiedKeys.Clear();
+            // Keys disclosed before the new chain began belong to the old one
+            foreach (var old in _disclosedKeys.Keys.Where(k => k <= krootGst).ToList())
+                _disclosedKeys.Remove(old);
+        }
         _lastVerifiedKeyStart = null;
         _lastVerifiedKeyHex = null;
 
         // Re-check keys and tags that arrived before the KROOT could be verified. Keys older than the KROOT cannot be
         // checked against it.
-        long krootGst = (long)_wnKroot * GstTime.SecondsPerWeek + _tow0Kroot - SubframeSeconds;
         foreach (var (s, keys) in _disclosedKeys.OrderBy(k => k.Key).ToList())
         {
             if (s < krootGst || _verifiedKeys.ContainsKey(s))
@@ -1136,7 +1170,6 @@ public sealed class OsnmaLiveVerifier
         //   Bytes 13..:   KROOT (KS bits)
         //   => Signed message M = NMA_Header (1 byte) || DSM-KROOT[1 .. KROOT end]
         //   Then DS (ECDSA P-256 r||s = 64 bytes) and P_DK = trunc(SHA256(M || DS))
-        int mf = dsmBytes[1] & 0x03;
         int ksCode = (dsmBytes[2] >> 4) & 0x0F;
         int tsCode = dsmBytes[2] & 0x0F;
         int keyBits = DecodeKeySizeBits(ksCode);
@@ -1144,19 +1177,12 @@ public sealed class OsnmaLiveVerifier
         if (keyBits <= 0 || tagBits <= 0)
             return false;
         int keyBytesLen = keyBits / 8;
-        int maclt = dsmBytes[3];
-        int wnK = ((dsmBytes[4] & 0x0F) << 8) | dsmBytes[5];
-        int towhK = dsmBytes[6];
-        int alphaOffset = 7;
-        int krootOffset = alphaOffset + 6;
-        int dsOffset = krootOffset + keyBytesLen;
+        int dsOffset = 13 + keyBytesLen;
         int pdkOffset = dsOffset + 64;
 
         if (pdkOffset > dsmBytes.Length)
             return false;
 
-        var alphaHex = Convert.ToHexString(dsmBytes.AsSpan(alphaOffset, 6));
-        var krootHex = Convert.ToHexString(dsmBytes.AsSpan(krootOffset, keyBytesLen));
         var dsHex = Convert.ToHexString(dsmBytes.AsSpan(dsOffset, 64));
 
         // Reconstruct signed message M = NMAHeader (1 byte) || dsmBytes[1 .. dsOffset-1]
@@ -1205,26 +1231,89 @@ public sealed class OsnmaLiveVerifier
             }
         }
 
+        long start = DsmKrootGst(dsmBytes);
+        if (OsnmaNmaHeader.Parse(signedM[0]).Nmas == OsnmaNmasStatus.DontUse)
+        {
+            // The chain of this message is ready for when the status is operational again
+            DiscardAuthenticationLocked(now);
+        }
+        else if (!IsSameChainLocked(dsmBytes))
+        {
+            if (_hasVerifiedKroot && start < (long)_wnKroot * GstTime.SecondsPerWeek + _tow0Kroot - SubframeSeconds)
+            {
+                RecordKrootRejectionLocked(dsmBytes, "it belongs to an earlier TESLA chain than the one in force", now);
+                return false;
+            }
+            if (_latestSubframeStart is { } latest && latest <= start)
+            {
+                // End of chain (Receiver Guidelines v1.3, Table 2): the current chain stays in use until the new one applies
+                _nextDsmKroot = dsmBytes;
+                RecordEventLocked(OsnmaLiveEventKind.KrootVerified,
+                    $"DSM-KROOT of the next TESLA chain verified · in force from {FormatGst(start + SubframeSeconds)}", now);
+                return true;
+            }
+        }
+        ActivateDsmKrootLocked(dsmBytes, isAssistedSource, now);
+        return true;
+    }
+
+    /// <summary>GST of the KROOT: the key of the subframe before WN_K/TOWH_K.</summary>
+    private static long DsmKrootGst(byte[] dsm) =>
+        (((dsm[4] & 0x0FL) << 8) | dsm[5]) * GstTime.SecondsPerWeek + dsm[6] * 3600L - SubframeSeconds;
+
+    private bool IsSameChainLocked(byte[] dsm) => _dsmKrootHex is { Length: > 26 } oldHex
+        && (Convert.ToInt32(oldHex.Substring(2, 2), 16) >> 6) == (dsm[1] >> 6)
+        && string.Equals(oldHex.Substring(14, 12), Convert.ToHexString(dsm, 7, 6), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// NMA status "Don't use" (Receiver Guidelines v1.3, Table 3): the chain or key in use may be compromised, so the
+    /// verified keys, the waiting tags and every authentication until now stop counting.
+    /// </summary>
+    private void DiscardAuthenticationLocked(DateTimeOffset now)
+    {
+        _verifiedKeys.Clear();
+        _disclosedKeys.Clear();
+        _pendingTags.Clear();
+        _nextDsmKroot = null;
+        if (_authenticatedEphemerides.Count == 0 && _satellites.Values.All(t => t.LastAuthenticatedUtc is null && t.LastSlowMacUtc is null))
+            return;
+        _authenticatedEphemerides.Clear();
+        foreach (var t in _satellites.Values)
+        {
+            t.LastAuthenticatedUtc = null;
+            t.LastSlowMacUtc = null;
+        }
+        RecordEventLocked(OsnmaLiveEventKind.OsnmaDontUse,
+            "Galileo broadcasts the OSNMA status \"Don't use\": earlier authentications are discarded", now);
+    }
+
+    /// <summary>Puts a DSM-KROOT whose signature and padding were verified in force.</summary>
+    private void ActivateDsmKrootLocked(byte[] dsmBytes, bool isAssistedSource, DateTimeOffset now)
+    {
+        int keyBits = DecodeKeySizeBits((dsmBytes[2] >> 4) & 0x0F);
+        int tagBits = DecodeTagSizeBits(dsmBytes[2] & 0x0F);
+        int wnK = ((dsmBytes[4] & 0x0F) << 8) | dsmBytes[5];
+        int towhK = dsmBytes[6];
+        var krootHex = Convert.ToHexString(dsmBytes.AsSpan(13, keyBits / 8));
         // The hourly DSM-KROOT of the same chain (CIDKR, alpha) keeps the keys already verified
-        bool sameChain = _dsmKrootHex is { Length: > 26 } oldHex
-            && (Convert.ToInt32(oldHex.Substring(2, 2), 16) >> 6) == (dsmBytes[1] >> 6)
-            && string.Equals(oldHex.Substring(14, 12), Convert.ToHexString(dsmBytes, 7, 6), StringComparison.OrdinalIgnoreCase);
+        bool sameChain = IsSameChainLocked(dsmBytes);
+        if (_nextDsmKroot is { } next && next.AsSpan().SequenceEqual(dsmBytes))
+            _nextDsmKroot = null;
         _dsmKrootHex = Convert.ToHexString(dsmBytes);
         _krootHex = krootHex;
-        _alphaHex = alphaHex;
+        _alphaHex = Convert.ToHexString(dsmBytes.AsSpan(7, 6));
         _wnKroot = wnK;
         _tow0Kroot = towhK * 3600;
         _keySizeBits = keyBits;
         _tagSizeBits = tagBits;
-        _macltId = maclt;
-        _macFunction = mf;
+        _macltId = dsmBytes[3];
+        _macFunction = dsmBytes[1] & 0x03;
         _hasVerifiedKroot = true;
         _isAssistedBootstrap = isAssistedSource;
         RecordEventLocked(OsnmaLiveEventKind.KrootVerified,
             $"DSM-KROOT verified (ECDSA P-256 with local public key PKID {_publicKeyId?.ToString() ?? "--"}) · source {(isAssistedSource ? "Assisted OSNMA" : "broadcast")} · KROOT {krootHex} · WN_K {wnK} TOWH_K {towhK} · key {keyBits} b · tag {tagBits} b",
             now);
         OnKrootActivatedLocked(sameChain, now);
-        return true;
     }
 
     /// <summary>

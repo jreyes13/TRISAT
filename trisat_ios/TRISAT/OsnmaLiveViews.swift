@@ -275,7 +275,7 @@ struct OsnmaLiveEventsCard: View {
     private func color(_ kind: OsnmaLiveEventKind) -> Color {
         switch kind {
         case .krootVerified, .teslaKeyVerified, .tagAuthenticated, .ephemerisAuthenticated: return .green
-        case .krootRejected, .teslaKeyRejected, .tagFailed: return .red
+        case .krootRejected, .osnmaDontUse, .teslaKeyRejected, .tagFailed: return .red
         case .tagInconclusive, .tagConsistentUnauthenticated: return .orange
         case .tagDummy: return .secondary
         case .tagInconsistentUnauthenticated: return .red

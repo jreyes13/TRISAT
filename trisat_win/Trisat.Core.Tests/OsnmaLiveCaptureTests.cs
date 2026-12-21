@@ -456,7 +456,8 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
     /// Replays a live phone session (Galaxy S22 + ZED-F9P, 29-byte pages: 228 bits, MSB first) with the real EUSPA keys.
     /// </summary>
     private static (OsnmaLiveVerifier Verifier, DateTimeOffset Last) ReplayPhoneSession(
-        Func<ParsedGalileoINavPage, bool>? isLost = null, string capture = "s22_zedf9p_inav_e18_dummy_tags.csv")
+        Func<ParsedGalileoINavPage, bool>? isLost = null, string capture = "s22_zedf9p_inav_e18_dummy_tags.csv",
+        Func<ParsedGalileoINavPage, DateTimeOffset, ParsedGalileoINavPage?>? transform = null)
     {
         var clock = new GstClockService();
         clock.ApplyExternalNetworkUtc(DateTimeOffset.UtcNow, "test");
@@ -482,7 +483,9 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
             }
             var page = GalileoINavParser.TryParseFull240BitPage(int.Parse(f[1], CultureInfo.InvariantCulture), fullPage);
             Assert.NotNull(page);
-            if (isLost?.Invoke(page) != true)
+            if (transform is not null)
+                page = transform(page, last);
+            if (page is not null && isLost?.Invoke(page) != true)
                 verifier.IngestPage(page, nowUtcOverride: last);
         }
         return (verifier, last);
@@ -510,6 +513,32 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         Assert.Equal(0, summary.AssembledSubframes);
         Assert.True(summary.HasVerifiedKroot);
     }
+
+    /// <summary>
+    /// Audit F19: when Galileo's status turns to "Don't use", nothing authenticated earlier counts any longer. The
+    /// capture's NMA header is changed from 0x92 to 0xD2 for its last 220 seconds (the phone lost many pages: none of
+    /// those subframes is complete).
+    /// </summary>
+    [Fact]
+    public void DontUseStatus_DiscardsEverythingAuthenticatedBefore()
+    {
+        const string capture = "s22_zedf9p_e1b_inav_slowmac.csv";
+        var from = ReplayPhoneSession(capture: capture).Last.AddSeconds(-220);
+        var (before, _) = ReplayPhoneSession(capture: capture, transform: (p, at) => at < from ? p : null);
+        Assert.True(before.GetAuthenticatedEphemerides().Count >= 4);
+
+        var (verifier, last) = ReplayPhoneSession(capture: capture, transform: (p, at) => at < from || p.HkrootByte != 0x92
+            ? p
+            : GalileoINavParser.TryParseUbxSfrbxPayload(p.Svid,
+                GalileoINavParser.BuildUbxSfrbxPayloadWords(p.Data128Bytes, 0xD2, p.MackBytes, p.SarBits, p.SspByte)));
+        Assert.Empty(verifier.GetAuthenticatedEphemerides());
+        Assert.Empty(verifier.GetSummary(true, nowUtcOverride: last).AuthenticatedSvids);
+        Assert.Single(verifier.DrainEvents(), e => e.Kind == OsnmaLiveEventKind.OsnmaDontUse);
+    }
+
+    /// <summary>The six ephemerides authenticated from the slow-MAC capture, used by the shared position cases.</summary>
+    internal static IReadOnlyDictionary<int, AuthenticatedEphemeris> SlowMacEphemerides() =>
+        ReplayPhoneSession(capture: "s22_zedf9p_e1b_inav_slowmac.csv").Verifier.GetAuthenticatedEphemerides();
 
     private static string FixturePath(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
 

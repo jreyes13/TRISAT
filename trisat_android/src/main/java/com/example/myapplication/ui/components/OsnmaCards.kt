@@ -371,7 +371,7 @@ private fun eventColor(kind: OsnmaLiveEventKind): Color = when (kind) {
     OsnmaLiveEventKind.KROOT_VERIFIED, OsnmaLiveEventKind.TESLA_KEY_VERIFIED,
     OsnmaLiveEventKind.TAG_AUTHENTICATED, OsnmaLiveEventKind.EPHEMERIS_AUTHENTICATED -> StatusSecureGreen
     OsnmaLiveEventKind.TAG_INCONCLUSIVE, OsnmaLiveEventKind.TAG_CONSISTENT_UNAUTHENTICATED -> StatusWarningOrange
-    OsnmaLiveEventKind.KROOT_REJECTED, OsnmaLiveEventKind.TESLA_KEY_REJECTED, OsnmaLiveEventKind.TAG_FAILED,
+    OsnmaLiveEventKind.KROOT_REJECTED, OsnmaLiveEventKind.OSNMA_DONT_USE, OsnmaLiveEventKind.TESLA_KEY_REJECTED, OsnmaLiveEventKind.TAG_FAILED,
     OsnmaLiveEventKind.TAG_INCONSISTENT_UNAUTHENTICATED -> StatusAlertRed
 }
 

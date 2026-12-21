@@ -234,6 +234,8 @@ public enum OsnmaLiveEventKind
 {
     KrootVerified,
     KrootRejected,
+    /// <summary>NMA status "Don't use": everything authenticated until now stopped counting.</summary>
+    OsnmaDontUse,
     TeslaKeyVerified,
     TeslaKeyRejected,
     TagAuthenticated,

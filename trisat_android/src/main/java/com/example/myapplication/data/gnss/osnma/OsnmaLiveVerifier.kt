@@ -41,6 +41,8 @@ data class OsnmaNmaHeader(val rawByte: Int) {
 enum class OsnmaLiveEventKind(val logName: String) {
     KROOT_VERIFIED("KrootVerified"),
     KROOT_REJECTED("KrootRejected"),
+    /** NMA status "Don't use": everything authenticated until now stopped counting. */
+    OSNMA_DONT_USE("OsnmaDontUse"),
     TESLA_KEY_VERIFIED("TeslaKeyVerified"),
     TESLA_KEY_REJECTED("TeslaKeyRejected"),
     TAG_AUTHENTICATED("TagAuthenticated"),
@@ -179,6 +181,10 @@ class OsnmaLiveVerifier(
     private var tagSizeBits = 40
     private var macFunction = 0
     private var activeDsmKroot: ByteArray? = null
+    /** Verified DSM-KROOT of the next chain, not in force yet (chain renewal). */
+    private var nextDsmKroot: ByteArray? = null
+    private var latestSubframeStart: Long? = null
+    private var lastSettledHeader: Int? = null
     private var latestNmaHeader: OsnmaNmaHeader? = null
     private var lastVerifiedKeyStart: Long? = null
     private var lastVerifiedKey = ByteArray(0)
@@ -341,6 +347,9 @@ class OsnmaLiveVerifier(
         inconsistentUnauthenticatedTags = 0
         lastVerifiedKeyStart = null
         arrivalToGstOffsetSeconds = null
+        nextDsmKroot = null
+        latestSubframeStart = null
+        lastSettledHeader = null
     }
 
     /** A satellite counts as authenticated while it has an ADKD=0 tag verified in the last 5 minutes. */
@@ -443,6 +452,10 @@ class OsnmaLiveVerifier(
         if (pageIndex == 0) {
             OsnmaHex.decode(page.osnma40Hex)?.takeIf { it.size == 5 }?.let { latestNmaHeader = OsnmaNmaHeader(it[0].toInt() and 0xFF) }
         }
+        if (latestSubframeStart.let { it == null || sfStart > it }) {
+            latestSubframeStart = sfStart
+            nextDsmKroot?.takeIf { sfStart > dsmKrootGst(it) }?.let { activateDsmKroot(it, receivedAtMillis) }
+        }
         // DSM-KROOT bytes are taken from settled subframes only: a late page can still correct its slot until then
         if (buffer.isComplete && !buffer.dsmCollected) {
             buffer.dsmCollected = true
@@ -534,6 +547,13 @@ class OsnmaLiveVerifier(
     private fun collectDsmKrootBytes(sf: SubframeBuffer, nowMillis: Long) {
         fun hkrootByte(i: Int) = if (i in sf.conflicted) null
             else sf.pages[i]?.let { OsnmaHex.decode(it.osnma40Hex) }?.takeIf { it.size == 5 }?.get(0)
+        // Phones lose pages, so complete subframes can be rare: the same "Don't use" header in two settled subframes in a
+        // row (any satellites) is enough. One alone could be a late page placed in the wrong slot.
+        hkrootByte(0)?.let {
+            val header = it.toInt() and 0xFF
+            if (OsnmaNmaHeader(header).nmas == OsnmaNmaStatus.DONT_USE && header == lastSettledHeader) discardAuthentication(nowMillis)
+            lastSettledHeader = header
+        }
         val ids = (hkrootByte(1) ?: return).toInt() and 0xFF
         val dsmId = ids shr 4
         if (dsmId > 11) return // DSM_ID 0..11 carry DSM-KROOT, 12..15 DSM-PKR
@@ -560,7 +580,10 @@ class OsnmaLiveVerifier(
         val header = OsnmaNmaHeader(u8(hkroot, 0))
         latestNmaHeader = header
 
-        // NMAS "don't use" or reserved: the MACK must not be used
+        // NMAS "don't use" or reserved: the MACK must not be used. "Don't use" is acted on before a signature confirms
+        // it: after a key revocation the confirmation needs a key this receiver may not have, and believing it can only
+        // take trust away.
+        if (header.nmas == OsnmaNmaStatus.DONT_USE) discardAuthentication(nowMillis)
         if (header.nmas == OsnmaNmaStatus.DONT_USE || header.nmas == OsnmaNmaStatus.RESERVED) return
 
         val mack = parseMack(
@@ -600,7 +623,7 @@ class OsnmaLiveVerifier(
         val expected = decodeNbDk((u8(received.data, 0) shr 4) and 0x0F)
         if (expected == 0 || !received.has(0, expected * 13)) return
         val dsm = received.data.copyOf(expected * 13)
-        if (hasVerifiedKroot && dsm.contentEquals(activeDsmKroot)) return
+        if (hasVerifiedKroot && dsm.contentEquals(activeDsmKroot) || dsm.contentEquals(nextDsmKroot)) return
         verifyAndActivateDsmKroot(dsm, key, nowMillis)
     }
 
@@ -662,7 +685,11 @@ class OsnmaLiveVerifier(
     }
 
     private fun onKrootActivated(sameChain: Boolean, nowMillis: Long) {
-        if (!sameChain) verifiedKeys.clear()
+        if (!sameChain) {
+            verifiedKeys.clear()
+            // Keys disclosed before the new chain began belong to the old one
+            disclosedKeys.headMap(krootGst, true).clear()
+        }
         lastVerifiedKeyStart = null
         // Re-check keys and tags that arrived before the KROOT could be verified. Keys older than the KROOT
         // cannot be checked against it.
@@ -818,10 +845,60 @@ class OsnmaLiveVerifier(
             return
         }
 
+        val start = dsmKrootGst(dsm)
+        val now = latestSubframeStart
+        if (OsnmaNmaHeader(header).nmas == OsnmaNmaStatus.DONT_USE) {
+            // The chain of this message is ready for when the status is operational again
+            discardAuthentication(nowMillis)
+        } else if (!isSameChain(dsm)) {
+            if (hasVerifiedKroot && start < krootGst) {
+                recordKrootRejection(dsm, "it belongs to an earlier TESLA chain than the one in force", nowMillis)
+                return
+            }
+            if (now != null && now <= start) {
+                // End of chain (Receiver Guidelines v1.3, Table 2): the current chain stays in use until the new one applies
+                nextDsmKroot = dsm
+                record(OsnmaLiveEventKind.KROOT_VERIFIED, "DSM-KROOT of the next TESLA chain verified · in force from ${formatGst(start + SUBFRAME_SECONDS)}", nowMillis)
+                return
+            }
+        }
+        activateDsmKroot(dsm, nowMillis)
+    }
+
+    private fun isSameChain(dsm: ByteArray): Boolean = activeDsmKroot?.let { old ->
+        (u8(old, 1) shr 6) == (u8(dsm, 1) shr 6) && old.copyOfRange(7, 13).contentEquals(dsm.copyOfRange(7, 13))
+    } == true
+
+    /**
+     * NMA status "Don't use" (Receiver Guidelines v1.3, Table 3): the chain or key in use may be compromised, so the
+     * verified keys, the waiting tags and every authentication until now stop counting.
+     */
+    private fun discardAuthentication(nowMillis: Long) {
+        verifiedKeys.clear()
+        disclosedKeys.clear()
+        pendingTags.clear()
+        nextDsmKroot = null
+        val trusted = ephemerides.isNotEmpty() || satellites.values.any { it.lastAuthenticatedMillis != null || it.lastSlowMacMillis != null }
+        if (!trusted) return
+        ephemerides.clear()
+        satellites.values.forEach {
+            it.lastAuthenticatedMillis = null
+            it.lastSlowMacMillis = null
+        }
+        record(OsnmaLiveEventKind.OSNMA_DONT_USE, "Galileo broadcasts the OSNMA status \"Don't use\": earlier authentications are discarded", nowMillis)
+    }
+
+    /** Puts a DSM-KROOT whose signature and padding were verified in force. */
+    private fun activateDsmKroot(dsm: ByteArray, nowMillis: Long) {
+        val keyBits = decodeKeySizeBits((u8(dsm, 2) shr 4) and 0x0F)
+        val tagBits = decodeTagSizeBits(u8(dsm, 2) and 0x0F)
+        val krootOffset = 13
+        val dsOffset = krootOffset + keyBits / 8
         val wnK = ((u8(dsm, 4) and 0x0F) shl 8) or u8(dsm, 5)
         val towhK = u8(dsm, 6)
         // The hourly DSM-KROOT of the same chain (CIDKR, alpha) keeps the keys already verified
-        val sameChain = activeDsmKroot?.let { old -> (u8(old, 1) shr 6) == (u8(dsm, 1) shr 6) && old.copyOfRange(7, 13).contentEquals(dsm.copyOfRange(7, 13)) } == true
+        val sameChain = isSameChain(dsm)
+        if (dsm.contentEquals(nextDsmKroot)) nextDsmKroot = null
         activeDsmKroot = dsm
         kroot = dsm.copyOfRange(krootOffset, dsOffset)
         alpha = dsm.copyOfRange(7, krootOffset)
