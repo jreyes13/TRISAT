@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -163,6 +164,44 @@ class IssuanceRulesTest(unittest.TestCase):
         record = self.server.verify_csv(issued["csv_code"], _FakeRequest(), lang="es")
         self.assertEqual(record["status"], "DEMO")
         self.assertTrue(record["demo"])
+
+    def test_public_verify_shows_a_rounded_location_without_track_or_session(self) -> None:
+        # Audit F16: anyone with the code can open /verify; the exact data stays in the PDF.
+        os.environ["TRISAT_CERTIFY_API_KEY"] = "operator-test-key"
+        req = self._declared_request(session_id="s22_20261217_195047Z")
+        req.pvt.latitude, req.pvt.longitude, req.pvt.altitude_m = 50.087654, 14.421234, 247.0
+        code = self.server.certify(req, _FakeRequest(), x_trisat_key="operator-test-key")["csv_code"]
+        record = self.server.verify_csv(code, _FakeRequest(), lang="en")
+        self.assertNotIn("session_id", record)
+        self.assertEqual((record["latitude"], record["longitude"], record["altitude_m"]), (50.09, 14.42, 200))
+        self.assertEqual(record["location_detail"], "reduced")
+        # The PDF keeps the exact position for the holder
+        pdf = self.server._get_or_create_variant(self._row(code), "en", _FakeRequest.base_url)["path"].read_bytes()
+        self.assertIn("50.087654", _pdf_text(pdf))
+
+        fixes = [
+            {"lat": 50.0870, "lon": 14.4210, "utc_s": 0, "cls": "authenticated"},
+            {"lat": 50.0960, "lon": 14.4210, "utc_s": 1, "cls": "authenticated"},
+        ]
+        evidence = json.loads(self._row(code)["evidence_json"])
+        evidence.update(kind="TRAJECTORY", fixes=fixes, receiver_track=fixes)
+        with self.server.get_db() as conn:
+            conn.execute("UPDATE certificates SET evidence_json = ? WHERE csv_code = ?", (json.dumps(evidence), code))
+        traj = self.server.verify_csv(code, _FakeRequest(), lang="en")
+        for key in ("fixes", "receiver_track", "session_id"):
+            self.assertNotIn(key, traj)
+        self.assertEqual(traj["track_summary"], {"fix_count": 2, "extent_m": 1000})
+        self.assertEqual(traj["latitude"], 50.09)
+
+    def test_pdf_maps_ask_no_tile_server_unless_the_operator_allows_it(self) -> None:
+        import certifier
+        from unittest import mock
+
+        os.environ.pop("TRISAT_MAP_TILES", None)
+        with mock.patch.object(certifier.urllib.request, "urlopen") as urlopen:
+            self.assertIsNone(certifier._fetch_osm_tile(17, 70000, 44000))
+            certifier._render_map_image(50.0876, 14.4212, 5.0)
+            urlopen.assert_not_called()
 
     def _issue_declared(self) -> str:
         os.environ["TRISAT_CERTIFY_API_KEY"] = "operator-test-key"

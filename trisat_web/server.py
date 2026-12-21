@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -558,6 +559,45 @@ def _record_status(row: sqlite3.Row, evidence: dict[str, Any]) -> str:
     return DEMO_STATUS if _is_demo(evidence, row["session_id"]) else row["status"]
 
 
+# Audit F16: /verify is reachable by anyone who has the code, so it shows a reduced location.
+# The exact coordinates, the track and the session identifier stay in the PDF, which the holder already has.
+PUBLIC_COORD_DECIMALS = 2  # about 1.1 km in latitude
+PUBLIC_ALTITUDE_STEP_M = 100
+PUBLIC_LOCATION_NOTE = (
+    "Location rounded to about 1 km on this public page; the exact position and track are in the issued PDF."
+)
+
+
+def _public_position(lat: Any, lon: Any, alt: Any) -> dict[str, Any]:
+    def rnd(v: Any) -> Any:
+        return round(float(v), PUBLIC_COORD_DECIMALS) if isinstance(v, (int, float)) else None
+
+    return {
+        "latitude": rnd(lat),
+        "longitude": rnd(lon),
+        "altitude_m": (
+            int(round(float(alt) / PUBLIC_ALTITUDE_STEP_M) * PUBLIC_ALTITUDE_STEP_M)
+            if isinstance(alt, (int, float))
+            else None
+        ),
+        "location_detail": "reduced",
+        "location_precision_m": 1100,
+        "location_note": PUBLIC_LOCATION_NOTE,
+    }
+
+
+def _public_track_summary(fixes: list[dict[str, Any]]) -> dict[str, Any]:
+    """How far the track extends, without its points."""
+    pts = [(f["lat"], f["lon"]) for f in fixes if isinstance(f.get("lat"), (int, float)) and isinstance(f.get("lon"), (int, float))]
+    if not pts:
+        return {"fix_count": 0, "extent_m": None}
+    lat0 = sum(p[0] for p in pts) / len(pts)
+    dy = (max(p[0] for p in pts) - min(p[0] for p in pts)) * 111_320.0
+    dx = (max(p[1] for p in pts) - min(p[1] for p in pts)) * 111_320.0 * math.cos(math.radians(lat0))
+    extent = math.hypot(dx, dy)
+    return {"fix_count": len(pts), "extent_m": int(round(extent / 100.0) * 100)}
+
+
 @app.get("/api/v1/verify/{csv_code}")
 def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, Any]:
     code = csv_code.strip().upper()
@@ -575,16 +615,14 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
         return {
             "csv_code": row["csv_code"],
             "kind": "TRAJECTORY",
-            "session_id": row["session_id"],
             "status": row["status"],
             "demo": False,
             "position_source": POSITION_SOURCE_TRAJECTORY,
             "position_source_label": POSITION_SOURCE_TRAJECTORY_LABEL,
             "osnma_status": row["osnma_status"],
             "auth_sv_count": row["auth_sv_count"],
-            "latitude": row["latitude"],
-            "longitude": row["longitude"],
-            "altitude_m": row["altitude_m"],
+            **_public_position(row["latitude"], row["longitude"], row["altitude_m"]),
+            "track_summary": _public_track_summary(evidence.get("fixes", [])),
             "log_sha256": evidence.get("log_sha256"),
             "platform": evidence.get("platform"),
             "app_version": evidence.get("app_version"),
@@ -626,8 +664,6 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
             "alerts": evidence.get("alerts", []),
             "prominent_warning": evidence.get("prominent_warning", False),
             "ephemeris_count": evidence.get("ephemeris_count"),
-            "fixes": evidence.get("fixes", []),
-            "receiver_track": evidence.get("receiver_track", []),
             "osnma_transitions": evidence.get("osnma_transitions", []),
             "sky_tracks": evidence.get("sky_tracks", {}),
             "evidence_sha256": row["evidence_sha256"],
@@ -638,16 +674,13 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
     return {
         "csv_code": row["csv_code"],
         "kind": "SINGLE_POSITION",
-        "session_id": row["session_id"],
         "status": _record_status(row, evidence),
         "demo": _is_demo(evidence, row["session_id"]),
         "position_source": POSITION_SOURCE_DECLARED,
         "position_source_label": POSITION_SOURCE_DECLARED_LABEL,
         "osnma_status": row["osnma_status"],
         "auth_sv_count": row["auth_sv_count"],
-        "latitude": row["latitude"],
-        "longitude": row["longitude"],
-        "altitude_m": row["altitude_m"],
+        **_public_position(row["latitude"], row["longitude"], row["altitude_m"]),
         "hdop": pvt.get("hdop"),
         "pdop": pvt.get("pdop"),
         "horizontal_error_m": pvt.get("horizontal_error_m"),

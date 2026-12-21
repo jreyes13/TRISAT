@@ -22,6 +22,56 @@
   let currentRecord = null;
   let verifyMap = null;
   let verifyMapLayer = null;
+  let pendingMapData = null;
+  const verifyMapEl = document.getElementById("verifyMap");
+  const showMapBtn = document.getElementById("showMapBtn");
+
+  function approxAreaRadiusM(data) {
+    const base = data.location_precision_m || 1100;
+    const extent = data.track_summary?.extent_m || 0;
+    return Math.max(base, extent / 2 + base);
+  }
+
+  function showApproxMap() {
+    const data = pendingMapData;
+    if (!window.L || !data || typeof data.latitude !== "number") return;
+    verifyMapEl.classList.remove("hidden");
+    showMapBtn.classList.add("hidden");
+    const lat = data.latitude;
+    const lon = data.longitude;
+    if (!verifyMap) {
+      verifyMap = L.map("verifyMap");
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap contributors"
+      }).addTo(verifyMap);
+      verifyMapLayer = L.layerGroup().addTo(verifyMap);
+    } else {
+      verifyMapLayer.clearLayers();
+    }
+    verifyMap.setView([lat, lon], 13); // a circle needs a map view before it has bounds
+    const area = L.circle([lat, lon], {
+      radius: approxAreaRadiusM(data),
+      color: "#0284c7",
+      fillColor: "#38bdf8",
+      fillOpacity: 0.18,
+      weight: 2
+    }).bindPopup(esc(data.location_note || "Approximate area")).addTo(verifyMapLayer);
+    verifyMap.fitBounds(area.getBounds(), { padding: [16, 16] });
+    setTimeout(() => verifyMap.invalidateSize(), 80);
+  }
+
+  function locationText(data) {
+    if (typeof data.latitude !== "number") return "-";
+    const alt = data.altitude_m != null ? ` (about ${data.altitude_m} m)` : "";
+    return `About ${data.latitude.toFixed(2)}, ${data.longitude.toFixed(2)}${alt}. ${data.location_note || ""}`;
+  }
+
+  function trackText(data) {
+    const t = data.track_summary;
+    if (!t || !t.fix_count) return "-";
+    return `${t.fix_count} fixes within about ${t.extent_m ?? 0} m; the track is only in the issued PDF`;
+  }
   // Only the newest lookup may update the page: older responses are cancelled or ignored.
   let lookupSeq = 0;
   let lookupController = null;
@@ -237,6 +287,8 @@
           ["Tag Age", tagAgeText(data)],
           ["Signal Floor", cnoFloorText(data)],
           ["Galileo SVs Used", (data.authenticated_svs_used || []).join(", ") || "-"],
+          ["Location", locationText(data)],
+          ["Track", trackText(data)],
           ["DSM-KROOT", `Verified=${data.kroot_verified} (PKID ${data.kroot_pkid ?? "-"}; ${data.kroot_source_label || "assembled from broadcast pages"})`],
           ["OSNMA Events", `Tags OK=${data.tags_authenticated} | TagFailed=${data.tags_failed} | KrootRej=${data.kroot_rejected} | TeslaRej=${data.tesla_keys_rejected}`],
           ["App / Platform", `${data.platform || "-"} (v${data.app_version || "-"})`],
@@ -249,10 +301,9 @@
         ]
       : [
           ["CSV", data.csv_code],
-          ["Session ID", data.session_id],
           ["Issued At (UTC)", data.issued_at_utc],
           ["OS-NMA", `${data.osnma_status} (${data.auth_sv_count} SVs)`],
-          ["Position", `${data.latitude}, ${data.longitude} (${data.altitude_m ?? "-"} m)`],
+          ["Location", locationText(data)],
           ["GST (WN / TOW)", `${data.gst_wn} / ${data.gst_tow}`],
           ["Position Source", data.demo || data.status === "DEMO" ? "Demo sample data" : "Declared by the client (not re-verified)"],
           ["Signature", data.signature_label || data.signature?.mode || "UNKNOWN"],
@@ -267,67 +318,11 @@
 
     verifyResult.classList.remove("hidden");
 
-    // Interactive Leaflet map
-    if (window.L && typeof data.latitude === "number" && typeof data.longitude === "number") {
-      const lat = data.latitude;
-      const lon = data.longitude;
-      if (!verifyMap) {
-        verifyMap = L.map("verifyMap").setView([lat, lon], 16);
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          attribution: "&copy; OpenStreetMap contributors"
-        }).addTo(verifyMap);
-        verifyMapLayer = L.layerGroup().addTo(verifyMap);
-      } else {
-        verifyMapLayer.clearLayers();
-      }
-
-      if (isTrajectory) {
-        const boundsPts = [];
-        const rx = data.receiver_track || [];
-        for (let i = 1; i < rx.length; i++) {
-          if (rx[i].utc_s - rx[i - 1].utc_s <= 15) {
-            L.polyline([[rx[i - 1].lat, rx[i - 1].lon], [rx[i].lat, rx[i].lon]], { color: "#3b82f6", weight: 3, opacity: 0.75 }).addTo(verifyMapLayer);
-          }
-        }
-        const clsColor = { authenticated: "#10b981", approximate: "#f59e0b", "weak-geometry": "#f59e0b", ambiguous: "#f59e0b", "auth-earlier": "#f59e0b", inconsistent: "#ef4444", unauthenticated: "#ef4444" };
-        const fixes = data.fixes || [];
-        for (let i = 0; i < fixes.length; i++) {
-          const f1 = fixes[i];
-          boundsPts.push([f1.lat, f1.lon]);
-          const col = clsColor[f1.cls] || "#94a3b8";
-          if (i > 0) {
-            const f0 = fixes[i - 1];
-            if (f1.utc_s - f0.utc_s <= 15) {
-              L.polyline([[f0.lat, f0.lon], [f1.lat, f1.lon]], { color: col, weight: 4 }).addTo(verifyMapLayer);
-            } else {
-              L.polyline([[f0.lat, f0.lon], [f1.lat, f1.lon]], { color: "#64748b", weight: 2, dashArray: "4 6", opacity: 0.7 }).addTo(verifyMapLayer);
-            }
-          }
-        }
-        if (fixes.length > 0) {
-          L.circleMarker([fixes[0].lat, fixes[0].lon], { radius: 6, color: "#fff", fillColor: "#0f172a", fillOpacity: 1, weight: 2 }).bindPopup("Start").addTo(verifyMapLayer);
-          const last = fixes[fixes.length - 1];
-          L.circleMarker([last.lat, last.lon], { radius: 6, color: "#fff", fillColor: "#10b981", fillOpacity: 1, weight: 2 }).bindPopup("End").addTo(verifyMapLayer);
-        }
-        if (boundsPts.length > 1) verifyMap.fitBounds(boundsPts, { padding: [24, 24] });
-        else verifyMap.setView([lat, lon], 16);
-      } else {
-        const errM = data.horizontal_error_m || Math.max(2.5, (data.hdop || 1.5) * 2.5);
-        verifyMap.setView([lat, lon], 17);
-        L.circle([lat, lon], {
-          radius: errM,
-          color: "#0284c7",
-          fillColor: "#38bdf8",
-          fillOpacity: 0.22,
-          weight: 2
-        }).addTo(verifyMapLayer);
-        L.marker([lat, lon])
-          .bindPopup(`<b>${esc(data.csv_code)}</b><br/>${lat.toFixed(6)}, ${lon.toFixed(6)}<br/>±${Number(errM).toFixed(1)} m (est.)`)
-          .addTo(verifyMapLayer);
-      }
-      setTimeout(() => verifyMap.invalidateSize(), 80);
-    }
+    // Audit F16: the page only has a rounded location. The map is not loaded until asked for, because the
+    // tile server would otherwise learn the area of every certificate looked up.
+    pendingMapData = data;
+    if (verifyMapEl) verifyMapEl.classList.add("hidden");
+    if (showMapBtn) showMapBtn.classList.toggle("hidden", !(window.L && typeof data.latitude === "number"));
 
     if (isTrajectory) {
       renderTrajectorySkyplot(data.sky_tracks || {}, data.authenticated_svs_used || []);
@@ -489,6 +484,8 @@
     });
     trajFileInput.addEventListener("change", (e) => handleDroppedFile(e.target.files?.[0]));
   }
+
+  if (showMapBtn) showMapBtn.addEventListener("click", showApproxMap);
 
   demoBtn.addEventListener("click", async () => {
     const res = await fetch("/api/v1/demo-certify", { method: "POST" });

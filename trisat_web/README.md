@@ -31,6 +31,8 @@ export TRISAT_P12_PASS="your_p12_password"
 export TRISAT_TSA_URL="http://timestamp.digicert.com"
 # Optional: enable POST /api/v1/certify (declared positions) for a trusted client only
 export TRISAT_CERTIFY_API_KEY="a long random value"
+# Optional: draw PDF maps on OpenStreetMap tiles. Off by default: the tile server would learn the certified area
+export TRISAT_MAP_TILES="osm"
 # Optional: where the database and PDFs live (default: this folder)
 export TRISAT_DATA_DIR="/var/lib/trisat-certifier"
 ```
@@ -59,10 +61,24 @@ export TRISAT_DATA_DIR="/var/lib/trisat-certifier"
   * it is **disabled** (HTTP 403) unless the operator sets `TRISAT_CERTIFY_API_KEY`, and then needs the header `X-TRISAT-Key` with that value (HTTP 401 otherwise);
   * the PDF says "Declared Position Record — position declared by the client, not re-verified by the server", and the API returns `position_source: declared_by_client`.
 * `POST /api/v1/demo-certify` — Issues a demo with invented sample data: status `DEMO`, signature mode `DEMO_UNSIGNED` (never signed, even with a `.p12` configured).
-* `GET /api/v1/verify/{csv_code}?lang=xx` — Returns the registry metadata, `status` (`VALID`, `REVOKED` or `DEMO`), `demo`, `position_source`, and for the requested language variant: `pdf_sha256`, `signature`, `signature_label` and `pdf_variant` (see §4). `pdf_variants` lists every variant of the code made so far. Demos issued before 2026-12-21 (stored as `VALID`, `session_id` starting with `trisat_demo_`) are reported as `DEMO`.
+* `GET /api/v1/verify/{csv_code}?lang=xx` — Returns the registry metadata, `status` (`VALID`, `REVOKED` or `DEMO`), `demo`, `position_source`, and for the requested language variant: `pdf_sha256`, `signature`, `signature_label` and `pdf_variant` (see §5); the location fields are reduced (§4). `pdf_variants` lists every variant of the code made so far. Demos issued before 2026-12-21 (stored as `VALID`, `session_id` starting with `trisat_demo_`) are reported as `DEMO`.
 * `GET /api/v1/certificates/{csv_code}/pdf?lang=xx` — Downloads that variant. HTTP 409 if the stored copy no longer matches its registered SHA-256.
 
-## 4. PDF variants and their hashes (audit F13, F14)
+## 4. What the public verify page shows (audit F16)
+
+Anyone who has a code can open `/verify/{code}` and `GET /api/v1/verify/{code}`, so they show a reduced view:
+* the location rounded to 2 decimals (about 1.1 km), the altitude to 100 m, with `location_detail: "reduced"`;
+* for trajectories, `track_summary` (number of fixes and extent in metres) instead of `fixes` and `receiver_track`;
+* no `session_id` (it names the device and the start time).
+
+The satellite sky tracks, OSNMA results and hashes are unchanged. The exact position, the track and the session stay
+in the issued PDF. The page loads OpenStreetMap tiles only when the visitor presses "Show the approximate area on a
+map", and the server draws the PDF map on a plain grid unless `TRISAT_MAP_TILES=osm`.
+
+Limit: the PDF download (`/api/v1/certificates/{code}/pdf`) needs only the code, so the code still gives access to the
+exact data. Treat it as a secret to share only with whoever may see the position.
+
+## 5. PDF variants and their hashes (audit F13, F14)
 
 * A **variant** is one PDF of a code: its language, plus `_demo` for demos. The first time a variant is needed it is
   rendered, signed with the configuration of that moment, written once and registered in the `pdf_variants` table with

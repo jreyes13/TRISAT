@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import secrets
 import textwrap
 import urllib.request
@@ -292,6 +293,27 @@ def canonical_sha256(data: dict[str, Any]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+# Audit F16: asking a tile server for the map would tell it where the certified position is.
+# The PDF map is drawn on a plain grid unless the operator sets TRISAT_MAP_TILES=osm.
+MAP_TILES_ENV = "TRISAT_MAP_TILES"
+
+
+def map_tiles_enabled() -> bool:
+    return os.getenv(MAP_TILES_ENV, "").strip().lower() == "osm"
+
+
+def _fetch_osm_tile(zoom: int, tx: int, ty: int) -> "Image.Image | None":
+    if not map_tiles_enabled():
+        return None
+    url = f"https://tile.openstreetmap.org/{zoom}/{tx}/{ty}.png"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "TRISAT-Certifier/1.0 (+https://trisat.jreyes13.net)"})
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            return Image.open(io.BytesIO(resp.read())).convert("RGBA")
+    except Exception:
+        return None
+
+
 def _deg2num(lat_deg: float, lon_deg: float, zoom: int) -> tuple[float, float]:
     lat_rad = math.radians(max(-85.0, min(85.0, lat_deg)))
     n = 2.0 ** zoom
@@ -324,15 +346,10 @@ def _render_map_image(
             ty = cy_tile + dy
             if ty < 0 or ty >= n_tiles:
                 continue
-            url = f"https://tile.openstreetmap.org/{zoom}/{tx}/{ty}.png"
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": "TRISAT-Certifier/1.0 (+https://trisat.jreyes13.net)"})
-                with urllib.request.urlopen(req, timeout=2.5) as resp:
-                    tile_img = Image.open(io.BytesIO(resp.read())).convert("RGBA")
-                    mosaic.paste(tile_img, ((dx + 1) * 256, (dy + 1) * 256))
-                    fetched_any = True
-            except Exception:
-                pass
+            tile_img = _fetch_osm_tile(zoom, tx, ty)
+            if tile_img is not None:
+                mosaic.paste(tile_img, ((dx + 1) * 256, (dy + 1) * 256))
+                fetched_any = True
 
     center_x = 256 + px_in_center_tile_x
     center_y = 256 + px_in_center_tile_y
@@ -799,17 +816,12 @@ def _render_trajectory_map_image(
         for ty in range(ty_min, ty_max + 1):
             if ty < 0 or ty >= n_tiles:
                 continue
-            url = f"https://tile.openstreetmap.org/{chosen_zoom}/{tx % n_tiles}/{ty}.png"
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": "TRISAT-Certifier/1.0 (+https://trisat.jreyes13.net)"})
-                with urllib.request.urlopen(req, timeout=2.5) as resp:
-                    tile = Image.open(io.BytesIO(resp.read())).convert("RGBA")
-                    ox = int(round(tx * 256.0 - top_left_x))
-                    oy = int(round(ty * 256.0 - top_left_y))
-                    canvas_img.paste(tile, (ox, oy))
-                    fetched_any = True
-            except Exception:
-                pass
+            tile = _fetch_osm_tile(chosen_zoom, tx % n_tiles, ty)
+            if tile is not None:
+                ox = int(round(tx * 256.0 - top_left_x))
+                oy = int(round(ty * 256.0 - top_left_y))
+                canvas_img.paste(tile, (ox, oy))
+                fetched_any = True
 
     if not fetched_any:
         bg_draw = ImageDraw.Draw(canvas_img)
