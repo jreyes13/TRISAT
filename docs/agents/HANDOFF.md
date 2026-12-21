@@ -9,6 +9,21 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Position trust: 4-satellite caveat and exclusion ambiguity (audit F04/F05, B4-01/B4-02)
+
+- **Decided by the maintainer:** a fix from 4 satellites stays green, with the caveat "No redundancy check (4 satellites)"; an ambiguity test turns a fix amber.
+- **What changed (Android, iOS/macOS, Windows/Linux core, same rule and texts):**
+  - New consistency state `AMBIGUOUS` (log label `residual check AMBIGUOUS`). When the residual test removed satellites, the solver tries every other set that leaves out as many; if one also passes the test with a position more than 50 m (3D) away, the fix is amber "OSNMA-AUTHENTICATED POSITION · AMBIGUOUS". More than 2 removals: ambiguous without searching. 50 m is a screening value, not a validated error bound.
+  - Fix records gain the satellites removed by the residual test and the separation; the log line adds `removed by the residual test: …` and `alternative fit N m away`.
+  - Green detail starts with "No redundancy check (4 satellites)" or "Ranges cross-checked". Android and iOS position cards say "AUTHENTICATED NAV DATA · NO REDUNDANCY CHECK" / "· AMBIGUOUS". Android's weak-signal fallback treats ambiguous like failed.
+  - Web: `trajectory.py` and the playback class `ambiguous` (amber, counted with approximate/weak time). Trajectory evidence adds `auth_fix_unchecked_count` / `auth_fix_cross_checked_count`, counted by the server from the satellites each fix used; `/verify` and the PDF show a "Redundancy" row ("not recorded" for older certificates).
+- **Verified:** Android 81 unit tests + debug build; iOS simulator build; `Trisat.Core.Tests` 57/57, `Trisat.Linux.Tests` 9/9; web unittest 14 OK + `npm run build`. New regression test (Kotlin and C#) replays the audit sweep (slow-MAC ephemerides, 30 N 40 E, 5 and 6 satellites, one range ±100 m): 36 fixes, the 6-satellite case that removed a healthy satellite (244 m off) is now ambiguous, and no green fix is more than 100 m off after a removal. Replay of the real field logs (not committed): ambiguity fired on 48 S22 weak-signal fixes, all already amber as approximate; no change on the iPad/ZED-F9P session.
+- **Not done / not verified:**
+  - With 5 satellites a ±100 m fault on a weakly observable satellite (E15 in the sweep) still passes the test: 2 green fixes 224–244 m off. Needs a protection-level style check or a measured reference (audit B4-02); not solved here.
+  - Windows/Linux `MainViewModel.cs` (card badge and log line) were not touched because they carry other uncommitted work: on Windows the card badge still says authenticated for an ambiguous fix (the main trust ring is correct) and the desktop log line lacks the new fragments.
+  - Platform guides and `USER_MANUAL.md` not updated (same reason: uncommitted edits by another session). Screens not checked on devices. Certifier change not deployed.
+  - No Swift unit tests exist for this code.
+
 ### 2026-12-21 · Claude Code · Certifier: audit P0 fixes (F01, F02, F03), stored XSS on /verify
 
 Requested by the maintainer after the external functional audit (local only, `audit/`, revision `bde3ca5`). Antigravity owns the certifier; these are scoped fixes, please review.
