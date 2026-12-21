@@ -9,6 +9,13 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Codex · Android session replay end time
+
+- **Changed** Session replay ticks through trailing silence to the latest valid log timestamp. Recorded results remain excluded from replay.
+- **Verified** Android debug build and 85 unit tests passed. All three repository captures ended unverified with a synthetic 301-second tail.
+- **Not verified** One private S22 log test was skipped because the file was absent. No hardware run.
+- **Follow-up** Check the final replay display on a device with a log ending in silence.
+
 ### 2026-12-21 · Claude Code · Audit F11 (weak signals per fix) and F13/F14/F15 (certificate variants and signature)
 
 **Changed**
