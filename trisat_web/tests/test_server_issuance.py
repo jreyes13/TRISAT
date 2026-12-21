@@ -234,6 +234,19 @@ class IssuanceRulesTest(unittest.TestCase):
         self.assertEqual(it["pdf_variant"]["hash_source"], "first_lookup")
         self.assertFalse(it["signature"]["signed"])
 
+    def test_the_issue_hash_stays_checkable_when_the_issued_file_is_gone(self) -> None:
+        # Files issued before 2026-12-19 were lost on the server: the variants made later are new renderings,
+        # but the SHA-256 recorded at issue is still given, so a holder's copy of the original can be checked.
+        code = self._issue_declared()
+        issued_hash = self._row(code)["pdf_sha256"]
+        self.assertTrue(self.server.verify_csv(code, _FakeRequest(), lang="en")["issued_pdf_stored"])
+        with self.server.get_db() as conn:
+            conn.execute("DELETE FROM pdf_variants WHERE csv_code = ?", (code,))
+        (self.server.STORAGE_DIR / f"{code}_en.pdf").unlink()
+        record = self.server.verify_csv(code, _FakeRequest(), lang="en")
+        self.assertEqual(record["issued_pdf_sha256"], issued_hash)
+        self.assertFalse(record["issued_pdf_stored"])
+
     def test_signature_is_described_from_the_file_not_as_a_validated_profile(self) -> None:
         # F15
         import certifier

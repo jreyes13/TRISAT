@@ -63,6 +63,12 @@
     return text;
   }
 
+  function issuedPdfText(data) {
+    if (!data.issued_pdf_sha256) return "-";
+    if (data.issued_pdf_stored) return "Stored on the server (one of the variants above)";
+    return `Not stored on the server; a copy of the file issued on ${data.issued_at_utc} can still be checked: SHA-256 ${data.issued_pdf_sha256}`;
+  }
+
   // Audit F11: same text as certifier._cno_floor_text
   function cnoFloorText(data) {
     if (data.cno_floors_dbhz == null) return "Not recorded (certificate issued before 2026-12-21)";
@@ -238,7 +244,8 @@
           ["Signature", data.signature_label || data.signature?.mode || "UNKNOWN"],
           ["PDF Variant", variantText(data)],
           ["Log SHA-256", data.log_sha256],
-          ["PDF SHA-256", data.pdf_sha256]
+          ["PDF SHA-256", data.pdf_sha256],
+          ["Issued PDF", issuedPdfText(data)]
         ]
       : [
           ["CSV", data.csv_code],
@@ -250,7 +257,8 @@
           ["Position Source", data.demo || data.status === "DEMO" ? "Demo sample data" : "Declared by the client (not re-verified)"],
           ["Signature", data.signature_label || data.signature?.mode || "UNKNOWN"],
           ["PDF Variant", variantText(data)],
-          ["PDF SHA-256", data.pdf_sha256]
+          ["PDF SHA-256", data.pdf_sha256],
+          ["Issued PDF", issuedPdfText(data)]
         ];
 
     metaGrid.innerHTML = fields
@@ -411,6 +419,9 @@
     if (hex === currentRecord.pdf_sha256) {
       fileHashResult.classList.add("alert-ok");
       fileHashResult.textContent = `${t("hash_match")} ${t("hash_scope")}`;
+    } else if (hex === currentRecord.issued_pdf_sha256) {
+      fileHashResult.classList.add("alert-ok");
+      fileHashResult.textContent = `${t("hash_match_issued").replace("{date}", currentRecord.issued_at_utc)} ${t("hash_scope")}`;
     } else if (other) {
       fileHashResult.classList.add("alert-ok");
       fileHashResult.textContent = `${t("hash_match_other_lang").replace("{lang}", (other.lang || "").toUpperCase()).replace("{date}", other.created_at_utc)} ${t("hash_scope")}`;

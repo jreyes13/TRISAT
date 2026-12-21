@@ -75,5 +75,8 @@ export TRISAT_DATA_DIR="/var/lib/trisat-certifier"
   older file gets `first_lookup`, the hash it has at that moment and its file date.
 * The browser check on `/verify` compares the bytes of a dropped file with the registered hashes of every variant, so a
   file in another language is recognised as such. It does not validate the signature.
+* `issued_pdf_sha256` is the hash recorded at issue and `issued_pdf_stored` says whether that file is still one of the
+  stored variants. Files issued before 2026-12-19 are no longer on the server, so for those certificates the variants
+  are later renderings; a copy of the original kept by its holder is still recognised by the browser check.
 * There is no revocation endpoint yet: the `status` column can say `REVOKED`, but setting it is a manual database change
   with no recorded reason or date.

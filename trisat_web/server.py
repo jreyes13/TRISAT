@@ -327,7 +327,12 @@ def _variant_summaries(code: str) -> list[dict[str, Any]]:
 
 def _variant_fields(row: sqlite3.Row, v: dict[str, Any]) -> dict[str, Any]:
     """Fields of the verify response that describe the PDF variant served for this lookup."""
+    variants = _variant_summaries(row["csv_code"])
     return {
+        # The SHA-256 of the file made at issue stays the reference even when that file is no longer stored
+        # (files issued before 2026-12-19 were lost on the server): a copy kept by its holder can still be checked.
+        "issued_pdf_sha256": row["pdf_sha256"],
+        "issued_pdf_stored": any(v["pdf_sha256"] == row["pdf_sha256"] for v in variants),
         "pdf_sha256": v["pdf_sha256"],
         "pdf_lang": v["lang"],
         "pdf_variant": {
@@ -338,7 +343,7 @@ def _variant_fields(row: sqlite3.Row, v: dict[str, Any]) -> dict[str, Any]:
             "renderer_version": v["renderer_version"],
             "stored_copy": v["integrity"],
         },
-        "pdf_variants": _variant_summaries(row["csv_code"]),
+        "pdf_variants": variants,
         "signature": v["signature"],
         "signature_label": v["signature_label"],
         "pdf_url": f"/api/v1/certificates/{row['csv_code']}/pdf?lang={v['lang']}",
