@@ -152,9 +152,29 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         var truthEcef = Geodesy.LlhToEcef(truth.Lat, truth.Lon, truth.H);
         double tRx = auth.Values.Max(a => a.Ephemeris.Toe) + 600;
         const double clockBiasM = 12_345.6;
+        var meas = SyntheticMeasurements(auth, truth, tRx, clockBiasM, _ => 40);
+        output.WriteLine($"visible authenticated satellites: {meas.Count / 2}");
+        Assert.True(meas.Count / 2 >= 4, "need four visible satellites for the synthetic check");
 
-        // Pseudoranges generated with the same model the solver inverts (light time, Sagnac, satellite clock, troposphere)
+        var epoch = new RawxEpoch(tRx, 1424 + 1024, 18, true, meas, DateTimeOffset.UtcNow);
+        var fix = new GalileoPvtSolver().Solve(epoch, auth, receiverReference: null, out var reason);
+
+        Assert.True(fix is not null, reason);
+        var enu = Geodesy.EcefToEnu(truthEcef, Geodesy.LlhToEcef(fix!.LatitudeDeg, fix.LongitudeDeg, fix.HeightM),
+            truth.Lat * Math.PI / 180, truth.Lon * Math.PI / 180);
+        double err = Math.Sqrt(enu[0] * enu[0] + enu[1] * enu[1] + enu[2] * enu[2]);
+        output.WriteLine($"fix {fix.LatitudeDeg:F6},{fix.LongitudeDeg:F6} h {fix.HeightM:F2} err {err:F3} m PDOP {fix.Pdop:F1} sats {string.Join(",", fix.UsedSvids)}");
+        Assert.True(err < 0.05, $"position error {err:F3} m");
+        Assert.Equal(AuthenticatedPvtMode.DualFrequencyIonoFree, fix.Mode);
+        Assert.InRange(fix.ReceiverClockBiasM, clockBiasM - 0.05, clockBiasM + 0.05);
+    }
+
+    /// <summary>Pseudoranges generated with the same model the solver inverts (light time, Sagnac, satellite clock, troposphere).</summary>
+    private static List<RawxMeasurement> SyntheticMeasurements(IReadOnlyDictionary<int, AuthenticatedEphemeris> auth,
+        (double Lat, double Lon, double H) truth, double tRx, double clockBiasM, Func<int, int> cno)
+    {
         var meas = new List<RawxMeasurement>();
+        var truthEcef = Geodesy.LlhToEcef(truth.Lat, truth.Lon, truth.H);
         foreach (var eph in auth.Values.Select(a => a.Ephemeris))
         {
             double range = 2.3e7;
@@ -174,23 +194,42 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
                 if (i == 9 && el < 10 * Math.PI / 180) range = double.NaN;
             }
             if (double.IsNaN(range)) continue;
-            meas.Add(new RawxMeasurement(2, eph.Svid, 0, range, 0, 0, 40, 0.5, true));
-            meas.Add(new RawxMeasurement(2, eph.Svid, 5, range, 0, 0, 40, 0.5, true)); // no ionosphere: E1 == E5b
+            meas.Add(new RawxMeasurement(2, eph.Svid, 0, range, 0, 0, cno(eph.Svid), 0.5, true));
+            meas.Add(new RawxMeasurement(2, eph.Svid, 5, range, 0, 0, cno(eph.Svid), 0.5, true)); // no ionosphere: E1 == E5b
         }
-        output.WriteLine($"visible authenticated satellites: {meas.Count / 2}");
-        Assert.True(meas.Count / 2 >= 4, "need four visible satellites for the synthetic check");
+        return meas;
+    }
 
+    /// <summary>
+    /// Audit F11: with the floor lowered to 30 dB-Hz, a fix that uses 30-34 dB-Hz signals is approximate (amber) and
+    /// says so in the log; with the default 35 dB-Hz floor those satellites are left out and the fix is not approximate.
+    /// </summary>
+    [Fact]
+    public void WeakSignalsUsed_MakeTheFixApproximate_WhateverTheFloor()
+    {
+        var auth = ReplayPhoneSession(capture: "s22_zedf9p_e1b_inav_slowmac.csv").Verifier.GetAuthenticatedEphemerides();
+        var truth = (Lat: 30.0, Lon: 40.0, H: 250.0); // all six satellites up, as in the sweep below
+        double tRx = auth.Values.Max(a => a.Ephemeris.Toe) + 600;
+        var all = SyntheticMeasurements(auth, truth, tRx, 0, _ => 40).Select(m => m.SvId).Distinct().OrderBy(v => v).ToList();
+        Assert.True(all.Count >= 6, "need six visible satellites so that four strong ones remain");
+        var weak = all.Take(2).ToHashSet();
+        var meas = SyntheticMeasurements(auth, truth, tRx, 0, svid => weak.Contains(svid) ? (svid % 2 == 0 ? 30 : 34) : 40);
         var epoch = new RawxEpoch(tRx, 1424 + 1024, 18, true, meas, DateTimeOffset.UtcNow);
-        var fix = new GalileoPvtSolver().Solve(epoch, auth, receiverReference: null, out var reason);
 
-        Assert.True(fix is not null, reason);
-        var enu = Geodesy.EcefToEnu(truthEcef, Geodesy.LlhToEcef(fix!.LatitudeDeg, fix.LongitudeDeg, fix.HeightM),
-            truth.Lat * Math.PI / 180, truth.Lon * Math.PI / 180);
-        double err = Math.Sqrt(enu[0] * enu[0] + enu[1] * enu[1] + enu[2] * enu[2]);
-        output.WriteLine($"fix {fix.LatitudeDeg:F6},{fix.LongitudeDeg:F6} h {fix.HeightM:F2} err {err:F3} m PDOP {fix.Pdop:F1} sats {string.Join(",", fix.UsedSvids)}");
-        Assert.True(err < 0.05, $"position error {err:F3} m");
-        Assert.Equal(AuthenticatedPvtMode.DualFrequencyIonoFree, fix.Mode);
-        Assert.InRange(fix.ReceiverClockBiasM, clockBiasM - 0.05, clockBiasM + 0.05);
+        var low = new GalileoPvtSolver { MinCnoDbHz = 30 }.Solve(epoch, auth, receiverReference: null, out var reason);
+        Assert.True(low is not null, reason);
+        Assert.True(low!.Approximate);
+        Assert.Equal(weak.OrderBy(v => v), low.WeakSvids!);
+        Assert.Equal(30, low.MinCnoDbHz);
+        Assert.Contains(" · min C/N0 30 dB-Hz · weak signals used: ", low.CnoText);
+        Assert.EndsWith(" · approximate (weak signals)", low.CnoText);
+        Assert.False(PositionTrust.IsAdmissible(low));
+
+        var standard = new GalileoPvtSolver().Solve(epoch, auth, receiverReference: null, out reason);
+        Assert.True(standard is not null, reason);
+        Assert.False(standard!.Approximate);
+        Assert.Equal(" · min C/N0 35 dB-Hz", standard.CnoText);
+        Assert.DoesNotContain(standard.UsedSvids, weak.Contains);
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Trisat.Core.Models;
 
@@ -114,9 +115,25 @@ public sealed record AuthenticatedPositionFix(
     // Satellites the residual test removed as faulty (a subset of ExcludedSvids)
     IReadOnlyList<int>? FaultExcludedSvids = null,
     // Largest distance to another solution that leaves out as many satellites and also passes the residual test
-    double? AlternativeSeparationM = null)
+    double? AlternativeSeparationM = null,
+    // C/N0 floor the solver applied to this fix (audit F11)
+    int MinCnoDbHz = 0,
+    // Used satellites whose E1 (or, iono-free, E5b) signal was below the strong-signal floor
+    IReadOnlyList<int>? WeakSvids = null)
 {
     public int SatelliteCount => UsedSvids.Count;
+
+    /// <summary>Authenticated navigation data, but weak signals were used: the position can be tens of metres off.</summary>
+    public bool Approximate => WeakSvids is { Count: > 0 };
+
+    /// <summary>
+    /// C/N0 floor and weak satellites for the session log, so the server classifies the fix from what was used,
+    /// not from the option selected (audit F11). Same text on Android and iOS.
+    /// </summary>
+    public string CnoText =>
+        (MinCnoDbHz > 0 ? $" · min C/N0 {MinCnoDbHz} dB-Hz" : string.Empty) +
+        (Approximate ? " · weak signals used: " + string.Join(",", WeakSvids!.OrderBy(v => v).Select(v => $"E{v:D2}")) : string.Empty) +
+        (Approximate ? " · approximate (weak signals)" : string.Empty);
 
     public string ConsistencyLabel => Consistency switch
     {

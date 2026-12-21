@@ -28,6 +28,17 @@ public class PositionTrustTests
     }
 
     [Fact]
+    public void AFixThatUsedWeakSignals_IsApproximateNotGreen()
+    {
+        var trust = Evaluate(Fix() with { MinCnoDbHz = 30, WeakSvids = new[] { 12 } });
+        Assert.Equal(PositionTrustLevel.Caution, trust.Level);
+        Assert.Equal("OSNMA-AUTHENTICATED POSITION · APPROXIMATE", trust.Title);
+        Assert.StartsWith("Approximate position, weak signals", trust.Detail);
+        // Selecting the lower floor alone does not make the fix approximate: only a weak signal actually used does
+        Assert.Equal(PositionTrustLevel.Authenticated, Evaluate(Fix() with { MinCnoDbHz = 30 }).Level);
+    }
+
+    [Fact]
     public void OnlyARecentFix_IsAuthenticated()
     {
         Assert.Equal(PositionTrustLevel.Authenticated, Evaluate(Fix(), 10).Level);

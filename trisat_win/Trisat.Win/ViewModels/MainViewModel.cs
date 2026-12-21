@@ -1638,7 +1638,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _sessionLog.Write("AUTH-PVT", "FIRST authenticated Galileo fix of the session", epoch.ReceivedUtc);
         }
         _sessionLog.Write("AUTH-PVT", FormattableString.Invariant(
-            $"FIX {fix.LatitudeDeg:F7},{fix.LongitudeDeg:F7},{fix.HeightM:F2} · {fix.Gst} · {fix.SatelliteCount} SVs {sats}{excludedText} · {fix.ModeLabel} · PDOP {PositionTrust.LogPdop(fix.Pdop)} HDOP {fix.Hdop:F2} VDOP {fix.Vdop:F2} · RMS {fix.ResidualRmsM:F2} m · {fix.ConsistencyLabel}{offset}"),
+            $"FIX {fix.LatitudeDeg:F7},{fix.LongitudeDeg:F7},{fix.HeightM:F2} · {fix.Gst} · {fix.SatelliteCount} SVs {sats}{excludedText} · {fix.ModeLabel} · PDOP {PositionTrust.LogPdop(fix.Pdop)} HDOP {fix.Hdop:F2} VDOP {fix.Vdop:F2} · RMS {fix.ResidualRmsM:F2} m · {fix.ConsistencyLabel}{offset}{fix.CnoText}"),
             epoch.ReceivedUtc);
     }
 

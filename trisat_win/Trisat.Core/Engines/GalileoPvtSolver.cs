@@ -34,7 +34,10 @@ public sealed class GalileoPvtSolver
     /// Signals weaker than this are not used. On a live capture with an obstructed sky, 35 dB-Hz removed the weak,
     /// reflected signals (median 9 m, worst 18 m against the receiver; 25 dB-Hz gave errors up to 40 m).
     /// </summary>
-    public int MinCnoDbHz { get; init; } = 35;
+    public int MinCnoDbHz { get; init; } = StrongCnoDbHz;
+
+    /// <summary>Used signals below this make the fix approximate (amber), whatever <see cref="MinCnoDbHz"/> is (audit F11).</summary>
+    public const int StrongCnoDbHz = 35;
 
     /// <summary>
     /// Measurements whose receiver-reported standard deviation (after the iono-free combination) exceeds this are
@@ -190,6 +193,16 @@ public sealed class GalileoPvtSolver
             vOff = enu[2];
         }
 
+        // A used signal below the strong floor makes the fix approximate, whatever floor was selected (audit F11)
+        var weakSvids = sol.Used.Select(s => s.Svid).Where(svid =>
+        {
+            var c = candidates.FirstOrDefault(k => k.Eph.Svid == svid);
+            if (c.Eph is null) return false;
+            double cno = mode == AuthenticatedPvtMode.DualFrequencyIonoFree && c.E5b is not null
+                ? Math.Min(c.E1.CnoDbHz, c.E5b.CnoDbHz) : c.E1.CnoDbHz;
+            return cno < StrongCnoDbHz;
+        }).OrderBy(v => v).ToList();
+
         return new AuthenticatedPositionFix(
             epoch.ReceivedUtc,
             new GstTime(gstWeek, (int)Math.Floor(tRx)),
@@ -205,7 +218,9 @@ public sealed class GalileoPvtSolver
             excluded.OrderBy(v => v).ToList(),
             consistency,
             faultExcluded.OrderBy(v => v).ToList(),
-            separation);
+            separation,
+            MinCnoDbHz,
+            weakSvids);
     }
 
     /// <summary>
