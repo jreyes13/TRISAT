@@ -268,9 +268,11 @@ fun AuthenticatedPositionCard(state: LiveOsnmaUiState, receiverMode: GnssReceive
         !replay && receiverMode == GnssReceiverMode.SIMULATION_TLE -> "OFF IN SIMULATION" to StatusLevel.INFO
         fix == null -> (if (state.anchors == null) "NO PUBLIC KEY" else "NO AUTHENTICATED FIX") to StatusLevel.INFO
         fix.consistency == PvtConsistency.FAILED -> "RESIDUAL CHECK FAILED" to StatusLevel.WARNING
+        fix.consistency == PvtConsistency.AMBIGUOUS -> "AUTHENTICATED NAV DATA · AMBIGUOUS" to StatusLevel.WARNING
         clock - fix.receivedAtMillis > 10_000L -> "STALE" to StatusLevel.WARNING
         fix.approximate -> "AUTHENTICATED NAV DATA · APPROXIMATE" to StatusLevel.WARNING
         fix.pdop > 10.0 -> "AUTHENTICATED NAV DATA · WEAK GEOMETRY" to StatusLevel.WARNING
+        fix.consistency == PvtConsistency.NOT_TESTABLE -> "AUTHENTICATED NAV DATA · NO REDUNDANCY CHECK" to StatusLevel.SECURE
         else -> "AUTHENTICATED NAV DATA" to StatusLevel.SECURE
     }.let { (text, level) -> (if (replay) "REPLAY · $text" else text) to level }
     OsnmaCard("OSNMA-Authenticated Position (Galileo)", Icons.Rounded.Security, badge) {

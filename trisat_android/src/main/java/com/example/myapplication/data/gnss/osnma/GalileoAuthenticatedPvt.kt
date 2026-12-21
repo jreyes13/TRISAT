@@ -74,7 +74,9 @@ data class AuthenticatedEphemeris(
 enum class PvtConsistency(val label: String) {
     NOT_TESTABLE("no redundancy to check residuals"),
     PASSED("residual check passed"),
-    FAILED("residual check FAILED")
+    FAILED("residual check FAILED"),
+    /** The residual check passed, but a different set of satellites also passes it with a position far away. */
+    AMBIGUOUS("residual check AMBIGUOUS")
 }
 
 enum class AuthenticatedPvtMode(val label: String) {
@@ -104,7 +106,14 @@ data class AuthenticatedPositionFix(
     val excludedSvids: List<Int>,
     val consistency: PvtConsistency,
     /** Needed satellites with weak signals: authenticated data, but the position can be tens of metres off. */
-    val approximate: Boolean = false
+    val approximate: Boolean = false,
+    /** Satellites the residual test removed as faulty (a subset of [excludedSvids]). */
+    val faultExcludedSvids: List<Int> = emptyList(),
+    /**
+     * Largest distance from this position to another solution that leaves out as many satellites and also passes the
+     * residual test; null when there is none, or when the check could not run.
+     */
+    val alternativeSeparationM: Double? = null
 )
 
 object UbxRawxParser {
@@ -314,19 +323,35 @@ class GalileoPvtSolver(
 
         // 4. Weighted least squares with fault detection and exclusion
         val start = reference?.let { Geodesy.llhToEcef(it.latitudeDeg, it.longitudeDeg, it.heightM) } ?: DoubleArray(3)
+        val allSats = sats
+        val faultExcluded = ArrayList<Int>()
         var sol = solveWls(sats, start)
         while (sol.dof >= 2 && sol.chiSquare > chiSquareThreshold(sol.dof)) {
             // Exclude the satellite with the largest normalised residual and solve again
             val worst = sol.used[sol.normalisedResiduals.indices.maxByOrNull { sol.normalisedResiduals[it] } ?: 0].svid
             excluded.add(worst)
+            faultExcluded.add(worst)
             sats = sats.filter { it.svid != worst }
             sol = solveWls(sats, start)
         }
 
-        val consistency = when {
+        var consistency = when {
             sol.dof < 1 -> PvtConsistency.NOT_TESTABLE
             sol.chiSquare <= chiSquareThreshold(sol.dof) -> PvtConsistency.PASSED
             else -> PvtConsistency.FAILED
+        }
+
+        // 5. Exclusion ambiguity. Removing the satellite with the largest residual can remove a healthy one and keep
+        //    the faulty one. If another set that leaves out as many satellites also passes the test with a position
+        //    far from this one, the data cannot tell which satellite was wrong.
+        var separation: Double? = null
+        if (consistency == PvtConsistency.PASSED && faultExcluded.isNotEmpty()) {
+            if (faultExcluded.size > MAX_CHECKED_EXCLUSIONS) {
+                consistency = PvtConsistency.AMBIGUOUS
+            } else {
+                separation = alternativeSeparationM(allSats, faultExcluded.toSet(), sol.position, start)
+                if (separation != null && separation > AMBIGUITY_SEPARATION_M) consistency = PvtConsistency.AMBIGUOUS
+            }
         }
         val llh = Geodesy.ecefToLlh(sol.position)
         val (pdop, hdop, vdop) = dops(sol.used, sol.position, llh)
@@ -349,8 +374,30 @@ class GalileoPvtSolver(
             horizontalOffsetToReceiverM = offset?.let { sqrt(it[0] * it[0] + it[1] * it[1]) },
             verticalOffsetToReceiverM = offset?.get(2),
             excludedSvids = excluded.sorted(),
-            consistency = consistency
+            consistency = consistency,
+            faultExcludedSvids = faultExcluded.sorted(),
+            alternativeSeparationM = separation
         )
+    }
+
+    /**
+     * Largest distance from [chosen] to a solution that leaves out the same number of satellites as [dropped], but
+     * not the same ones, and passes the residual test; null when no such solution exists.
+     */
+    private fun alternativeSeparationM(all: List<Sat>, dropped: Set<Int>, chosen: DoubleArray, start: DoubleArray): Double? {
+        var largest: Double? = null
+        for (drop in combinations(all.map { it.svid }, dropped.size)) {
+            if (drop.toSet() == dropped) continue
+            val alt = try {
+                solveWls(all.filter { it.svid !in drop }, start)
+            } catch (e: NoSolution) {
+                continue
+            }
+            if (alt.dof < 1 || alt.chiSquare > chiSquareThreshold(alt.dof)) continue
+            val d = distance(alt.position, chosen)
+            if (largest == null || d > largest) largest = d
+        }
+        return largest
     }
 
     private fun solveWls(sats: List<Sat>, start: DoubleArray): Solution {
@@ -436,6 +483,19 @@ class GalileoPvtSolver(
         internal const val MAX_EPHEMERIS_AGE_SECONDS = 4.0 * 3600
         private const val GPS_TO_GST_WEEKS = 1024
         private const val ELEVATION_MASK_DEG = 10.0
+
+        /**
+         * Two solutions that both pass the residual test but lie further apart than this (3D) make the exclusion
+         * ambiguous. A screening value, not a validated error bound.
+         */
+        const val AMBIGUITY_SEPARATION_M = 50.0
+
+        /** Above this many excluded satellites the alternatives are not searched and the fix is marked ambiguous. */
+        const val MAX_CHECKED_EXCLUSIONS = 2
+
+        private fun <T> combinations(items: List<T>, k: Int): List<List<T>> =
+            if (k == 0) listOf(emptyList())
+            else items.indices.flatMap { i -> combinations(items.drop(i + 1), k - 1).map { listOf(items[i]) + it } }
 
         /** Chi-square threshold for a false-alarm probability of 0.1 %. */
         private fun chiSquareThreshold(dof: Int): Double =
@@ -545,7 +605,7 @@ class WeakSignalPvtSolver(profile: PvtProfile, minCnoDbHz: Int) {
     ): GalileoPvtSolver.Result {
         val first = strong.solve(epoch, authenticated, reference)
         if (first is GalileoPvtSolver.Result.Fix && first.fix.pdop <= PositionTrust.MAX_PDOP &&
-            first.fix.consistency != PvtConsistency.FAILED
+            first.fix.consistency != PvtConsistency.FAILED && first.fix.consistency != PvtConsistency.AMBIGUOUS
         ) return first
         val second = weak?.solve(epoch, authenticated, reference)
         val fixes = listOfNotNull(
@@ -554,7 +614,7 @@ class WeakSignalPvtSolver(profile: PvtProfile, minCnoDbHz: Int) {
         )
         if (fixes.isEmpty()) return second ?: first
         val best = fixes.filter { it.pdop <= MAX_USABLE_PDOP }
-            .minWithOrNull(compareBy({ it.consistency == PvtConsistency.FAILED }, { it.pdop }))
+            .minWithOrNull(compareBy({ it.consistency == PvtConsistency.FAILED }, { it.consistency == PvtConsistency.AMBIGUOUS }, { it.pdop }))
             ?: return GalileoPvtSolver.Result.NoFix("the satellites are too close together in the sky (PDOP above ${MAX_USABLE_PDOP.toInt()})")
         return GalileoPvtSolver.Result.Fix(best)
     }

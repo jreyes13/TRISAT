@@ -124,8 +124,10 @@ class SessionLog(
         )
 
         fun fixLine(fix: AuthenticatedPositionFix): String {
-            val excluded = if (fix.excludedSvids.isEmpty()) "" else
-                " · excluded (weak/inconsistent): " + GalileoPvtSolver.formatSvids(fix.excludedSvids)
+            val excluded = (if (fix.excludedSvids.isEmpty()) "" else
+                " · excluded (weak/inconsistent): " + GalileoPvtSolver.formatSvids(fix.excludedSvids)) +
+                (if (fix.faultExcludedSvids.isEmpty()) "" else
+                    " · removed by the residual test: " + GalileoPvtSolver.formatSvids(fix.faultExcludedSvids))
             val offset = if (fix.horizontalOffsetToReceiverM == null || fix.verticalOffsetToReceiverM == null) "" else String.format(
                 Locale.US, " · vs receiver: %.1f m horizontal, %+.1f m vertical",
                 fix.horizontalOffsetToReceiverM, fix.verticalOffsetToReceiverM
@@ -136,7 +138,8 @@ class SessionLog(
                 fix.latitudeDeg, fix.longitudeDeg, fix.heightM, fix.gst.formatted, fix.usedSvids.size,
                 GalileoPvtSolver.formatSvids(fix.usedSvids), excluded, fix.mode.label, fix.pdop, fix.hdop, fix.vdop,
                 fix.residualRmsM, fix.consistency.label, offset
-            ) + if (fix.approximate) " · approximate (weak signals)" else ""
+            ) + (fix.alternativeSeparationM?.let { String.format(Locale.US, " · alternative fit %.1f m away", it) } ?: "") +
+                if (fix.approximate) " · approximate (weak signals)" else ""
         }
     }
 }

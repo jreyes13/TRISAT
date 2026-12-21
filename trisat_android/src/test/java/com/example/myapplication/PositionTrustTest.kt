@@ -51,6 +51,26 @@ class PositionTrustTest {
         assertEquals(PositionTrustLevel.ALERT, level(LiveOsnmaUiState(summary = authenticated.copy(failedTags = 1), fix = fix(0L))))
     }
 
+    @Test
+    fun fourSatellitesStayGreenButSayTheRangesWereNotCrossChecked() {
+        val unchecked = PositionTrust.evaluate(LiveOsnmaUiState(summary = authenticated, fix = fix(0L, consistency = PvtConsistency.NOT_TESTABLE)), false, 0L)
+        assertEquals(PositionTrustLevel.AUTHENTICATED, unchecked.level)
+        assertTrue(unchecked.detail, unchecked.detail.startsWith("No redundancy check (4 satellites) · "))
+        val checked = PositionTrust.evaluate(LiveOsnmaUiState(summary = authenticated, fix = fix(0L)), false, 0L)
+        assertTrue(checked.detail, checked.detail.startsWith("Ranges cross-checked · "))
+    }
+
+    @Test
+    fun anAmbiguousExclusionIsAmber() {
+        val ambiguous = fix(0L, consistency = PvtConsistency.AMBIGUOUS).copy(faultExcludedSvids = listOf(12), alternativeSeparationM = 224.8)
+        val trust = PositionTrust.evaluate(LiveOsnmaUiState(summary = authenticated, fix = ambiguous), false, 0L)
+        assertEquals(PositionTrustLevel.CAUTION, trust.level)
+        assertEquals("OSNMA-AUTHENTICATED POSITION · AMBIGUOUS", trust.title)
+        assertTrue(trust.detail, trust.detail.startsWith("Another set of satellites also fits, 225 m away · "))
+        val state = LiveOsnmaUiState(summary = authenticated, fix = ambiguous)
+        assertEquals('O', colors(state).last())
+    }
+
     private fun lights(
         state: LiveOsnmaUiState, now: Long = 0L, simulated: Boolean = false, receiver: ReceiverFix = ReceiverFix()
     ) = AuthenticationLights.evaluate(state, PositionTrust.evaluate(state, simulated, now), receiver, simulated, now)

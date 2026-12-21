@@ -20,6 +20,12 @@ data class PositionTrust(val level: PositionTrustLevel, val title: String, val d
         const val MAX_PDOP = 10.0
         private const val NOT_AUTHENTICATED = "POSITION NOT AUTHENTICATED"
         private const val AUTHENTICATED = "OSNMA-AUTHENTICATED POSITION"
+        const val NO_REDUNDANCY = "No redundancy check (4 satellites)"
+        const val CROSS_CHECKED = "Ranges cross-checked"
+
+        fun ambiguityText(fix: AuthenticatedPositionFix): String = fix.alternativeSeparationM
+            ?.let { String.format(Locale.US, "Another set of satellites also fits, %.0f m away", it) }
+            ?: "Too many satellites removed to tell which one was wrong"
 
         fun evaluate(state: LiveOsnmaUiState, isSimulated: Boolean, nowMillis: Long): PositionTrust {
             fun no(detail: String) = PositionTrust(PositionTrustLevel.NOT_AUTHENTICATED, NOT_AUTHENTICATED, detail)
@@ -40,11 +46,16 @@ data class PositionTrust(val level: PositionTrustLevel, val title: String, val d
                 return when {
                     fix.consistency == PvtConsistency.FAILED ->
                         PositionTrust(PositionTrustLevel.CAUTION, NOT_AUTHENTICATED, "The satellite ranges are not consistent · $detail")
+                    fix.consistency == PvtConsistency.AMBIGUOUS ->
+                        PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · AMBIGUOUS", "${ambiguityText(fix)} · $detail")
                     fix.approximate ->
                         PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · APPROXIMATE", "Approximate position, weak signals · $detail")
                     fix.pdop > MAX_PDOP ->
                         PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · WEAK GEOMETRY", detail)
-                    else -> PositionTrust(PositionTrustLevel.AUTHENTICATED, AUTHENTICATED, detail)
+                    // Green also with four satellites, but the detail says that nothing could cross-check the ranges
+                    fix.consistency == PvtConsistency.NOT_TESTABLE ->
+                        PositionTrust(PositionTrustLevel.AUTHENTICATED, AUTHENTICATED, "$NO_REDUNDANCY · $detail")
+                    else -> PositionTrust(PositionTrustLevel.AUTHENTICATED, AUTHENTICATED, "$CROSS_CHECKED · $detail")
                 }
             }
             val count = summary.usableSvids.size

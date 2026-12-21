@@ -230,9 +230,11 @@ class OsnmaLiveCaptureTest {
     private val clockBiasM = 12_345.6
 
     /** Ranges generated with the model the solver inverts (light time, Sagnac, satellite clock, troposphere). */
-    private fun syntheticEpoch(verifier: OsnmaLiveVerifier, cno: Double = 40.0, e5b: Boolean = true): RawxEpoch {
+    private fun syntheticEpoch(
+        verifier: OsnmaLiveVerifier, cno: Double = 40.0, e5b: Boolean = true, at: DoubleArray = truth
+    ): RawxEpoch {
         val ephemerides = verifier.authenticatedEphemerides().values.map { it.ephemeris }
-        val receiver = Geodesy.llhToEcef(truth[0], truth[1], truth[2])
+        val receiver = Geodesy.llhToEcef(at[0], at[1], at[2])
         val mode = if (e5b) AuthenticatedPvtMode.DUAL_FREQUENCY_IONO_FREE else AuthenticatedPvtMode.SINGLE_FREQUENCY_E1
         val tRx = ephemerides.maxOf { it.toe } + 600
         val measurements = ephemerides.flatMap { eph ->
@@ -244,8 +246,8 @@ class OsnmaLiveCaptureTest {
                 val (p, rel) = GalileoPvtSolver.satellitePosition(eph, tTx)
                 val clock = (GalileoPvtSolver.satelliteClock(eph, tTx, mode) + rel) * GalileoPvtSolver.SPEED_OF_LIGHT
                 val pr = GalileoPvtSolver.rotateEarth(p, GalileoPvtSolver.distance(p, receiver))
-                el = Geodesy.elevation(receiver, pr, Math.toRadians(truth[0]), Math.toRadians(truth[1]))
-                range = GalileoPvtSolver.distance(pr, receiver) + clockBiasM - clock + GalileoPvtSolver.troposphere(el, truth[2])
+                el = Geodesy.elevation(receiver, pr, Math.toRadians(at[0]), Math.toRadians(at[1]))
+                range = GalileoPvtSolver.distance(pr, receiver) + clockBiasM - clock + GalileoPvtSolver.troposphere(el, at[2])
             }
             if (el < Math.toRadians(10.0)) emptyList()
             else (if (e5b) listOf(0, 5) else listOf(0)).map { sig -> RawxMeasurement(2, eph.svid, sig, range, cno, 0.5, true) }
@@ -276,6 +278,56 @@ class OsnmaLiveCaptureTest {
             assertTrue(fix.consistency != PvtConsistency.FAILED)
         }
     }
+
+    /**
+     * Audit B4-01/B4-02 sweep: the six ephemerides of the slow-MAC capture, seen from a synthetic place where all six
+     * are up (30 N, 40 E, 250 m, as in the audit); every set of 5 and 6 satellites, one range pushed by +-100 m. A fix that
+     * would be shown green must not be more than 100 m off when a redundant satellite let the solver remove one; with
+     * no removal (5 satellites, one degree of freedom) a fault can still go unnoticed, which is printed, not asserted.
+     */
+    @Test
+    fun oneFaultyRange_neverGivesAGreenFixFarOffAfterAnExclusion() {
+        val verifier = OsnmaLiveVerifier()
+        verifier.applyTrustAnchors(EuspaOsnmaXmlLoader.load(merkleXml, publicKeyXml))
+        fixture("s22_zedf9p_e1b_inav_slowmac.csv").readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach {
+            val f = it.split(',')
+            verifier.ingest(GalileoINavBitParser.parseAndroidNavMessage(f[1].toInt(), OsnmaHex.decode(f[2])!!)!!, f[0].toLong())
+        }
+        val place = doubleArrayOf(30.0, 40.0, 250.0)
+        val clean = syntheticEpoch(verifier, e5b = false, at = place)
+        val svids = clean.measurements.map { it.svId }.distinct().sorted()
+        assertEquals("satellites in view", 6, svids.size)
+        val receiver = Geodesy.llhToEcef(place[0], place[1], place[2])
+        var greenFarAfterExclusion = 0
+        var greenFarWithoutExclusion = 0
+        var ambiguous = 0
+        var cases = 0
+        for (size in listOf(5, 6)) {
+            for (subset in subsets(svids, size)) {
+                for ((i, faulty) in subset.withIndex()) {
+                    val shift = if (i % 2 == 0) 100.0 else -100.0
+                    val epoch = clean.copy(measurements = clean.measurements
+                        .filter { it.svId in subset }
+                        .map { if (it.svId == faulty) it.copy(pseudorangeM = it.pseudorangeM + shift) else it })
+                    val fix = (solve(epoch, verifier) as? GalileoPvtSolver.Result.Fix)?.fix ?: continue
+                    cases++
+                    val error = GalileoPvtSolver.distance(Geodesy.llhToEcef(fix.latitudeDeg, fix.longitudeDeg, fix.heightM), receiver)
+                    if (fix.consistency == PvtConsistency.AMBIGUOUS) ambiguous++
+                    val green = fix.consistency == PvtConsistency.PASSED && fix.pdop <= 10.0
+                    if (green && error > 100.0) {
+                        if (fix.faultExcludedSvids.isEmpty()) greenFarWithoutExclusion++ else greenFarAfterExclusion++
+                    }
+                }
+            }
+        }
+        println("fault sweep: $cases fixes, $ambiguous ambiguous, green >100 m: $greenFarAfterExclusion after an exclusion, $greenFarWithoutExclusion with none")
+        assertTrue(cases > 0)
+        assertEquals(0, greenFarAfterExclusion)
+    }
+
+    private fun subsets(items: List<Int>, k: Int): List<List<Int>> =
+        if (k == 0) listOf(emptyList())
+        else items.indices.flatMap { i -> subsets(items.drop(i + 1), k - 1).map { listOf(items[i]) + it } }
 
     @Test
     fun unauthenticatedOrWeakSatellitesAreNeverUsed() {
