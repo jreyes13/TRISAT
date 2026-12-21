@@ -101,6 +101,12 @@ struct AuthenticatedPositionFix {
     /// Largest distance from this position to another solution that leaves out as many satellites and also passes
     /// the residual test; nil when there is none, or when the check could not run.
     var alternativeSeparationM: Double? = nil
+    /// C/N0 floor the solver applied to this fix (audit F11).
+    var minCnoDbHz: Int = 0
+    /// Used satellites whose E1 (or, iono-free, E5b) signal was below the 35 dB-Hz strong-signal floor.
+    var weakSvids: [Int] = []
+    /// Authenticated navigation data, but weak signals were used: the position can be tens of metres off.
+    var approximate: Bool { !weakSvids.isEmpty }
 
     var consistencyLabel: String {
         switch consistency {
@@ -481,6 +487,13 @@ final class GalileoPvtSolver {
             vOff = enu[2]
         }
 
+        // A used signal below the strong floor makes the fix approximate, whatever floor was selected (audit F11)
+        let weakSvids = sol.used.map { $0.svid }.filter { svid in
+            guard let c = candidates.first(where: { $0.eph.svid == svid }) else { return false }
+            let e5bCno = mode == .dualFrequencyIonoFree ? c.e5b?.cnoDbHz : nil
+            return min(c.e1.cnoDbHz, e5bCno ?? c.e1.cnoDbHz) < Self.defaultMinCnoDbHz
+        }.sorted()
+
         let fix = AuthenticatedPositionFix(
             receivedAt: epoch.receivedAt,
             gst: GstTime(weekNumber: gstWeek, towSeconds: Int(floor(tRx))),
@@ -497,7 +510,9 @@ final class GalileoPvtSolver {
             excludedSvids: excluded.sorted(),
             consistency: consistency,
             faultExcludedSvids: faultExcluded.sorted(),
-            alternativeSeparationM: separation)
+            alternativeSeparationM: separation,
+            minCnoDbHz: minCnoDbHz,
+            weakSvids: weakSvids)
         return (fix, "")
     }
 

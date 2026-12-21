@@ -20,7 +20,7 @@ struct PositionTrust: Equatable {
     /// True when this fix, while fresh, is green: the first such fix is the session's first authenticated
     /// position. A fix that is computed but amber does not count (audit F12).
     static func isAdmissible(_ fix: AuthenticatedPositionFix) -> Bool {
-        fix.consistency != .failed && fix.consistency != .ambiguous && fix.pdop <= maxPdop
+        fix.consistency != .failed && fix.consistency != .ambiguous && !fix.approximate && fix.pdop <= maxPdop
     }
 
     /// PDOP for the session log: rounded up to hundredths, so the logged value passes PDOP <= 10 exactly when
@@ -60,6 +60,10 @@ struct PositionTrust: Equatable {
                 if fix.consistency == .ambiguous {
                     return PositionTrust(level: .caution, title: "\(authenticatedTitle) · AMBIGUOUS",
                                          detail: "\(ambiguityText(fix)) · \(detail)")
+                }
+                if fix.approximate {
+                    return PositionTrust(level: .caution, title: "\(authenticatedTitle) · APPROXIMATE",
+                                         detail: "Approximate position, weak signals · \(detail)")
                 }
                 if !isAdmissible(fix) {
                     return PositionTrust(level: .caution, title: "\(authenticatedTitle) · WEAK GEOMETRY", detail: detail)

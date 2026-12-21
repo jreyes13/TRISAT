@@ -117,7 +117,7 @@ struct OsnmaTrustAnchorsCard: View {
                     Text("Accept weaker signals (30 dB-Hz)")
                         .font(.tCaption)
                         .fontWeight(.semibold)
-                    Text("The authenticated position normally uses only Galileo signals of at least 35 dB-Hz on E1. With a partly obstructed sky, 30 dB-Hz lets it reach 4 satellites sooner, but weak signals are more often reflected and the position is less accurate. The navigation data stays OSNMA-authenticated either way.")
+                    Text("The authenticated position normally uses only Galileo signals of at least 35 dB-Hz on E1. With a partly obstructed sky, 30 dB-Hz lets it reach 4 satellites sooner, but weak signals are more often reflected and the position is less accurate: a position that uses a signal below 35 dB-Hz is shown as approximate (amber), never green. The navigation data stays OSNMA-authenticated either way.")
                         .font(.tCaption2)
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

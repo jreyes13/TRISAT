@@ -153,5 +153,13 @@ final class SessionLogWriter {
         return String(format: "FIX %.7f,%.7f,%.2f · %@ · %d SVs %@%@ · %@ · PDOP %@ HDOP %.2f VDOP %.2f · RMS %.2f m · %@%@",
                       fix.latitudeDeg, fix.longitudeDeg, fix.heightM, fix.gst.formatted, fix.usedSvids.count, sats, excluded + removed,
                       fix.modeLabel, PositionTrust.logPdop(fix.pdop), fix.hdop, fix.vdop, fix.residualRmsM, fix.consistencyLabel, offset) + alternative
+            + cnoText(fix) + (fix.approximate ? " · approximate (weak signals)" : "")
+    }
+
+    /// C/N0 floor applied to this fix and the used satellites below the strong-signal floor, so the server can
+    /// classify the fix from what was used, not from the option selected (audit F11). Same text on Android and Windows.
+    static func cnoText(_ fix: AuthenticatedPositionFix) -> String {
+        (fix.minCnoDbHz > 0 ? " · min C/N0 \(fix.minCnoDbHz) dB-Hz" : "")
+            + (fix.weakSvids.isEmpty ? "" : " · weak signals used: " + fix.weakSvids.map { String(format: "E%02d", $0) }.joined(separator: ","))
     }
 }
