@@ -9,6 +9,14 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Audit F16 (public location detail)
+
+**Changed**: chosen by the maintainer: reduced public view. `GET /api/v1/verify/{code}` and `/verify` round the location to 2 decimals and the altitude to 100 m (`location_detail: reduced`), drop `session_id`, and for trajectories return `track_summary` instead of `fixes` and `receiver_track`. The map loads OpenStreetMap tiles only when the visitor asks for it and draws a ~1 km area. The certifier no longer requests map tiles for PDFs unless `TRISAT_MAP_TILES=osm` (new PDFs get a grid map). `?v=20261221e`. README §4.
+
+**Verified**: web unittest 21 OK (rounded location, no track or session in the response, exact position still in the PDF, no tile request by default); `/verify` in the browser pane: no tile request on load, 6 at zoom 13 after the button, no console error.
+
+**Not verified / open**: not deployed. The PDF download still needs only the code, so the code gives access to the exact data; a separate download token would close that and needs a decision. Retention of logs and records is not defined yet.
+
 ### 2026-12-21 · Claude Code · Audit F17 (CI), F19 (OSNMA profile), F34 (Mac build command), F40 (/verify header)
 
 **Changed**: `.github/workflows/tests.yml` runs Android unit tests and debug build, `Trisat.Core.Tests` and the Linux solution on Ubuntu, the Windows solution on Windows, the certifier unittests, the Vite build, the F9P bridge tests and an iOS simulator build (actions pinned by SHA like `sdr-tests.yml`). New `docs/OSNMA_PROFILE.md` lists what the four verifiers implement and what not (MACSEQ, CMAC, DSM-PKR, SHA3, P-521, CPKS); `AGENTS.md` points to it. README, CLAUDE.md and the user manual now build the Mac app from `trisat_ios` (macOS destination), not `trisat_mac/`. The `/verify` header wraps on narrow screens (`?v=20261221d`).
