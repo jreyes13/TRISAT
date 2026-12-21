@@ -55,9 +55,13 @@ body {
 
 .topbar-inner {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  height: 62px;
+  gap: 8px 12px;
+  min-height: 62px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
 .brand {
@@ -350,7 +354,15 @@ h3 { font-size: 1.05rem; margin: 0 0 8px; color: var(--heading); }
   margin: 0 0 14px;
 }
 
-.topbar-actions { display: flex; align-items: center; gap: 12px; }
+.topbar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 12px; min-width: 0; }
+.lang-wrap { min-width: 0; max-width: 100%; }
+#langSelect { max-width: 100%; }
+/* Audit F40: on narrow phones the language list gets its own line instead of widening the page */
+@media (max-width: 420px) {
+  .topbar-actions { flex: 1 1 100%; justify-content: space-between; }
+  .lang-wrap { flex: 1 1 auto; }
+  #langSelect { width: 100%; }
+}
 .nav-link { color: var(--muted); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
 .nav-link:hover { color: var(--heading); }
 .theme-toggle {
