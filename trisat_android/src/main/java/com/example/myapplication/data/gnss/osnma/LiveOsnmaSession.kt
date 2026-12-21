@@ -16,7 +16,10 @@ data class LiveOsnmaUiState(
     val events: List<OsnmaLiveEvent> = emptyList(),
     val fix: AuthenticatedPositionFix? = null,
     val pvtStatusText: String = WAITING,
+    /** First fix computed from authenticated navigation data, green or not. */
     val firstFixAtMillis: Long? = null,
+    /** First fix that was green (PositionTrust.isAdmissible): the session's first authenticated position. */
+    val firstAuthenticatedFixAtMillis: Long? = null,
     val rawxEpochs: Int = 0,
     /** First and latest I/NAV page from the current receiver. */
     val firstPageAtMillis: Long? = null,
@@ -140,7 +143,7 @@ class LiveOsnmaSession(
         hasPages = false
         lastLoggedNoFixReason = null
         _state.value = _state.value.copy(
-            events = emptyList(), fix = null, firstFixAtMillis = null, rawxEpochs = 0, pvtStatusText = LiveOsnmaUiState.WAITING,
+            events = emptyList(), fix = null, firstFixAtMillis = null, firstAuthenticatedFixAtMillis = null, rawxEpochs = 0, pvtStatusText = LiveOsnmaUiState.WAITING,
             firstPageAtMillis = null, lastPageAtMillis = null
         )
     }
@@ -176,7 +179,14 @@ class LiveOsnmaSession(
         when (val result = solver.solve(epoch, authenticated, reference)) {
             is GalileoPvtSolver.Result.Fix -> {
                 val fix = result.fix
+                val admissible = PositionTrust.isAdmissible(fix)
                 if (state.firstFixAtMillis == null) {
+                    log.write(
+                        "AUTH-PVT",
+                        "FIRST fix from authenticated navigation data (minimum E1 C/N0 ${state.minCnoDbHz} dB-Hz)", at
+                    )
+                }
+                if (admissible && state.firstAuthenticatedFixAtMillis == null) {
                     log.write(
                         "AUTH-PVT",
                         "FIRST authenticated Galileo fix of the session (minimum E1 C/N0 ${state.minCnoDbHz} dB-Hz)", at
@@ -187,6 +197,7 @@ class LiveOsnmaSession(
                 _state.value = state.copy(
                     fix = fix,
                     firstFixAtMillis = state.firstFixAtMillis ?: at,
+                    firstAuthenticatedFixAtMillis = state.firstAuthenticatedFixAtMillis ?: at.takeIf { admissible },
                     pvtStatusText = "${fix.usedSvids.size} authenticated SVs · ${fix.mode.label} · ${fix.consistency.label}" +
                         if (fix.approximate) " · approximate (weak signals)" else ""
                 )

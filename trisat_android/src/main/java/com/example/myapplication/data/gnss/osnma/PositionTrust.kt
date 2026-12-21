@@ -1,6 +1,7 @@
 package com.example.myapplication.data.gnss.osnma
 
 import java.util.Locale
+import kotlin.math.ceil
 
 enum class PositionTrustLevel { NOT_AUTHENTICATED, AUTHENTICATED, CAUTION, ALERT }
 
@@ -27,6 +28,20 @@ data class PositionTrust(val level: PositionTrustLevel, val title: String, val d
             ?.let { String.format(Locale.US, "Another set of satellites also fits, %.0f m away", it) }
             ?: "Too many satellites removed to tell which one was wrong"
 
+        /**
+         * True when this fix, while fresh, is green: the first such fix is the session's first authenticated
+         * position. A fix that is computed but amber does not count (audit F12).
+         */
+        fun isAdmissible(fix: AuthenticatedPositionFix): Boolean =
+            fix.consistency != PvtConsistency.FAILED && fix.consistency != PvtConsistency.AMBIGUOUS &&
+                !fix.approximate && fix.pdop <= MAX_PDOP
+
+        /**
+         * PDOP for the session log: rounded up to hundredths, so the logged value passes PDOP <= 10 exactly when
+         * the fix did (audit F09). Plain rounding would log 10.004 as 10.00 and let the server call it green.
+         */
+        fun logPdop(pdop: Double): String = String.format(Locale.US, "%.2f", ceil(pdop * 100.0) / 100.0)
+
         fun evaluate(state: LiveOsnmaUiState, isSimulated: Boolean, nowMillis: Long): PositionTrust {
             fun no(detail: String) = PositionTrust(PositionTrustLevel.NOT_AUTHENTICATED, NOT_AUTHENTICATED, detail)
             if (isSimulated) return no("Simulated data is never authenticated")
@@ -50,7 +65,7 @@ data class PositionTrust(val level: PositionTrustLevel, val title: String, val d
                         PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · AMBIGUOUS", "${ambiguityText(fix)} · $detail")
                     fix.approximate ->
                         PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · APPROXIMATE", "Approximate position, weak signals · $detail")
-                    fix.pdop > MAX_PDOP ->
+                    !isAdmissible(fix) ->
                         PositionTrust(PositionTrustLevel.CAUTION, "$AUTHENTICATED · WEAK GEOMETRY", detail)
                     // Green also with four satellites, but the detail says that nothing could cross-check the ranges
                     fix.consistency == PvtConsistency.NOT_TESTABLE ->

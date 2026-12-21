@@ -134,9 +134,9 @@ class SessionLog(
             )
             return String.format(
                 Locale.US,
-                "FIX %.7f,%.7f,%.2f · %s · %d SVs %s%s · %s · PDOP %.1f HDOP %.1f VDOP %.1f · RMS %.2f m · %s%s",
+                "FIX %.7f,%.7f,%.2f · %s · %d SVs %s%s · %s · PDOP %s HDOP %.2f VDOP %.2f · RMS %.2f m · %s%s",
                 fix.latitudeDeg, fix.longitudeDeg, fix.heightM, fix.gst.formatted, fix.usedSvids.size,
-                GalileoPvtSolver.formatSvids(fix.usedSvids), excluded, fix.mode.label, fix.pdop, fix.hdop, fix.vdop,
+                GalileoPvtSolver.formatSvids(fix.usedSvids), excluded, fix.mode.label, PositionTrust.logPdop(fix.pdop), fix.hdop, fix.vdop,
                 fix.residualRmsM, fix.consistency.label, offset
             ) + (fix.alternativeSeparationM?.let { String.format(Locale.US, " · alternative fit %.1f m away", it) } ?: "") +
                 if (fix.approximate) " · approximate (weak signals)" else ""

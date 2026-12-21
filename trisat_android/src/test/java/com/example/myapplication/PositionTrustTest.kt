@@ -11,6 +11,7 @@ import com.example.myapplication.data.gnss.osnma.PositionTrustLevel
 import com.example.myapplication.data.gnss.osnma.PvtConsistency
 import com.example.myapplication.data.gnss.osnma.ReceiverFix
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,6 +59,31 @@ class PositionTrustTest {
         assertTrue(unchecked.detail, unchecked.detail.startsWith("No redundancy check (4 satellites) · "))
         val checked = PositionTrust.evaluate(LiveOsnmaUiState(summary = authenticated, fix = fix(0L)), false, 0L)
         assertTrue(checked.detail, checked.detail.startsWith("Ranges cross-checked · "))
+    }
+
+    @Test
+    fun pdopAtTheLimitKeepsItsCategoryInTheLog() {
+        // Audit F09: the logged value must land on the same side of PDOP 10 as the computed one
+        for ((pdop, green) in listOf(9.995 to true, 10.0 to true, 10.004 to false, 10.01 to false, 10.04 to false, 10.06 to false)) {
+            val logged = PositionTrust.logPdop(pdop)
+            assertEquals("PDOP $pdop logged as $logged", green, logged.toDouble() <= PositionTrust.MAX_PDOP)
+            assertEquals("PDOP $pdop", green, PositionTrust.isAdmissible(fix(0L, pdop = pdop)))
+            val expected = if (green) PositionTrustLevel.AUTHENTICATED else PositionTrustLevel.CAUTION
+            assertEquals("PDOP $pdop", expected, level(LiveOsnmaUiState(summary = authenticated, fix = fix(0L, pdop = pdop))))
+        }
+        assertEquals("10.00", PositionTrust.logPdop(10.0))
+        assertEquals("10.01", PositionTrust.logPdop(10.004))
+        assertEquals("3.21", PositionTrust.logPdop(3.2049))
+    }
+
+    @Test
+    fun onlyAGreenFixCountsAsTheFirstAuthenticatedPosition() {
+        // Audit F12: a computed fix with a warning is not the session's first authenticated position
+        assertTrue(PositionTrust.isAdmissible(fix(0L)))
+        assertTrue(PositionTrust.isAdmissible(fix(0L, consistency = PvtConsistency.NOT_TESTABLE)))
+        assertFalse(PositionTrust.isAdmissible(fix(0L, consistency = PvtConsistency.FAILED)))
+        assertFalse(PositionTrust.isAdmissible(fix(0L, consistency = PvtConsistency.AMBIGUOUS)))
+        assertFalse(PositionTrust.isAdmissible(fix(0L).copy(approximate = true)))
     }
 
     @Test

@@ -305,7 +305,10 @@ fun AuthenticatedPositionCard(state: LiveOsnmaUiState, receiverMode: GnssReceive
                     "ZED-F9P on the USB-C port."
             )
         }
-        state.firstFixAtMillis?.let { Note("First authenticated fix: ${clockTime(it)} · measurement epochs: ${state.rawxEpochs}") }
+        state.firstFixAtMillis?.let { first ->
+            val authenticated = state.firstAuthenticatedFixAtMillis?.let { clockTime(it) } ?: "not yet"
+            Note("First fix: ${clockTime(first)} · first authenticated (green): $authenticated · measurement epochs: ${state.rawxEpochs}")
+        }
         Text(
             "OSNMA authenticates the navigation data (orbits, clocks, health). The pseudoranges are receiver measurements " +
                 "and are not cryptographically protected.",
