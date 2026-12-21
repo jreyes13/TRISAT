@@ -48,6 +48,8 @@ import com.example.myapplication.data.gnss.tle.TleDownloader
 import com.example.myapplication.data.gnss.net.GalinavSentence
 import com.example.myapplication.data.gnss.net.UdpGnssReceiver
 import com.example.myapplication.data.gnss.net.UdpReceiverState
+import com.example.myapplication.data.gnss.usb.ExternalSource
+import com.example.myapplication.data.gnss.usb.ExternalSourceSelector
 import com.example.myapplication.data.gnss.usb.NmeaGnssParser
 import com.example.myapplication.data.gnss.usb.ReceiverFrame
 import com.example.myapplication.data.gnss.usb.SfrbxDecoder
@@ -55,7 +57,6 @@ import com.example.myapplication.data.gnss.usb.SfrbxGalileoPage
 import com.example.myapplication.data.gnss.usb.UbxProtocol
 import com.example.myapplication.data.gnss.usb.UsbGnssReceiver
 import com.example.myapplication.data.gnss.usb.UsbReceiverState
-import com.example.myapplication.data.gnss.usb.UsbReceiverStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -479,6 +480,7 @@ class LocationGnssManager(private val context: Context) {
         val modeChanged = _receiverMode.value != mode
         _receiverMode.value = mode
         if (modeChanged) {
+            externalSources.reset()
             liveOsnma.onReceiverChanged(
                 if (mode == GnssReceiverMode.EXTERNAL_HARDWARE) PvtProfile.EXTERNAL_RECEIVER else PvtProfile.PHONE,
                 mode.title
@@ -832,6 +834,7 @@ class LocationGnssManager(private val context: Context) {
 
     private fun onUsbFrame(frame: ReceiverFrame) {
         if (_receiverMode.value != GnssReceiverMode.EXTERNAL_HARDWARE) return
+        if (!acceptExternal(ExternalSource.USB)) return
         synchronized(externalLock) {
             when (frame) {
                 is ReceiverFrame.Ubx -> {
@@ -850,10 +853,23 @@ class LocationGnssManager(private val context: Context) {
         }
     }
 
-    /** The USB receiver has priority: Wi-Fi data is ignored while USB is streaming, never mixed in. */
+    private val externalSources = ExternalSourceSelector()
+
+    /**
+     * The USB receiver has priority while it delivers frames; Wi-Fi data is used only when USB is closed or silent for
+     * [UsbReceiverState.STALE_MS], and the two are never mixed: a change of source resets the signal state (audit F24).
+     */
+    private fun acceptExternal(source: ExternalSource): Boolean {
+        val decision = externalSources.select(source, usbReceiver.state.value.isReceiving(System.currentTimeMillis()))
+        if (decision.sourceChanged) {
+            liveOsnma.onReceiverChanged(PvtProfile.EXTERNAL_RECEIVER, "external, now from the ${source.label}")
+        }
+        return decision.accept
+    }
+
     private fun onUdpSentence(sentence: String) {
         if (_receiverMode.value != GnssReceiverMode.EXTERNAL_HARDWARE) return
-        if (usbReceiver.state.value.status == UsbReceiverStatus.STREAMING) return
+        if (!acceptExternal(ExternalSource.WIFI)) return
         synchronized(externalLock) {
             if (GalinavSentence.isGalinav(sentence)) {
                 GalinavSentence.parse(sentence)?.let { ingestExternalPage(it) }

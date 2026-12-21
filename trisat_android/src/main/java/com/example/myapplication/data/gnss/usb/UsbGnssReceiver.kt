@@ -29,7 +29,8 @@ enum class UsbReceiverStatus(val label: String) {
     PERMISSION_DENIED("USB permission denied"),
     UNSUPPORTED_DEVICE("USB device is not a CDC-ACM serial receiver"),
     CONNECTING("Opening USB receiver"),
-    STREAMING("Streaming"),
+    /** The USB link is open. Whether data is arriving is [UsbReceiverState.isReceiving], not this status (audit F24). */
+    STREAMING("USB link open"),
     ERROR("USB error")
 }
 
@@ -45,9 +46,38 @@ data class UsbReceiverState(
     val nmeaSentences: Long = 0,
     val ubxMessages: Long = 0,
     val galileoSfrbxPages: Long = 0,
-    val lastError: String? = null
+    val lastError: String? = null,
+    /** When the link was opened and when the last complete frame (NMEA or UBX) arrived. */
+    val openedAtMillis: Long? = null,
+    val lastFrameAtMillis: Long? = null
 ) {
     val isUblox: Boolean get() = vendorId == UsbGnssReceiver.UBLOX_VENDOR_ID
+
+    /** The link is open and a frame arrived in the last [STALE_MS]. */
+    fun isReceiving(nowMillis: Long): Boolean =
+        status == UsbReceiverStatus.STREAMING && lastFrameAtMillis != null && nowMillis - lastFrameAtMillis <= STALE_MS
+
+    /** Link state and data age shown apart, e.g. "Open · receiving (last frame 0.4 s ago)" or "Open · no data for 12 s". */
+    fun linkText(nowMillis: Long): String {
+        if (status != UsbReceiverStatus.STREAMING) return status.label
+        val last = lastFrameAtMillis
+        return when {
+            last == null -> "Open · no data received yet" + (openedAtMillis?.let { " (${age(nowMillis - it)})" } ?: "")
+            nowMillis - last <= STALE_MS -> "Open · receiving (last frame ${age(nowMillis - last)} ago)"
+            else -> "Open · no data for ${age(nowMillis - last)}"
+        }
+    }
+
+    companion object {
+        /** Same window as the Wi-Fi source lock: after it, a silent USB link stops hiding the Wi-Fi receiver. */
+        const val STALE_MS = 5_000L
+
+        private fun age(millis: Long): String = when {
+            millis < 10_000 -> String.format(java.util.Locale.US, "%.1f s", millis / 1000.0)
+            millis < 120_000 -> "${millis / 1000} s"
+            else -> "${millis / 60_000} min"
+        }
+    }
 }
 
 /**
@@ -209,7 +239,7 @@ class UsbGnssReceiver(
         claimed = interfaces
         outEndpoint = cdc.bulkOut
         openDevice = device
-        _state.update { it.copy(status = UsbReceiverStatus.STREAMING) }
+        _state.update { it.copy(status = UsbReceiverStatus.STREAMING, openedAtMillis = System.currentTimeMillis(), lastFrameAtMillis = null) }
 
         UbxProtocol.usbReceiverConfiguration().forEach { write(it) }
         // Without the option, the receiver keeps its own constellations
@@ -231,7 +261,9 @@ class UsbGnssReceiver(
             var nmea = 0L
             var ubx = 0L
             var sfrbx = 0L
-            for (frame in framer.feed(buffer, n)) {
+            val frames = framer.feed(buffer, n)
+            val frameAt = if (frames.isNotEmpty()) System.currentTimeMillis() else null
+            for (frame in frames) {
                 when (frame) {
                     is ReceiverFrame.Nmea -> nmea++
                     is ReceiverFrame.Ubx -> {
@@ -258,7 +290,8 @@ class UsbGnssReceiver(
                     bytesRead = it.bytesRead + n,
                     nmeaSentences = it.nmeaSentences + nmea,
                     ubxMessages = it.ubxMessages + ubx,
-                    galileoSfrbxPages = it.galileoSfrbxPages + sfrbx
+                    galileoSfrbxPages = it.galileoSfrbxPages + sfrbx,
+                    lastFrameAtMillis = frameAt ?: it.lastFrameAtMillis
                 )
             }
         }

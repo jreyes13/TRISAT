@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import com.example.myapplication.data.gnss.net.UdpReceiverState
 import com.example.myapplication.data.gnss.net.UdpReceiverStatus
 import com.example.myapplication.data.gnss.usb.UsbReceiverState
+import androidx.compose.runtime.produceState
 import com.example.myapplication.data.gnss.usb.UsbReceiverStatus
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -305,7 +306,7 @@ fun SettingsScreen(
             item {
                 WifiReceiverCard(
                     state = udpState,
-                    overriddenByUsb = usbState.status == UsbReceiverStatus.STREAMING
+                    overriddenByUsb = usbState.isReceiving(System.currentTimeMillis())
                 )
             }
         }
@@ -829,6 +830,13 @@ fun SettingsScreenPreview() {
 
 @Composable
 fun UsbReceiverCard(state: UsbReceiverState, onConnect: () -> Unit) {
+    // Audit F24: link state and data age are shown apart; an open but silent link is not "receiving".
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -845,13 +853,18 @@ fun UsbReceiverCard(state: UsbReceiverState, onConnect: () -> Unit) {
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
-                val streaming = state.status == UsbReceiverStatus.STREAMING
+                val streaming = state.isReceiving(now)
+                val badge = when {
+                    streaming -> "RECEIVING"
+                    state.status == UsbReceiverStatus.STREAMING -> "NO DATA"
+                    else -> state.status.name.replace('_', ' ')
+                }
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = if (streaming) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = state.status.name.replace('_', ' '),
+                        text = badge,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -861,7 +874,7 @@ fun UsbReceiverCard(state: UsbReceiverState, onConnect: () -> Unit) {
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = state.status.label + (state.lastError?.let { ": $it" } ?: ""),
+                text = state.linkText(now) + (state.lastError?.let { ": $it" } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

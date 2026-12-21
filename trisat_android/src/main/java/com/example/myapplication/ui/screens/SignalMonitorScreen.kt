@@ -125,7 +125,7 @@ fun SignalMonitorScreen(
     val udpState by gnssViewModel.udpReceiverState.collectAsState()
     val usbState by gnssViewModel.usbReceiverState.collectAsState()
     val isWifiBridge = udpState.status == com.example.myapplication.data.gnss.net.UdpReceiverStatus.STREAMING &&
-        usbState.status != com.example.myapplication.data.gnss.usb.UsbReceiverStatus.STREAMING
+        !usbState.isReceiving(System.currentTimeMillis())
     val skySatellites = if (selectedConstellation == null) satellites else satellites.filter { it.constellation == selectedConstellation }
     val inavSvidSet = remember(inavMessages) { inavMessages.filter { it.isGalileoInav }.map { it.svid }.toSet() }
 

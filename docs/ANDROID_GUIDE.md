@@ -25,6 +25,8 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 >   Threats · Settings*; the Cockpit shows the map (Maps, Record, Go to POI), a double ring (speed on an auto-ranging
 >   scale, one segment per satellite: green authenticated, blue used, grey weak), compass and horizon, then tiles.
 >   Themes *Auto · Day · Dark · Night* (red on black) in *Settings › Appearance* or with the button in the top bar.
+> - **Builds from 2026-12-21 (unit tests and emulator build only, not on a phone):** one log file per run, visible log
+>   state, replay to the end of the log, and USB "receiving" shown apart from "link open" with Wi-Fi fallback (§3, §6).
 
 ## 1. Requirements
 
@@ -82,8 +84,11 @@ In **Settings**, pick the receiver mode:
 ### ESP32 bridge over Wi-Fi
 
 Join the `TRISAT-GNSS` network (stay connected when Android warns that there is no internet) and select **External
-Receiver (USB / Wi-Fi)**. The ESP32 card shows the sender (`192.168.4.1`) and counters. A USB receiver, when present,
-takes priority. Details and limits: [`USER_MANUAL.md`](USER_MANUAL.md) §5, "ESP32 bridge over Wi-Fi (Android)".
+Receiver (USB / Wi-Fi)**. The ESP32 card shows the sender (`192.168.4.1`) and counters. A USB receiver takes
+priority while it delivers data: the USB card shows **RECEIVING**, or **NO DATA** when the link is open but silent,
+with the age of the last frame. After 5 s of USB silence the Wi-Fi receiver is used instead, and USB takes over again
+when its data returns; each change of source resets the signal state, so the two receivers are never mixed (since
+2.6.1, audit F24). Details and limits: [`USER_MANUAL.md`](USER_MANUAL.md) §5, "ESP32 bridge over Wi-Fi (Android)".
 
 ## 4. Load the public key
 
@@ -127,7 +132,10 @@ the firmware strips the field. The Exynos S22 works; the Snapdragon S22 does not
 ## 6. Session logs
 
 Every run writes `YYYYMMDD_HHMMSS_TRISAT.log` (local start time in the name, UTC in each line) in the app's private
-storage (`no_backup/Logs/`). **Settings → Session Logs → Save a session log…** saves a copy where you choose; the
+storage (`no_backup/Logs/`). In builds from 2026-12-21 each run gets a new file (`YYYYMMDD_HHMMSS_2_TRISAT.log` if a run started in
+the same second) with a session id in its header; older files that mix two runs are flagged in the replay (audit F30).
+The Session Logs card shows where the log is being written and when data last reached it; if writing fails it shows
+**STOPPED** with the reason and a **Start a new log file** button, and saving that log says it is incomplete (F31). **Settings → Session Logs → Save a session log…** saves a copy where you choose; the
 website's **Logs** tab analyses it in the browser without uploading it. Logs contain your position.
 
 To list them over USB debugging (debug builds only):
@@ -141,7 +149,8 @@ adb shell run-as com.example.myapplication ls no_backup/Logs
 
 **Settings → Session Log Replay** (since 2.5.3) plays a log back on the phone: pick one with **Saved log…** or **Open
 file…** (any TRISAT log, also from iPad, Mac or Windows), choose where to start and the speed (1×, 4×, 16×, 60×), then
-**Play**.
+**Play**. The replay runs to the last dated line of the log, not only to the last measurement, so a silence at the end
+ages the state as it did live; the card says how long that silence was (builds from 2026-12-21, audit F33).
 
 - The Galileo E1 pages and the pseudoranges in the log (`[INAV]`, `[RAWX]`, and `[RX]` NMEA for the receiver's
   reference position) are verified again with the public key loaded on the phone, on the log's own clock. The results
