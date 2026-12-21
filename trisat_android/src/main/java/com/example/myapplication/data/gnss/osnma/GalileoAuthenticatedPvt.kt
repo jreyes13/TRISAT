@@ -278,7 +278,7 @@ class GalileoPvtSolver(
             else candidates.add(Candidate(eph, e1, e5b))
         }
 
-        val mode = if (candidates.count { it.e5b != null } >= 4) {
+        var mode = if (candidates.count { it.e5b != null } >= 4) {
             AuthenticatedPvtMode.DUAL_FREQUENCY_IONO_FREE
         } else {
             AuthenticatedPvtMode.SINGLE_FREQUENCY_E1
@@ -299,6 +299,15 @@ class GalileoPvtSolver(
             }
         } else {
             candidates.map { Observation(it.eph, it.e1.pseudorangeM, it.e1.pseudorangeStdevM) }
+        }
+        // Audit F27: when too few iono-free combinations are good enough but E1 alone has four, use E1 (the fix's mode
+        // then says it has no ionospheric correction) instead of returning no fix.
+        if (mode == AuthenticatedPvtMode.DUAL_FREQUENCY_IONO_FREE && obs.count { it.sigma <= profile.maxPseudorangeSigmaM } < 4) {
+            val e1Only = candidates.map { Observation(it.eph, it.e1.pseudorangeM, it.e1.pseudorangeStdevM) }
+            if (e1Only.count { it.sigma <= profile.maxPseudorangeSigmaM } >= 4) {
+                mode = AuthenticatedPvtMode.SINGLE_FREQUENCY_E1
+                obs = e1Only
+            }
         }
         if (obs.size < 4) {
             throw NoSolution(

@@ -60,6 +60,12 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     val isBleServerActive: StateFlow<Boolean> = gnssManager.isBleServerActive
     val assistedOsnmaState: StateFlow<AssistedOsnmaUiState> = gnssManager.assistedOsnmaState
     val usbReceiverState: StateFlow<UsbReceiverState> = gnssManager.usbReceiverState
+
+    /** RTL-SDR interference monitor (rtl_tcp). Independent of the receiver mode; never feeds the position. */
+    val rfMonitor = com.example.myapplication.data.rf.RtlSdrInterferenceMonitor { line ->
+        gnssManager.liveOsnma.log.write("SYS", line)
+    }
+    val rfMonitorState: StateFlow<com.example.myapplication.data.rf.RfMonitorState> = rfMonitor.state
     val udpReceiverState: StateFlow<UdpReceiverState> = gnssManager.udpReceiverState
 
     /** Replays a recorded session log in its own OSNMA session; the live session keeps running underneath. */
@@ -272,6 +278,7 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        rfMonitor.disconnect(quiet = true)
         navigation.stopRecording()
         gnssManager.shutdown()
     }

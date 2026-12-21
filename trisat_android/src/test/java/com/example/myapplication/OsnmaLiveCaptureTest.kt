@@ -284,6 +284,42 @@ class OsnmaLiveCaptureTest {
     }
 
     /**
+     * Audit F27 (B4-05): four satellites also give E5b, but one of those E5b ranges is poor, so only three iono-free
+     * combinations are usable. The E1 ranges alone still give a fix: it is returned, labelled E1 without iono model.
+     */
+    @Test
+    fun poorE5b_fallsBackToAnE1FixInsteadOfNoFix() {
+        val verifier = OsnmaLiveVerifier()
+        verifier.applyTrustAnchors(EuspaOsnmaXmlLoader.load(merkleXml, publicKeyXml))
+        fixture("s22_zedf9p_e1b_inav_slowmac.csv").readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach {
+            val f = it.split(',')
+            verifier.ingest(GalileoINavBitParser.parseAndroidNavMessage(f[1].toInt(), OsnmaHex.decode(f[2])!!)!!, f[0].toLong())
+        }
+        val place = doubleArrayOf(30.0, 40.0, 250.0)
+        val e1 = syntheticEpoch(verifier, e5b = false, at = place)
+        val svids = e1.measurements.map { it.svId }.distinct().sorted()
+        assertEquals("satellites in view", 6, svids.size)
+        val withE5b = svids.take(4)
+        val e5b = e1.measurements.filter { it.svId in withE5b }.mapIndexed { i, m ->
+            m.copy(sigId = 5, pseudorangeStdevM = if (i == 0) 100.0 else 0.5)
+        }
+        val result = solve(e1.copy(measurements = e1.measurements + e5b), verifier)
+        assertTrue((result as? GalileoPvtSolver.Result.NoFix)?.reason, result is GalileoPvtSolver.Result.Fix)
+        val fix = (result as GalileoPvtSolver.Result.Fix).fix
+        assertEquals(AuthenticatedPvtMode.SINGLE_FREQUENCY_E1, fix.mode)
+        assertEquals(svids, fix.usedSvids.sorted())
+        val error = GalileoPvtSolver.distance(
+            Geodesy.llhToEcef(fix.latitudeDeg, fix.longitudeDeg, fix.heightM), Geodesy.llhToEcef(place[0], place[1], place[2])
+        )
+        assertTrue("error $error m", error < 0.05)
+
+        // With four good E5b ranges the iono-free solution is still chosen
+        val good = e5b.map { it.copy(pseudorangeStdevM = 0.5) }
+        val dual = (solve(e1.copy(measurements = e1.measurements + good), verifier) as GalileoPvtSolver.Result.Fix).fix
+        assertEquals(AuthenticatedPvtMode.DUAL_FREQUENCY_IONO_FREE, dual.mode)
+    }
+
+    /**
      * Audit B4-01/B4-02 sweep: the six ephemerides of the slow-MAC capture, seen from a synthetic place where all six
      * are up (30 N, 40 E, 250 m, as in the audit); every set of 5 and 6 satellites, one range pushed by +-100 m. A fix that
      * would be shown green must not be more than 100 m off when a redundant satellite let the solver remove one; with
