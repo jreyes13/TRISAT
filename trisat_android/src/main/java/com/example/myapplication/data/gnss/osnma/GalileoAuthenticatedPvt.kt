@@ -620,7 +620,7 @@ class WeakSignalPvtSolver(profile: PvtProfile, minCnoDbHz: Int) {
     }
 
     companion object {
-        /** Beyond this the position can be kilometres off, so it is not shown. */
+        /** Beyond this geometric PDOP the position can be kilometres off, so it is not shown. Same value on iOS/macOS and Windows/Linux. */
         const val MAX_USABLE_PDOP = 20.0
     }
 }
