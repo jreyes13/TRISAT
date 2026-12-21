@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Explore
@@ -68,7 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.gnss.model.LocationData
 import com.example.myapplication.data.gnss.model.SatelliteDetail
+import com.example.myapplication.data.gnss.osnma.AuthenticationLights
 import com.example.myapplication.data.gnss.osnma.PositionTrust
+import com.example.myapplication.ui.components.AuthenticationLightsRow
 import com.example.myapplication.data.gnss.osnma.PositionTrustLevel
 import com.example.myapplication.data.nav.ActiveTarget
 import com.example.myapplication.data.nav.DistanceFormat
@@ -100,7 +106,9 @@ fun CockpitDashboard(
     satellites: List<SatelliteDetail>,
     positionTrust: PositionTrust,
     isSimulated: Boolean,
-    authenticatedSvids: Set<Int> = emptySet()
+    authenticatedSvids: Set<Int> = emptySet(),
+    authenticationLights: AuthenticationLights? = null,
+    osnmaStandby: Boolean = false
 ) {
     val prefs by navigation.preferences.collectAsState()
     val orientation by navigation.sensors.state.collectAsState()
@@ -292,6 +300,7 @@ fun CockpitDashboard(
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             ring(Modifier.fillMaxWidth().widthIn(max = 380.dp).align(Alignment.CenterHorizontally))
+                            CockpitOsnmaCard(positionTrust, authenticationLights, osnmaStandby)
                             InstrumentsPanel(navigation, prefs, orientation, headingTrue, declination, trackDeg, target, location, fresh)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -305,6 +314,7 @@ fun CockpitDashboard(
                     mapCard(Modifier.fillMaxWidth())
                     if (target != null) GoToPanel(navigation, prefs, target, pois, location, fresh, speedMps, trackDeg, headingTrue, altM, mslM != null)
                     ring(Modifier.fillMaxWidth().widthIn(max = 420.dp).align(Alignment.CenterHorizontally))
+                    CockpitOsnmaCard(positionTrust, authenticationLights, osnmaStandby)
                     InstrumentsPanel(navigation, prefs, orientation, headingTrue, declination, trackDeg, target, location, fresh)
                     tiles()
                 }
@@ -733,4 +743,49 @@ private fun AddPoiDialog(
             }
         }
     )
+}
+
+/**
+ * OSNMA start lights under the speed ring, as on iPhone and iPad. With the TLE-predicted sky there are no
+ * Galileo navigation messages, so the card shows unlit lamps and says how to start the checks.
+ */
+@Composable
+private fun CockpitOsnmaCard(trust: PositionTrust, lights: AuthenticationLights?, standby: Boolean) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Shield, contentDescription = null, tint = Trisat.colors.gnss, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Galileo OSNMA Authentication", style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (standby) {
+                Text("STANDBY", fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (standby) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                repeat(6) {
+                    Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
+                }
+            }
+            Text(
+                "The predicted sky carries no Galileo navigation messages, so nothing can be authenticated. " +
+                    "Use the phone's receiver, a USB receiver or the UDP bridge to start the OSNMA checks.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        } else {
+            AuthenticationLightsRow(trust, lights)
+        }
+    }
 }

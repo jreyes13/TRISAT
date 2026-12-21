@@ -108,7 +108,12 @@ fun DashboardScreen(
     }
 
     val trustLevel = trustReport.trustLevel
-    val (positionTrust, _) = com.example.myapplication.ui.components.rememberAuthentication(liveOsnma, isMockMode || gnssStatus.isMock, locationData)
+    val (positionTrust, authenticationLights) = com.example.myapplication.ui.components.rememberAuthentication(
+        liveOsnma, isMockMode || gnssStatus.isMock, locationData,
+        galileoInFix = gnssStatus.satellites
+            .filter { it.usedInFix && it.constellation == com.example.myapplication.data.gnss.model.ConstellationType.GALILEO }
+            .map { it.svid }.toSet()
+    )
 
     LazyColumn(
         modifier = Modifier
@@ -127,7 +132,10 @@ fun DashboardScreen(
                 isSimulated = isMockMode || gnssStatus.isMock,
                 // Simulated or replayed data never marks a live satellite as authenticated
                 authenticatedSvids = if (isMockMode || gnssStatus.isMock || liveOsnma.replayClockMillis != null) emptySet()
-                    else liveOsnma.summary.usableSvids.toSet()
+                    else liveOsnma.summary.usableSvids.toSet(),
+                authenticationLights = authenticationLights,
+                // TLE-predicted sky: no Galileo navigation messages, nothing to authenticate
+                osnmaStandby = receiverMode == GnssReceiverMode.SIMULATION_TLE
             )
         }
 
