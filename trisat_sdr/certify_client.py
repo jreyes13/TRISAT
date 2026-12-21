@@ -120,15 +120,24 @@ def submit_certification(
     session_id: Optional[str] = None,
     verify_base_url: Optional[str] = None,
     timeout_s: float = 10.0,
+    api_key: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Send a TRISAT snapshot to trisat_web POST /api/v1/certify and return the issued certificate."""
+    """Send a TRISAT snapshot to trisat_web POST /api/v1/certify and return the issued certificate.
+
+    The certifier only accepts declared positions with its operator key (TRISAT_CERTIFY_API_KEY, the same variable on
+    both sides). Without a key the request is still sent, so that the certifier's own reason is reported.
+    """
     base = (certifier_url or os.getenv("TRISAT_CERTIFIER_URL") or "http://127.0.0.1:8096").rstrip("/")
     payload = build_certify_payload(snapshot, session_id=session_id, verify_base_url=verify_base_url)
     body = json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    key = api_key or os.getenv("TRISAT_CERTIFY_API_KEY")
+    if key:
+        headers["X-TRISAT-Key"] = key
     req = Request(
         f"{base}/api/v1/certify",
         data=body,
-        headers={"Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
     try:
