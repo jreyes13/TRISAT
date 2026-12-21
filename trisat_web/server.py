@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
+import secrets
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
@@ -25,6 +28,7 @@ from certifier import (
     generate_csv_code,
     normalize_pdf_lang,
     sign_pdf_pades,
+    signer_configured,
 )
 from trajectory import parse_trajectory_log
 
@@ -58,7 +62,18 @@ STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 # Audit F13/F14: every PDF variant (code, language, demo label) is registered once with the hash, date and
 # signature details of that exact file. Lookups give those registered values and check the stored copy against them.
-PDF_RENDERER_VERSION = "2026-12-21"
+PDF_RENDERER_VERSION = "2026-12-21b"
+
+# Audit F16: the QR of a certificate carries its code and an access token after '#', which browsers never send to a
+# server by themselves. The page sends the token in this header to get the exact position and the PDF. The code alone
+# gives the reduced view.
+ACCESS_HEADER = "X-TRISAT-Access"
+# Audit F29: proves possession of the log after a lost upload answer. log_sha256 cannot: /verify shows it.
+LOG_PROOF_PREFIX = b"TRISAT-log-holder\n"
+
+# Audit F02: a file in the storage folder without a database row, older than this, is what an interrupted issue left.
+ORPHAN_DIR_NAME = "orphans"
+ORPHAN_MIN_AGE_S = 600
 
 
 def get_db() -> sqlite3.Connection:
@@ -107,10 +122,52 @@ def init_db() -> None:
             )
             """
         )
+        # Columns added on 2026-12-21; NULL in older rows
+        existing = {r["name"] for r in conn.execute("PRAGMA table_info(certificates)")}
+        for column in ("access_token", "log_proof", "revoked_at_utc", "revocation_reason"):
+            if column not in existing:
+                conn.execute(f"ALTER TABLE certificates ADD COLUMN {column} TEXT")
+
+
+def quarantine_orphan_files(now_s: float | None = None) -> list[str]:
+    """Move files that no certificate row refers to into `orphans/` (audit F02); nothing is deleted.
+
+    Issuing writes the file and the rows as one step, but a process killed in between can still leave a file.
+    Recent files are left alone: another worker may be issuing them right now.
+    """
+    now = time.time() if now_s is None else now_s
+    with get_db() as conn:
+        codes = {r["csv_code"] for r in conn.execute("SELECT csv_code FROM certificates")}
+    moved = []
+    for path in sorted(STORAGE_DIR.iterdir()):
+        if not path.is_file() or now - path.stat().st_mtime < ORPHAN_MIN_AGE_S:
+            continue
+        code = path.name.split(".")[0].split("_")[0]
+        known = code in codes and not path.name.endswith(".part")
+        if known or not (path.suffix in (".pdf", ".part") or path.name.endswith(".sig.json")):
+            continue
+        folder = STORAGE_DIR / ORPHAN_DIR_NAME
+        folder.mkdir(exist_ok=True)
+        os.replace(path, folder / path.name)
+        moved.append(path.name)
+    if moved:
+        logging.getLogger("trisat.certifier").warning("Moved %d file(s) without a certificate to %s/: %s",
+                                                      len(moved), ORPHAN_DIR_NAME, ", ".join(moved))
+    return moved
 
 
 init_db()
+quarantine_orphan_files()
 app = FastAPI(title="TRISAT Web Certification & Verification Portal")
+
+
+@app.middleware("http")
+async def _no_store_for_api(request: Request, call_next: Callable[..., Any]) -> Response:
+    """The same address answers with more detail when the access header is right: no cache may keep an answer."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 class SatelliteEvidence(BaseModel):
@@ -169,10 +226,12 @@ def _render_and_sign_pdf(
     evidence_sha256: str,
     lang: str,
 ) -> tuple[bytes, dict[str, Any], str]:
+    # Audit F03: without a signer the file itself says that it is an unsigned draft
+    draft = not _is_demo(evidence) and not signer_configured(os.getenv("TRISAT_P12_PATH"))
     if evidence.get("kind") == "TRAJECTORY":
-        raw_pdf = build_trajectory_pdf(evidence, csv_code, verify_url, evidence_sha256, lang=lang)
+        raw_pdf = build_trajectory_pdf(evidence, csv_code, verify_url, evidence_sha256, lang=lang, draft=draft)
     else:
-        raw_pdf = build_certificate_pdf(evidence, csv_code, verify_url, evidence_sha256, lang=lang)
+        raw_pdf = build_certificate_pdf(evidence, csv_code, verify_url, evidence_sha256, lang=lang, draft=draft)
     if _is_demo(evidence):
         # A demo never goes near the production signer.
         sig_info = {
@@ -208,7 +267,8 @@ def _variant_path(code: str, variant: str) -> Path:
     return STORAGE_DIR / f"{code}_{variant}.pdf"
 
 
-def _register_variant(
+def _insert_variant(
+    conn: sqlite3.Connection,
     code: str,
     variant: str,
     lang: str,
@@ -219,27 +279,86 @@ def _register_variant(
     renderer_version: str = PDF_RENDERER_VERSION,
 ) -> None:
     """Record a variant once; a later call for the same variant never changes what was recorded."""
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO pdf_variants (
+            csv_code, variant, lang, renderer_version, pdf_sha256, signature_info, created_at_utc, hash_source
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (code, variant, lang, renderer_version, pdf_sha256, json.dumps(sig_info), created_at_utc, hash_source),
+    )
+
+
+def _register_variant(*args: Any) -> None:
     with get_db() as conn:
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO pdf_variants (
-                csv_code, variant, lang, renderer_version, pdf_sha256, signature_info, created_at_utc, hash_source
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (code, variant, lang, renderer_version, pdf_sha256, json.dumps(sig_info), created_at_utc, hash_source),
-        )
+        _insert_variant(conn, *args)
+
+
+def _store_file_and_rows(path: Path, pdf_bytes: bytes, insert_rows: Callable[[sqlite3.Connection], None]) -> bool:
+    """Audit F02: the file and its rows appear together, or neither does. False when the file already exists.
+
+    The bytes go to a `.part` file first; the final name is only taken inside the open transaction, and a failure
+    before the commit removes the file again.
+    """
+    part = path.with_name(f"{path.name}.{secrets.token_hex(4)}.part")
+    linked = False
+    conn = get_db()
+    try:
+        with open(part, "xb") as fh:
+            fh.write(pdf_bytes)
+            fh.flush()
+            os.fsync(fh.fileno())
+        with conn:
+            insert_rows(conn)
+            try:
+                os.link(part, path)  # unlike a rename, never replaces an existing file
+            except FileExistsError:
+                conn.rollback()
+                return False
+            linked = True
+        return True
+    except BaseException:
+        if linked:
+            path.unlink(missing_ok=True)
+        raise
+    finally:
+        conn.close()
+        part.unlink(missing_ok=True)
 
 
 def _store_new_variant(code: str, variant: str, lang: str, pdf_bytes: bytes, sig_info: dict[str, Any],
                        created_at_utc: str) -> bool:
     """Write and register a freshly made file; False when another request already wrote this variant."""
-    try:
-        with open(_variant_path(code, variant), "xb") as fh:
-            fh.write(pdf_bytes)
-    except FileExistsError:
-        return False
-    _register_variant(code, variant, lang, hashlib.sha256(pdf_bytes).hexdigest(), sig_info, created_at_utc, "issued")
-    return True
+    digest = hashlib.sha256(pdf_bytes).hexdigest()
+    return _store_file_and_rows(
+        _variant_path(code, variant), pdf_bytes,
+        lambda conn: _insert_variant(conn, code, variant, lang, digest, sig_info, created_at_utc, "issued"),
+    )
+
+
+def _store_certificate(columns: dict[str, Any], variant: str, lang: str, pdf_bytes: bytes,
+                       sig_info: dict[str, Any]) -> None:
+    """Store a new certificate: its row, the row of its first PDF variant and the file, as one step."""
+    code = columns["csv_code"]
+
+    def insert_rows(conn: sqlite3.Connection) -> None:
+        names = ", ".join(columns)
+        marks = ", ".join("?" for _ in columns)
+        conn.execute(f"INSERT INTO certificates ({names}) VALUES ({marks})", tuple(columns.values()))
+        _insert_variant(conn, code, variant, lang, columns["pdf_sha256"], sig_info, columns["issued_at_utc"], "issued")
+
+    if not _store_file_and_rows(_variant_path(code, variant), pdf_bytes, insert_rows):
+        raise HTTPException(status_code=500, detail="The certificate could not be stored. Try again.")
+
+
+def _access_url(verify_url: str, token: str | None) -> str:
+    """The address in the QR: the token travels after '#', so it reaches no server or proxy log."""
+    return f"{verify_url}#k={token}" if token else verify_url
+
+
+def _has_access(row: sqlite3.Row, token: str | None) -> bool:
+    stored = row["access_token"]
+    return bool(stored and token) and hmac.compare_digest(stored.encode("utf-8"), str(token).encode("utf-8"))
 
 
 def _variant_view(vrow: sqlite3.Row) -> dict[str, Any]:
@@ -301,7 +420,7 @@ def _get_or_create_variant(row: sqlite3.Row, lang: str, base_url: str) -> dict[s
             continue
         verify_root = (evidence.get("verify_base_url") or f"{base_url.rstrip('/')}/verify").rstrip("/")
         pdf_bytes, sig_info, _ = _render_and_sign_pdf(
-            evidence, code, f"{verify_root}/{code}", row["evidence_sha256"], norm_lang
+            evidence, code, _access_url(f"{verify_root}/{code}", row["access_token"]), row["evidence_sha256"], norm_lang
         )
         _store_new_variant(code, variant, norm_lang, pdf_bytes, sig_info, _utc_now())
     raise HTTPException(status_code=500, detail="The PDF variant could not be registered.")
@@ -374,47 +493,41 @@ def _issue_certificate(req: CertifyRequest, base_url: str, demo: bool = False) -
     status = DEMO_STATUS if demo else "VALID"
     evidence_sha256 = canonical_sha256(evidence)
 
+    token = None if demo else secrets.token_urlsafe(16)
     signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
-        evidence, csv_code, verify_url, evidence_sha256, norm_lang
+        evidence, csv_code, _access_url(verify_url, token), evidence_sha256, norm_lang
     )
-
-    (STORAGE_DIR / f"{csv_code}.pdf").write_bytes(signed_pdf)
-
-    with get_db() as conn:
-        conn.execute(
-            """
-            INSERT INTO certificates (
-                csv_code, session_id, status, osnma_status, auth_sv_count,
-                latitude, longitude, altitude_m, gst_wn, gst_tow,
-                evidence_json, evidence_sha256, pdf_sha256, signature_info, issued_at_utc
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                csv_code,
-                req.session_id,
-                status,
-                req.osnma.status,
-                req.osnma.authenticated_sv_count,
-                req.pvt.latitude,
-                req.pvt.longitude,
-                req.pvt.altitude_m,
-                req.pvt.gst_wn,
-                req.pvt.gst_tow,
-                json.dumps(evidence),
-                evidence_sha256,
-                pdf_sha256,
-                json.dumps(sig_info),
-                issued_at,
-            ),
-        )
-    _store_new_variant(csv_code, _variant_key(norm_lang, _is_demo(evidence)), norm_lang, signed_pdf, sig_info, issued_at)
+    _store_certificate(
+        {
+            "csv_code": csv_code,
+            "session_id": req.session_id,
+            "status": status,
+            "osnma_status": req.osnma.status,
+            "auth_sv_count": req.osnma.authenticated_sv_count,
+            "latitude": req.pvt.latitude,
+            "longitude": req.pvt.longitude,
+            "altitude_m": req.pvt.altitude_m,
+            "gst_wn": req.pvt.gst_wn,
+            "gst_tow": req.pvt.gst_tow,
+            "evidence_json": json.dumps(evidence),
+            "evidence_sha256": evidence_sha256,
+            "pdf_sha256": pdf_sha256,
+            "signature_info": json.dumps(sig_info),
+            "issued_at_utc": issued_at,
+            "access_token": token,
+        },
+        _variant_key(norm_lang, _is_demo(evidence)), norm_lang, signed_pdf, sig_info,
+    )
 
     return {
         "csv_code": csv_code,
         "status": status,
+        "document_state": _document_state(demo, sig_info),
         "demo": demo,
         "position_source": POSITION_SOURCE_DECLARED,
         "verify_url": verify_url,
+        "access_token": token,
+        "access_url": _access_url(verify_url, token),
         "pdf_url": f"/api/v1/certificates/{csv_code}/pdf?lang={norm_lang}",
         "evidence_sha256": evidence_sha256,
         "pdf_sha256": pdf_sha256,
@@ -481,44 +594,41 @@ def certify_trajectory(
         evidence["verify_base_url"] = verify_base_url
     evidence_sha256 = canonical_sha256(evidence)
 
+    token = secrets.token_urlsafe(16)
     signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
-        evidence, csv_code, verify_url, evidence_sha256, norm_lang
+        evidence, csv_code, _access_url(verify_url, token), evidence_sha256, norm_lang
     )
-    (STORAGE_DIR / f"{csv_code}.pdf").write_bytes(signed_pdf)
-
-    session_id = f"trajectory_{evidence['start_utc']}"
-    with get_db() as conn:
-        conn.execute(
-            """
-            INSERT INTO certificates (
-                csv_code, session_id, status, osnma_status, auth_sv_count,
-                latitude, longitude, altitude_m, gst_wn, gst_tow,
-                evidence_json, evidence_sha256, pdf_sha256, signature_info, issued_at_utc
-            ) VALUES (?, ?, 'VALID', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                csv_code,
-                session_id,
-                "TRAJECTORY_AUTH",
-                len(evidence.get("authenticated_svs_used", [])),
-                evidence["ref_lat"],
-                evidence["ref_lon"],
-                evidence["ref_h"],
-                0,
-                int(evidence["start_s"]),
-                json.dumps(evidence),
-                evidence_sha256,
-                pdf_sha256,
-                json.dumps(sig_info),
-                issued_at,
-            ),
-        )
-    _store_new_variant(csv_code, _variant_key(norm_lang, False), norm_lang, signed_pdf, sig_info, issued_at)
+    _store_certificate(
+        {
+            "csv_code": csv_code,
+            "session_id": f"trajectory_{evidence['start_utc']}",
+            "status": "VALID",
+            "osnma_status": "TRAJECTORY_AUTH",
+            "auth_sv_count": len(evidence.get("authenticated_svs_used", [])),
+            "latitude": evidence["ref_lat"],
+            "longitude": evidence["ref_lon"],
+            "altitude_m": evidence["ref_h"],
+            "gst_wn": 0,
+            "gst_tow": int(evidence["start_s"]),
+            "evidence_json": json.dumps(evidence),
+            "evidence_sha256": evidence_sha256,
+            "pdf_sha256": pdf_sha256,
+            "signature_info": json.dumps(sig_info),
+            "issued_at_utc": issued_at,
+            "access_token": token,
+            "log_proof": hashlib.sha256(LOG_PROOF_PREFIX + raw_bytes).hexdigest(),
+        },
+        _variant_key(norm_lang, False), norm_lang, signed_pdf, sig_info,
+    )
 
     return {
         "csv_code": csv_code,
         "kind": "TRAJECTORY",
+        "status": "VALID",
+        "document_state": _document_state(False, sig_info),
         "verify_url": verify_url,
+        "access_token": token,
+        "access_url": _access_url(verify_url, token),
         "pdf_url": f"/api/v1/certificates/{csv_code}/pdf?lang={norm_lang}",
         "log_sha256": evidence["log_sha256"],
         "evidence_sha256": evidence_sha256,
@@ -529,23 +639,33 @@ def certify_trajectory(
 
 
 @app.get("/api/v1/certificates/by-log/{log_sha256}")
-def certificates_for_log(log_sha256: str) -> dict[str, Any]:
+def certificates_for_log(
+    log_sha256: str, x_trisat_log_proof: str | None = Header(default=None)
+) -> dict[str, Any]:
     """Trajectory certificates already issued for a log, by the SHA-256 of its bytes (audit F29).
 
     After an upload whose answer was lost, the page asks this before offering to upload again, so a
-    connection cut does not silently issue a second certificate. Only someone who has the log knows its hash.
+    connection cut does not silently issue a second certificate. The access token is only added when the header
+    X-TRISAT-Log-Proof is SHA-256("TRISAT-log-holder\\n" + log bytes): the log's plain hash is public on /verify.
     """
     digest = log_sha256.strip().lower()
     if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         raise HTTPException(status_code=422, detail="Expected a SHA-256 in hexadecimal.")
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT csv_code, issued_at_utc FROM certificates "
+            "SELECT csv_code, issued_at_utc, status, access_token, log_proof FROM certificates "
             "WHERE json_extract(evidence_json, '$.kind') = 'TRAJECTORY' "
             "AND json_extract(evidence_json, '$.log_sha256') = ? ORDER BY issued_at_utc",
             (digest,),
         ).fetchall()
-    return {"log_sha256": digest, "certificates": [dict(r) for r in rows]}
+    proof = (x_trisat_log_proof or "").strip().lower().encode("utf-8")
+    found = []
+    for r in rows:
+        item = {"csv_code": r["csv_code"], "issued_at_utc": r["issued_at_utc"], "status": r["status"]}
+        if r["access_token"] and r["log_proof"] and hmac.compare_digest(r["log_proof"].encode("utf-8"), proof):
+            item["access_token"] = r["access_token"]
+        found.append(item)
+    return {"log_sha256": digest, "certificates": found}
 
 
 @app.post("/api/v1/demo-certify", status_code=201)
@@ -583,6 +703,18 @@ def demo_certify(request: Request) -> dict[str, Any]:
     return _issue_certificate(sample, str(request.base_url), demo=True)
 
 
+def _document_state(demo: bool, sig_info: dict[str, Any]) -> str:
+    """Audit F03: `status` is the registry's (VALID, REVOKED, DEMO); this says what kind of document the PDF is."""
+    if demo:
+        return "demo"
+    return {True: "issued", False: "draft"}.get(sig_info.get("signed"), "unknown")
+
+
+def _revocation_fields(row: sqlite3.Row) -> dict[str, Any]:
+    """Audit F14: when and why; both None for a certificate that is not revoked."""
+    return {"revoked_at_utc": row["revoked_at_utc"], "revocation_reason": row["revocation_reason"]}
+
+
 def _record_status(row: sqlite3.Row, evidence: dict[str, Any]) -> str:
     return DEMO_STATUS if _is_demo(evidence, row["session_id"]) else row["status"]
 
@@ -592,8 +724,10 @@ def _record_status(row: sqlite3.Row, evidence: dict[str, Any]) -> str:
 PUBLIC_COORD_DECIMALS = 2  # about 1.1 km in latitude
 PUBLIC_ALTITUDE_STEP_M = 100
 PUBLIC_LOCATION_NOTE = (
-    "Location rounded to about 1 km on this public page; the exact position and track are in the issued PDF."
+    "Location rounded to about 1 km because the page was opened with the code only; the QR of the PDF gives the exact "
+    "position."
 )
+FULL_LOCATION_NOTE = "Exact position, shown because the page was opened with the certificate's QR or access link."
 
 
 def _public_position(lat: Any, lon: Any, alt: Any) -> dict[str, Any]:
@@ -614,6 +748,20 @@ def _public_position(lat: Any, lon: Any, alt: Any) -> dict[str, Any]:
     }
 
 
+def _location_fields(row: sqlite3.Row, full: bool) -> dict[str, Any]:
+    if not full:
+        return _public_position(row["latitude"], row["longitude"], row["altitude_m"])
+    return {
+        "latitude": row["latitude"],
+        "longitude": row["longitude"],
+        "altitude_m": row["altitude_m"],
+        "location_detail": "full",
+        "location_precision_m": None,
+        "location_note": FULL_LOCATION_NOTE,
+        "session_id": row["session_id"],
+    }
+
+
 def _public_track_summary(fixes: list[dict[str, Any]]) -> dict[str, Any]:
     """How far the track extends, without its points."""
     pts = [(f["lat"], f["lon"]) for f in fixes if isinstance(f.get("lat"), (int, float)) and isinstance(f.get("lon"), (int, float))]
@@ -626,8 +774,16 @@ def _public_track_summary(fixes: list[dict[str, Any]]) -> dict[str, Any]:
     return {"fix_count": len(pts), "extent_m": int(round(extent / 100.0) * 100)}
 
 
+def _track_points(fixes: list[dict[str, Any]], limit: int = 1000) -> list[dict[str, Any]]:
+    """The track for the map, thinned evenly to `limit` points; the PDF and the log have all of them."""
+    step = max(1, math.ceil(len(fixes) / limit))
+    return [{"lat": f["lat"], "lon": f["lon"], "cls": f.get("cls")} for f in fixes[::step]]
+
+
 @app.get("/api/v1/verify/{csv_code}")
-def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, Any]:
+def verify_csv(
+    csv_code: str, request: Request, lang: str = "en", x_trisat_access: str | None = Header(default=None)
+) -> dict[str, Any]:
     code = csv_code.strip().upper()
     with get_db() as conn:
         row = conn.execute("SELECT * FROM certificates WHERE csv_code = ?", (code,)).fetchone()
@@ -638,6 +794,15 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
     evidence = json.loads(row["evidence_json"])
     pvt = evidence.get("pvt", {})
     osnma = evidence.get("osnma", {})
+    demo = _is_demo(evidence, row["session_id"])
+    full = demo or _has_access(row, x_trisat_access)
+    common = {
+        "document_state": _document_state(demo, variant["signature"]),
+        **_revocation_fields(row),
+        # Whether this lookup may download the PDF, and whether a token was sent that is not the right one
+        "pdf_access": full,
+        "access_token_rejected": bool(x_trisat_access) and not full,
+    }
 
     if evidence.get("kind") == "TRAJECTORY":
         return {
@@ -645,12 +810,14 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
             "kind": "TRAJECTORY",
             "status": row["status"],
             "demo": False,
+            **common,
             "position_source": POSITION_SOURCE_TRAJECTORY,
             "position_source_label": POSITION_SOURCE_TRAJECTORY_LABEL,
             "osnma_status": row["osnma_status"],
             "auth_sv_count": row["auth_sv_count"],
-            **_public_position(row["latitude"], row["longitude"], row["altitude_m"]),
+            **_location_fields(row, full),
             "track_summary": _public_track_summary(evidence.get("fixes", [])),
+            **({"track": _track_points(evidence.get("fixes", []))} if full else {}),
             "log_sha256": evidence.get("log_sha256"),
             "platform": evidence.get("platform"),
             "app_version": evidence.get("app_version"),
@@ -704,12 +871,13 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
         "csv_code": row["csv_code"],
         "kind": "SINGLE_POSITION",
         "status": _record_status(row, evidence),
-        "demo": _is_demo(evidence, row["session_id"]),
+        "demo": demo,
+        **common,
         "position_source": POSITION_SOURCE_DECLARED,
         "position_source_label": POSITION_SOURCE_DECLARED_LABEL,
         "osnma_status": row["osnma_status"],
         "auth_sv_count": row["auth_sv_count"],
-        **_public_position(row["latitude"], row["longitude"], row["altitude_m"]),
+        **_location_fields(row, full),
         "hdop": pvt.get("hdop"),
         "pdop": pvt.get("pdop"),
         "horizontal_error_m": pvt.get("horizontal_error_m"),
@@ -723,12 +891,27 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
 
 
 @app.get("/api/v1/certificates/{csv_code}/pdf")
-def download_pdf(csv_code: str, request: Request, lang: str = "en") -> Response:
+def download_pdf(
+    csv_code: str, request: Request, lang: str = "en", x_trisat_access: str | None = Header(default=None)
+) -> Response:
     code = csv_code.strip().upper()
     with get_db() as conn:
         row = conn.execute("SELECT * FROM certificates WHERE csv_code = ?", (code,)).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Certificate PDF not found.")
+    if row["status"] == "REVOKED":
+        raise HTTPException(
+            status_code=410,
+            detail=f"This certificate was revoked on {row['revoked_at_utc'] or 'an unrecorded date'}: "
+            f"{row['revocation_reason'] or 'no reason recorded'}. Its PDF is no longer served.",
+        )
+    if not _is_demo(json.loads(row["evidence_json"]), row["session_id"]) and not _has_access(row, x_trisat_access):
+        # Audit F16: the PDF has the exact position and track, so the code alone does not give it
+        raise HTTPException(
+            status_code=403,
+            detail="The PDF needs the certificate's access link: open the page with the QR of the PDF. "
+            "If the certificate has no such QR (issued before 2026-12-21), ask the issuer for an access link.",
+        )
     variant = _get_or_create_variant(row, lang, str(request.base_url))
     if variant["integrity"] != "MATCH":
         # Audit F14: never serve a stored copy that is not the file registered for this variant

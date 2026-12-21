@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import qrcode
+from reportlab.lib.utils import simpleSplit
 from PIL import Image, ImageDraw
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -98,6 +99,8 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "title_demo": "DEMO — NOT A CERTIFICATE",
         "subtitle_demo": "Sample data for testing the verification flow only",
         "badge_demo": "DEMO · SAMPLE DATA",
+        "draft_label": "UNSIGNED DRAFT",
+        "draft_note": "Unsigned draft: no signing certificate was configured when this file was made.",
         "watermark_demo": "DEMO",
         "footer_demo": "Demonstration document with invented sample data. It is not signed and certifies nothing.",
     },
@@ -141,6 +144,8 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "title_demo": "DEMO — NO ES UN CERTIFICADO",
         "subtitle_demo": "Datos de ejemplo solo para probar la verificación",
         "badge_demo": "DEMO · DATOS DE EJEMPLO",
+        "draft_label": "BORRADOR SIN FIRMA",
+        "draft_note": "Borrador sin firma: no había certificado de firma configurado al crear este archivo.",
         "watermark_demo": "DEMO",
         "footer_demo": "Documento de demostración con datos de ejemplo inventados. No está firmado y no certifica nada.",
     },
@@ -184,6 +189,8 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "title_demo": "DÉMO — CE N’EST PAS UN CERTIFICAT",
         "subtitle_demo": "Données d’exemple pour tester la vérification uniquement",
         "badge_demo": "DÉMO · DONNÉES D’EXEMPLE",
+        "draft_label": "BROUILLON NON SIGNÉ",
+        "draft_note": "Brouillon non signé : aucun certificat de signature n’était configuré à la création de ce fichier.",
         "watermark_demo": "DÉMO",
         "footer_demo": "Document de démonstration avec des données d’exemple inventées. Il n’est pas signé et ne certifie rien.",
     },
@@ -227,6 +234,8 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "title_demo": "DEMO — NON È UN CERTIFICATO",
         "subtitle_demo": "Dati di esempio solo per provare la verifica",
         "badge_demo": "DEMO · DATI DI ESEMPIO",
+        "draft_label": "BOZZA NON FIRMATA",
+        "draft_note": "Bozza non firmata: nessun certificato di firma era configurato alla creazione di questo file.",
         "watermark_demo": "DEMO",
         "footer_demo": "Documento dimostrativo con dati di esempio inventati. Non è firmato e non certifica nulla.",
     },
@@ -270,6 +279,8 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "title_demo": "DEMO — NENÍ TO CERTIFIKÁT",
         "subtitle_demo": "Ukázková data pouze pro vyzkoušení ověření",
         "badge_demo": "DEMO · UKÁZKOVÁ DATA",
+        "draft_label": "NEPODEPSANÝ KONCEPT",
+        "draft_note": "Nepodepsaný koncept: při vytvoření souboru nebyl nastaven podpisový certifikát.",
         "watermark_demo": "DEMO",
         "footer_demo": "Ukázkový dokument s vymyšlenými daty. Není podepsán a nic neosvědčuje.",
     },
@@ -401,7 +412,7 @@ def _render_map_image(
 
     if fetched_any:
         draw.rectangle([width_px - 120, height_px - 22, width_px - 6, height_px - 6], fill=(255, 255, 255, 200))
-        draw.text((width_px - 114, height_px - 20), "© OpenStreetMap", fill=(30, 41, 59, 255))
+        draw.text((width_px - 114, height_px - 20), "© OpenStreetMap" if map_tiles_enabled() else "Plain grid", fill=(30, 41, 59, 255))
 
     combined = Image.alpha_composite(cropped, overlay).convert("RGB")
     out = io.BytesIO()
@@ -483,12 +494,23 @@ def _draw_cn0_bars(c: canvas.Canvas, x: float, y: float, width: float, height: f
     c.restoreState()
 
 
+def _draw_draft_label(c: canvas.Canvas, tr: dict[str, str]) -> None:
+    """Audit F03: written in the empty signature frame, so a file without a signature says so itself."""
+    c.setFillColor(colors.HexColor("#B45309"))
+    c.setFont(FONT_BOLD, 11)
+    c.drawCentredString(468, 72, tr["draft_label"])
+    c.setFont(FONT_REG, 6.4)
+    for i, line in enumerate(textwrap.wrap(tr["draft_note"], width=50)[:3]):
+        c.drawCentredString(468, 57 - 9 * i, line)
+
+
 def build_certificate_pdf(
     evidence: dict[str, Any],
     csv_code: str,
     verify_url: str,
     evidence_sha256: str,
     lang: str = "en",
+    draft: bool = False,
 ) -> bytes:
     """Render a full-page A4 certificate PDF with TRISAT logo, map, skyplot, QR (CSV), and OS-NMA evidence."""
     tr = PDF_I18N[normalize_pdf_lang(lang)]
@@ -697,7 +719,7 @@ def build_certificate_pdf(
     c.setFillColor(colors.HexColor("#475569"))
     c.drawString(34, 63, tr["footer_url"])
     c.setFont(FONT_MONO, 6.8)
-    c.drawString(34, 53, verify_url[:62])
+    c.drawString(34, 53, verify_url.split("#")[0][:62])
     c.setFont(FONT_REG, 6.6)
     ly = 40
     for line in textwrap.wrap(tr["footer_demo" if is_demo else "footer_legal"], width=68)[:2]:
@@ -708,6 +730,8 @@ def build_certificate_pdf(
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.setStrokeColor(colors.HexColor("#94A3B8"))
     c.roundRect(375, 28, 186, 68, 4, fill=1, stroke=1)
+    if draft:
+        _draw_draft_label(c, tr)
 
     if is_demo:
         c.saveState()
@@ -897,7 +921,7 @@ def _render_trajectory_map_image(
 
     # Attribution
     draw.rectangle([width_px - 178, height_px - 22, width_px - 6, height_px - 6], fill=(255, 255, 255, 210))
-    draw.text((width_px - 172, height_px - 20), "© OpenStreetMap contributors", fill=(30, 41, 59, 255))
+    draw.text((width_px - 172, height_px - 20), "© OpenStreetMap contributors" if map_tiles_enabled() else "Plain grid, no map tiles", fill=(30, 41, 59, 255))
 
     combined = Image.alpha_composite(canvas_img, overlay).convert("RGB")
     out = io.BytesIO()
@@ -1026,6 +1050,7 @@ def build_trajectory_pdf(
     verify_url: str,
     evidence_sha256: str,
     lang: str = "en",
+    draft: bool = False,
 ) -> bytes:
     """Render a 1-page A4 Trajectory Certificate PDF from a parsed TRISAT session log."""
     qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
@@ -1075,8 +1100,8 @@ def build_trajectory_pdf(
     server_overrides = int(evidence.get("server_overrides", 0))
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
-    c.roundRect(34, 584, 392, 162, 6, fill=1, stroke=1)
-    c.roundRect(436, 584, 125, 162, 6, fill=1, stroke=1)
+    c.roundRect(34, 534, 392, 212, 6, fill=1, stroke=1)
+    c.roundRect(436, 534, 125, 212, 6, fill=1, stroke=1)
 
     c.drawImage(ImageReader(qr_buf), 449.5, 632, width=98, height=98)
     c.setFillColor(colors.HexColor("#0F172A"))
@@ -1106,22 +1131,20 @@ def build_trajectory_pdf(
         ("App / Platform", f"{evidence.get('platform', '-')} (v{evidence.get('app_version', '-')})"),
         ("Log SHA-256", str(evidence.get("log_sha256", "-"))),
     ]
-    ry = 714
+    ry = 716
     for lbl, val in sum_rows:
         c.setFont(FONT_BOLD, 7.2)
         c.setFillColor(colors.HexColor("#475569"))
         c.drawString(44, ry, f"{lbl}:")
-        c.setFont(FONT_MONO if lbl == "Log SHA-256" else FONT_REG, 6.6 if lbl == "Log SHA-256" else 7.0)
+        font, size = (FONT_MONO, 6.6) if lbl == "Log SHA-256" else (FONT_REG, 6.8)
+        c.setFont(font, size)
         c.setFillColor(colors.HexColor("#0F172A"))
-        if lbl == "DSM-KROOT" and len(val) > 64:
-            wrapped = textwrap.wrap(val, width=64)[:2]
-            c.drawString(128, ry, wrapped[0])
-            if len(wrapped) > 1:
-                ry -= 10.0
-                c.drawString(128, ry, wrapped[1])
-        else:
-            c.drawString(128, ry, val[:66])
-        ry -= 13.0
+        # The width of the card decides the lines: nothing about trust may be cut off
+        for n, line in enumerate(simpleSplit(val, font, size, 292)):
+            if n:
+                ry -= 8.6
+            c.drawString(126, ry, line)
+        ry -= 10.9
 
     if has_any_alerts or server_overrides > 0:
         bg_col = "#FEF2F2" if has_prominent else "#FFFBEB"
@@ -1129,27 +1152,27 @@ def build_trajectory_pdf(
         fg_col = "#B91C1C" if has_prominent else "#92400E"
         c.setFillColor(colors.HexColor(bg_col))
         c.setStrokeColor(colors.HexColor(bd_col))
-        c.roundRect(44, 588, 372, 18, 3, fill=1, stroke=1)
+        c.roundRect(44, 538, 372, 18, 3, fill=1, stroke=1)
         c.setFillColor(colors.HexColor(fg_col))
         c.setFont(FONT_BOLD, 6.6)
         if alerts:
             first_al = alerts[0]
             used_txt = "USED IN FIX" if first_al.get("used_in_position") else "not used in any position"
-            al_summary = f"{len(alerts)} alert(s): e.g. {first_al.get('kind')} {first_al.get('prn') or ''} ADKD={first_al.get('adkd') or '-'} at {first_al.get('utc', '')} ({used_txt})"
+            al_summary = f"{len(alerts)} alert(s): e.g. {first_al.get('kind')} {first_al.get('prn') or ''} ADKD={first_al['adkd'] if first_al.get('adkd') is not None else '-'} at {first_al.get('utc', '')} ({used_txt})"
         else:
             al_summary = f"Server overrode {server_overrides} app fix class(es) after independent OSNMA verification."
-        c.drawString(49, 594, al_summary[:82])
+        c.drawString(49, 544, al_summary[:82])
 
     # 3. Map (left) + Skyplot (right) (y = 200..574)
     c.setFillColor(colors.white)
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
-    c.roundRect(34, 200, 294, 374, 6, fill=1, stroke=1)
-    c.roundRect(338, 200, 223, 374, 6, fill=1, stroke=1)
+    c.roundRect(34, 200, 294, 324, 6, fill=1, stroke=1)
+    c.roundRect(338, 200, 223, 324, 6, fill=1, stroke=1)
 
     c.setFillColor(colors.HexColor("#0F172A"))
     c.setFont(FONT_BOLD, 9.8)
-    c.drawString(44, 558, "2. Point Cloud Map (Static Session)" if is_stationary else "2. Trajectory Map (PositionTrust)")
-    c.drawImage(ImageReader(io.BytesIO(map_png)), 42, 228, width=278, height=320, preserveAspectRatio=True)
+    c.drawString(44, 508, "2. Point Cloud Map (Static Session)" if is_stationary else "2. Trajectory Map (PositionTrust)")
+    c.drawImage(ImageReader(io.BytesIO(map_png)), 42, 228, width=278, height=272, preserveAspectRatio=True)
 
     # Map legend at bottom of map card
     c.setFont(FONT_REG, 6.5)
@@ -1164,8 +1187,8 @@ def build_trajectory_pdf(
 
     c.setFillColor(colors.HexColor("#0F172A"))
     c.setFont(FONT_BOLD, 9.8)
-    c.drawString(348, 558, "3. Galileo Skyplot (Broadcast I/NAV)")
-    _draw_trajectory_skyplot(c, 449.5, 404, 88, evidence.get("sky_tracks", {}), evidence.get("authenticated_svs_used", []))
+    c.drawString(348, 508, "3. Galileo Skyplot (Broadcast I/NAV)")
+    _draw_trajectory_skyplot(c, 449.5, 362, 88, evidence.get("sky_tracks", {}), evidence.get("authenticated_svs_used", []))
     c.setFont(FONT_REG, 6.5)
     c.setFillColor(colors.HexColor("#475569"))
     c.drawCentredString(449.5, 212, "Green = used in authenticated fixes · Grey = broadcast track")
@@ -1199,11 +1222,13 @@ def build_trajectory_pdf(
         ly -= 9
     c.setFont(FONT_MONO, 6.5)
     c.setFillColor(colors.HexColor("#475569"))
-    c.drawString(34, 40, verify_url[:62])
+    c.drawString(34, 40, verify_url.split("#")[0][:62])
 
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.setStrokeColor(colors.HexColor("#94A3B8"))
     c.roundRect(375, 28, 186, 68, 4, fill=1, stroke=1)
+    if draft:
+        _draw_draft_label(c, PDF_I18N[normalize_pdf_lang(lang)])
 
     c.showPage()
     c.save()
@@ -1258,6 +1283,10 @@ def describe_signature(sig_info: dict[str, Any], pdf_bytes: bytes | None = None)
     return f"Signed PDF ({subfilter}, {timestamp}). {SIGNATURE_NOT_VALIDATED}"
 
 
+def signer_configured(p12_path: str | None) -> bool:
+    return bool(p12_path) and Path(p12_path).exists()
+
+
 def sign_pdf_pades(
     pdf_bytes: bytes,
     p12_path: str | None = None,
@@ -1269,7 +1298,7 @@ def sign_pdf_pades(
     The CMS signature uses /SubFilter /ETSI.CAdES.detached, the PAdES form, aiming at PAdES B-B (B-T with a
     timestamp). The profile is a target, not a result: it is recorded as not validated (audit F15).
     """
-    if not p12_path or not Path(p12_path).exists():
+    if not signer_configured(p12_path):
         return pdf_bytes, {
             "signed": False,
             "mode": "UNSIGNED_PREVIEW",

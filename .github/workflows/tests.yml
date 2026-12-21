@@ -59,6 +59,7 @@ jobs:
           npm run build
           node --check static/app.js
           node --check static/i18n.js
+          node --test tests/verify_page.test.cjs
 
   dotnet-linux:
     name: .NET core and Linux app

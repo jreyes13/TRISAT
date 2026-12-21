@@ -17,12 +17,21 @@
   const trajFileInput = document.getElementById("trajFileInput");
   const trajAlertBanner = document.getElementById("trajAlertBanner");
   const verifyProvenanceNote = document.getElementById("verifyProvenanceNote");
+  const accessNote = document.getElementById("accessNote");
+  const revocationNote = document.getElementById("revocationNote");
 
   let currentLang = "es";
   let currentRecord = null;
   let verifyMap = null;
   let verifyMapLayer = null;
   let pendingMapData = null;
+  // Audit F16: access tokens by code, from the QR address (#k=...) or from the answer to an upload made on this page.
+  // The part after '#' is never sent by the browser; the token only travels in a header.
+  const accessTokens = {};
+  function accessHeaders(csv) {
+    const token = accessTokens[String(csv || "").trim().toUpperCase()];
+    return token ? { "X-TRISAT-Access": token } : {};
+  }
   const verifyMapEl = document.getElementById("verifyMap");
   const showMapBtn = document.getElementById("showMapBtn");
 
@@ -39,6 +48,7 @@
     showMapBtn.classList.add("hidden");
     const lat = data.latitude;
     const lon = data.longitude;
+    const exact = data.location_detail === "full";
     if (!verifyMap) {
       verifyMap = L.map("verifyMap");
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -49,7 +59,18 @@
     } else {
       verifyMapLayer.clearLayers();
     }
-    verifyMap.setView([lat, lon], 13); // a circle needs a map view before it has bounds
+    verifyMap.setView([lat, lon], exact ? 17 : 13); // a circle needs a map view before it has bounds
+    if (exact) {
+      const track = (data.track || []).length ? data.track : [{ lat, lon }];
+      const points = track.map((f) => L.circleMarker([f.lat, f.lon], {
+        radius: track.length > 1 ? 4 : 8,
+        color: f.cls && f.cls !== "authenticated" ? "#f59e0b" : "#10b981",
+        weight: 2
+      }).addTo(verifyMapLayer));
+      if (points.length > 1) verifyMap.fitBounds(L.latLngBounds(track.map((f) => [f.lat, f.lon])), { padding: [16, 16], maxZoom: 18 });
+      setTimeout(() => verifyMap.invalidateSize(), 80);
+      return;
+    }
     const area = L.circle([lat, lon], {
       radius: approxAreaRadiusM(data),
       color: "#0284c7",
@@ -63,6 +84,10 @@
 
   function locationText(data) {
     if (typeof data.latitude !== "number") return "-";
+    if (data.location_detail === "full") {
+      const altitude = data.altitude_m != null ? ` (${Number(data.altitude_m).toFixed(1)} m)` : "";
+      return `${data.latitude.toFixed(6)}, ${data.longitude.toFixed(6)}${altitude}. ${data.location_note || ""}`;
+    }
     const alt = data.altitude_m != null ? ` (about ${data.altitude_m} m)` : "";
     return `About ${data.latitude.toFixed(2)}, ${data.longitude.toFixed(2)}${alt}. ${data.location_note || ""}`;
   }
@@ -70,7 +95,7 @@
   function trackText(data) {
     const t = data.track_summary;
     if (!t || !t.fix_count) return "-";
-    return `${t.fix_count} fixes within about ${t.extent_m ?? 0} m; the track is only in the issued PDF`;
+    return `${t.fix_count} fixes within about ${t.extent_m ?? 0} m; ${data.location_detail === "full" ? "shown on the map" : "the track needs the QR of the PDF"}`;
   }
   // Only the newest lookup may update the page: older responses are cancelled or ignored.
   let lookupSeq = 0;
@@ -138,16 +163,27 @@
     return parts.join("; ");
   }
 
+  // Audit F03: a registered document without a signature is a draft, not an issued certificate
+  function isDraft(record) {
+    return record.document_state === "draft" || !!(record.signature && record.signature.signed === false);
+  }
+
+  function revocationText(record) {
+    return t("note_revoked")
+      .replace("{date}", record.revoked_at_utc || t("not_recorded"))
+      .replace("{reason}", record.revocation_reason || t("not_recorded"));
+  }
+
   function statusText(record) {
     if (record.status === "DEMO" || record.demo) return t("status_demo");
-    if (record.status !== "VALID") return t("status_revoked");
-    if (record.signature && record.signature.signed === false) return t("status_unsigned");
+    if (record.status !== "VALID") return record.revoked_at_utc ? `${t("status_revoked")} · ${record.revoked_at_utc}` : t("status_revoked");
+    if (isDraft(record)) return t("status_unsigned");
     return t("status_valid");
   }
 
   function applyStatusBadge(record) {
     const isValid = record.status === "VALID" && !record.demo;
-    const signed = !(record.signature && record.signature.signed === false);
+    const signed = !isDraft(record);
     statusBadge.textContent = statusText(record);
     statusBadge.classList.toggle("revoked", record.status !== "VALID" && record.status !== "DEMO" && !record.demo);
     statusBadge.classList.toggle("demo", record.status === "DEMO" || !!record.demo || (isValid && !signed));
@@ -258,25 +294,31 @@
     return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
-  async function lookupCsv(csv) {
-    const seq = ++lookupSeq;
+  // Nothing of the previous record may stay on screen, and an answer still on its way is dropped.
+  function clearRecord() {
+    lookupSeq += 1;
     if (lookupController) lookupController.abort();
-    const controller = new AbortController();
-    lookupController = controller;
-    const isCurrent = () => seq === lookupSeq;
-
-    // Nothing of the previous record may stay on screen while the new one loads.
+    lookupController = null;
     currentRecord = null;
+    pendingMapData = null;
     verifyError.classList.add("hidden");
     verifyResult.classList.add("hidden");
     fileHashResult.classList.add("hidden");
     pdfFileInput.value = "";
     downloadPdfLink.removeAttribute("href");
+  }
+
+  async function lookupCsv(csv) {
+    clearRecord();
+    const seq = lookupSeq;
+    const controller = new AbortController();
+    lookupController = controller;
+    const isCurrent = () => seq === lookupSeq;
 
     let data;
     try {
       const res = await fetchWithTimeout(
-        `/api/v1/verify/${encodeURIComponent(csv.trim())}?lang=${pdfLang()}`, {}, LOOKUP_TIMEOUT_MS, controller.signal
+        `/api/v1/verify/${encodeURIComponent(csv.trim())}?lang=${pdfLang()}`, { headers: accessHeaders(csv) }, LOOKUP_TIMEOUT_MS, controller.signal
       );
       if (!isCurrent()) return;
       if (!res.ok) {
@@ -300,10 +342,21 @@
 
     currentRecord = data;
     applyStatusBadge(data);
-    downloadPdfLink.href = data.pdf_url;
+    const canDownload = data.pdf_access !== false && (data.status === "VALID" || data.status === "DEMO");
+    if (canDownload) downloadPdfLink.href = data.pdf_url;
+    downloadPdfLink.classList.toggle("hidden", !canDownload);
+    if (accessNote) {
+      const reduced = data.pdf_access === false && data.status !== "REVOKED";
+      accessNote.textContent = reduced ? t(data.access_token_rejected ? "access_rejected" : "access_reduced") : "";
+      accessNote.classList.toggle("hidden", !reduced);
+    }
 
     if (trajAlertBanner) trajAlertBanner.classList.add("hidden");
     if (verifyProvenanceNote) verifyProvenanceNote.classList.add("hidden");
+    if (revocationNote) {
+      revocationNote.textContent = data.status === "REVOKED" ? revocationText(data) : "";
+      revocationNote.classList.toggle("hidden", data.status !== "REVOKED");
+    }
 
     const isTrajectory = data.kind === "TRAJECTORY";
     if (isTrajectory) {
@@ -440,6 +493,32 @@
     verifySkyplot.innerHTML = parts.join("");
   }
 
+  // Audit F01: once the code in the field is another one, the record on screen no longer belongs to it
+  csvInput.addEventListener("input", () => {
+    if (currentRecord && csvInput.value.trim().toUpperCase() !== String(currentRecord.csv_code).toUpperCase()) clearRecord();
+  });
+
+  // Audit F16: the PDF has the exact position, so the download carries the access token in a header
+  downloadPdfLink.addEventListener("click", async (e) => {
+    const record = currentRecord;
+    if (!record || !accessHeaders(record.csv_code)["X-TRISAT-Access"]) return; // demos: a plain link
+    e.preventDefault();
+    try {
+      const res = await fetchWithTimeout(record.pdf_url, { headers: accessHeaders(record.csv_code) }, LOOKUP_TIMEOUT_MS);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `TRISAT_Certificate_${record.csv_code}_${record.pdf_lang || "en"}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      if (currentRecord !== record) return;
+      verifyError.textContent = err.name === "TimeoutError" ? t("lookup_timeout") : err.message;
+      verifyError.classList.remove("hidden");
+    }
+  });
+
   verifyForm.addEventListener("submit", (e) => {
     e.preventDefault();
     if (csvInput.value.trim()) lookupCsv(csvInput.value);
@@ -511,7 +590,8 @@
       return;
     }
     const data = await res.json();
-    if (dropStatus) dropStatus.textContent = `${data.status === "DEMO" ? "Demo" : "Issued"}: ${data.csv_code}`;
+    if (data.access_token) accessTokens[data.csv_code] = data.access_token;
+    if (dropStatus) dropStatus.textContent = `${data.document_state === "draft" ? "Registered (unsigned draft)" : "Issued"}: ${data.csv_code}`;
     csvInput.value = data.csv_code;
     await lookupCsv(data.csv_code);
   }
@@ -527,11 +607,16 @@
     if (dropStatus) dropStatus.textContent = t("upload_checking");
     try {
       const digest = await sha256Hex(bytes);
-      const res = await fetchWithTimeout(`/api/v1/certificates/by-log/${digest}`, {}, LOOKUP_TIMEOUT_MS);
+      // Proves that this page has the log itself: its plain hash is public on every trajectory record
+      const proof = await sha256Hex(await new Blob(["TRISAT-log-holder\n", bytes]).arrayBuffer());
+      const res = await fetchWithTimeout(
+        `/api/v1/certificates/by-log/${digest}`, { headers: { "X-TRISAT-Log-Proof": proof } }, LOOKUP_TIMEOUT_MS
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const found = (await res.json()).certificates || [];
       if (found.length > 0) {
         const last = found[found.length - 1];
+        if (last.access_token) accessTokens[last.csv_code] = last.access_token;
         if (dropStatus) dropStatus.textContent = t("upload_found_existing").replace("{code}", last.csv_code);
         csvInput.value = last.csv_code;
         await lookupCsv(last.csv_code);
@@ -597,6 +682,8 @@
   const queryCsv = new URLSearchParams(window.location.search).get("csv");
   const initialCsv = (pathMatch && pathMatch[1]) || queryCsv;
   if (initialCsv) {
+    const token = new URLSearchParams((window.location.hash || "").replace(/^#/, "")).get("k");
+    if (token) accessTokens[initialCsv.toUpperCase()] = token;
     csvInput.value = initialCsv;
     lookupCsv(initialCsv);
   }
