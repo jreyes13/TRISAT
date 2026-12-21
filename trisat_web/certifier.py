@@ -91,6 +91,14 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "footer_hash": "Evidence SHA-256:",
         "footer_url": "Verify online at:",
         "footer_legal": "TRISAT is the authoritative source of truth for CSV verification. eIDAS PAdES seal protects document integrity.",
+        "title_declared": "Declared Position Record",
+        "subtitle_declared": "Position declared by the client · not re-verified by the server",
+        "badge_declared": "DECLARED BY CLIENT",
+        "title_demo": "DEMO — NOT A CERTIFICATE",
+        "subtitle_demo": "Sample data for testing the verification flow only",
+        "badge_demo": "DEMO · SAMPLE DATA",
+        "watermark_demo": "DEMO",
+        "footer_demo": "Demonstration document with invented sample data. It is not signed and certifies nothing.",
     },
     "es": {
         "title": "Certificado de Posición Autenticada",
@@ -126,6 +134,14 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "footer_hash": "SHA-256 Evidencia:",
         "footer_url": "Verificar online en:",
         "footer_legal": "TRISAT es la fuente autoritativa para la verificación CSV. El sello eIDAS PAdES protege la integridad del PDF.",
+        "title_declared": "Registro de posición declarada",
+        "subtitle_declared": "Posición declarada por el cliente · no verificada de nuevo por el servidor",
+        "badge_declared": "DECLARADA POR EL CLIENTE",
+        "title_demo": "DEMO — NO ES UN CERTIFICADO",
+        "subtitle_demo": "Datos de ejemplo solo para probar la verificación",
+        "badge_demo": "DEMO · DATOS DE EJEMPLO",
+        "watermark_demo": "DEMO",
+        "footer_demo": "Documento de demostración con datos de ejemplo inventados. No está firmado y no certifica nada.",
     },
     "fr": {
         "title": "Certificat de Position Authentifiée",
@@ -161,6 +177,14 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "footer_hash": "SHA-256 Preuve :",
         "footer_url": "Vérifier en ligne :",
         "footer_legal": "TRISAT est la source de vérité pour la vérification CSV. Le cachet eIDAS PAdES protège l'intégrité du PDF.",
+        "title_declared": "Relevé de position déclarée",
+        "subtitle_declared": "Position déclarée par le client · non revérifiée par le serveur",
+        "badge_declared": "DÉCLARÉE PAR LE CLIENT",
+        "title_demo": "DÉMO — CE N’EST PAS UN CERTIFICAT",
+        "subtitle_demo": "Données d’exemple pour tester la vérification uniquement",
+        "badge_demo": "DÉMO · DONNÉES D’EXEMPLE",
+        "watermark_demo": "DÉMO",
+        "footer_demo": "Document de démonstration avec des données d’exemple inventées. Il n’est pas signé et ne certifie rien.",
     },
     "it": {
         "title": "Certificato di Posizione Autenticata",
@@ -196,6 +220,14 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "footer_hash": "SHA-256 Prova:",
         "footer_url": "Verifica online su:",
         "footer_legal": "TRISAT è la fonte autorevole per la verifica CSV. Il sigillo eIDAS PAdES protegge l'integrità del PDF.",
+        "title_declared": "Registro di posizione dichiarata",
+        "subtitle_declared": "Posizione dichiarata dal client · non riverificata dal server",
+        "badge_declared": "DICHIARATA DAL CLIENT",
+        "title_demo": "DEMO — NON È UN CERTIFICATO",
+        "subtitle_demo": "Dati di esempio solo per provare la verifica",
+        "badge_demo": "DEMO · DATI DI ESEMPIO",
+        "watermark_demo": "DEMO",
+        "footer_demo": "Documento dimostrativo con dati di esempio inventati. Non è firmato e non certifica nulla.",
     },
     "cs": {
         "title": "Certifikát autentizované polohy",
@@ -231,6 +263,14 @@ PDF_I18N: dict[str, dict[str, str]] = {
         "footer_hash": "SHA-256 důkazu:",
         "footer_url": "Ověřit online na:",
         "footer_legal": "TRISAT je autoritativním zdrojem pro ověření CSV. Pečeť eIDAS PAdES chrání integritu PDF.",
+        "title_declared": "Záznam deklarované polohy",
+        "subtitle_declared": "Poloha deklarovaná klientem · server ji znovu neověřil",
+        "badge_declared": "DEKLAROVÁNO KLIENTEM",
+        "title_demo": "DEMO — NENÍ TO CERTIFIKÁT",
+        "subtitle_demo": "Ukázková data pouze pro vyzkoušení ověření",
+        "badge_demo": "DEMO · UKÁZKOVÁ DATA",
+        "watermark_demo": "DEMO",
+        "footer_demo": "Ukázkový dokument s vymyšlenými daty. Není podepsán a nic neosvědčuje.",
     },
 }
 
@@ -489,19 +529,23 @@ def build_certificate_pdf(
         )
 
     text_x = 158
+    # A single position is always declared by the client: the server never received the
+    # measurements. A demo carries invented data and must never read as a certificate.
+    is_demo = bool(evidence.get("demo"))
+    mode = "demo" if is_demo else "declared"
     c.setFillColor(colors.white)
     c.setFont(FONT_BOLD, 15.5)
-    c.drawString(text_x, height - 38, tr["title"])
+    c.drawString(text_x, height - 38, tr[f"title_{mode}"])
     c.setFont(FONT_REG, 9)
     c.setFillColor(colors.HexColor("#94A3B8"))
-    c.drawString(text_x, height - 54, tr["subtitle"])
+    c.drawString(text_x, height - 54, tr[f"subtitle_{mode}"])
 
     # Status pill in header
-    c.setFillColor(colors.HexColor("#10B981"))
+    c.setFillColor(colors.HexColor("#F59E0B" if is_demo else "#94A3B8"))
     c.roundRect(text_x, height - 76, 138, 16, 4, fill=1, stroke=0)
-    c.setFillColor(colors.HexColor("#042F2E"))
+    c.setFillColor(colors.HexColor("#0F172A"))
     c.setFont(FONT_BOLD, 7.5)
-    c.drawCentredString(text_x + 69, height - 71, tr["badge_auth"])
+    c.drawCentredString(text_x + 69, height - 71, tr[f"badge_{mode}"])
 
     c.setFillColor(colors.HexColor("#38BDF8"))
     c.setFont(FONT_BOLD, 9)
@@ -639,7 +683,7 @@ def build_certificate_pdf(
     c.drawString(34, 53, verify_url[:62])
     c.setFont(FONT_REG, 6.6)
     ly = 40
-    for line in textwrap.wrap(tr["footer_legal"], width=68)[:2]:
+    for line in textwrap.wrap(tr["footer_demo" if is_demo else "footer_legal"], width=68)[:2]:
         c.drawString(34, ly, line)
         ly -= 9
 
@@ -647,6 +691,15 @@ def build_certificate_pdf(
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.setStrokeColor(colors.HexColor("#94A3B8"))
     c.roundRect(375, 28, 186, 68, 4, fill=1, stroke=1)
+
+    if is_demo:
+        c.saveState()
+        c.setFillColor(colors.Color(0.96, 0.62, 0.04, alpha=0.22))
+        c.setFont(FONT_BOLD, 120)
+        c.translate(width / 2, height / 2)
+        c.rotate(35)
+        c.drawCentredString(0, -40, tr["watermark_demo"])
+        c.restoreState()
 
     c.showPage()
     c.save()

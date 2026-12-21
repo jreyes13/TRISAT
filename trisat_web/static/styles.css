@@ -212,6 +212,13 @@ h3 { font-size: 1.05rem; margin: 0 0 8px; color: var(--heading); }
   border-color: rgba(239, 68, 68, 0.35);
 }
 
+/* Demo documents and unsigned previews: never the green "valid" look */
+.status-badge.demo {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

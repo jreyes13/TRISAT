@@ -22,6 +22,33 @@
   let currentRecord = null;
   let verifyMap = null;
   let verifyMapLayer = null;
+  // Only the newest lookup may update the page: older responses are cancelled or ignored.
+  let lookupSeq = 0;
+  let lookupController = null;
+
+  function esc(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function statusText(record) {
+    if (record.status === "DEMO" || record.demo) return t("status_demo");
+    if (record.status !== "VALID") return t("status_revoked");
+    if (record.signature && record.signature.signed === false) return t("status_unsigned");
+    return t("status_valid");
+  }
+
+  function applyStatusBadge(record) {
+    const isValid = record.status === "VALID" && !record.demo;
+    const signed = !(record.signature && record.signature.signed === false);
+    statusBadge.textContent = statusText(record);
+    statusBadge.classList.toggle("revoked", record.status !== "VALID" && record.status !== "DEMO" && !record.demo);
+    statusBadge.classList.toggle("demo", record.status === "DEMO" || !!record.demo || (isValid && !signed));
+  }
 
   function applyTheme(theme) {
     const tTheme = theme === "light" ? "light" : "dark";
@@ -59,9 +86,7 @@
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
       el.placeholder = t(el.getAttribute("data-i18n-placeholder"));
     });
-    if (currentRecord) {
-      statusBadge.textContent = currentRecord.status === "VALID" ? t("status_valid") : t("status_revoked");
-    }
+    if (currentRecord) applyStatusBadge(currentRecord);
   }
 
   // Populate 24 EU languages
@@ -88,23 +113,48 @@
   });
 
   async function lookupCsv(csv) {
+    const seq = ++lookupSeq;
+    if (lookupController) lookupController.abort();
+    const controller = new AbortController();
+    lookupController = controller;
+    const isCurrent = () => seq === lookupSeq;
+
+    // Nothing of the previous record may stay on screen while the new one loads.
+    currentRecord = null;
     verifyError.classList.add("hidden");
     verifyResult.classList.add("hidden");
     fileHashResult.classList.add("hidden");
     pdfFileInput.value = "";
+    downloadPdfLink.removeAttribute("href");
 
-    const res = await fetch(`/api/v1/verify/${encodeURIComponent(csv.trim())}?lang=${pdfLang()}`);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: "Not found" }));
-      verifyError.textContent = err.detail || "Certificate not found";
+    let data;
+    try {
+      const res = await fetch(`/api/v1/verify/${encodeURIComponent(csv.trim())}?lang=${pdfLang()}`, {
+        signal: controller.signal
+      });
+      if (!isCurrent()) return;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: "Not found" }));
+        if (!isCurrent()) return;
+        verifyError.textContent = err.detail || "Certificate not found";
+        verifyError.classList.remove("hidden");
+        return;
+      }
+      data = await res.json();
+    } catch (e) {
+      if (!isCurrent() || e.name === "AbortError") return;
+      verifyError.textContent = t("lookup_network_error");
       verifyError.classList.remove("hidden");
       return;
+    } finally {
+      if (isCurrent()) lookupController = null;
     }
+    if (!isCurrent()) return;
+    // A response for another code than the one asked for is never shown.
+    if (String(data.csv_code || "").toUpperCase() !== csv.trim().toUpperCase()) return;
 
-    const data = await res.json();
     currentRecord = data;
-    statusBadge.textContent = data.status === "VALID" ? t("status_valid") : t("status_revoked");
-    statusBadge.classList.toggle("revoked", data.status !== "VALID");
+    applyStatusBadge(data);
     downloadPdfLink.href = data.pdf_url;
 
     if (trajAlertBanner) trajAlertBanner.classList.add("hidden");
@@ -120,9 +170,12 @@
       }
       if (verifyProvenanceNote) {
         const ov = data.server_overrides > 0 ? ` Server overrode ${data.server_overrides} app fix class(es) after independent OSNMA verification.` : "";
-        verifyProvenanceNote.textContent = "Position computed only from Galileo satellites whose navigation data was authenticated by OSNMA. Pseudoranges are not cryptographically protected. Server re-verified OSNMA from [INAV] pages with local EUSPA Public Key & Merkle root." + ov;
+        verifyProvenanceNote.textContent = t("note_trajectory") + ov;
         verifyProvenanceNote.classList.remove("hidden");
       }
+    } else if (verifyProvenanceNote) {
+      verifyProvenanceNote.textContent = data.demo || data.status === "DEMO" ? t("note_demo") : t("note_declared");
+      verifyProvenanceNote.classList.remove("hidden");
     }
 
     const fields = isTrajectory
@@ -135,6 +188,8 @@
           ["DSM-KROOT", `Verified=${data.kroot_verified} (PKID ${data.kroot_pkid ?? "-"}; ${data.kroot_source_label || "assembled from broadcast pages"})`],
           ["OSNMA Events", `Tags OK=${data.tags_authenticated} | TagFailed=${data.tags_failed} | KrootRej=${data.kroot_rejected} | TeslaRej=${data.tesla_keys_rejected}`],
           ["App / Platform", `${data.platform || "-"} (v${data.app_version || "-"})`],
+          ["Position Source", "Log coordinates; navigation data re-verified by the server"],
+          ["Signature Mode", data.signature?.mode || "UNKNOWN"],
           ["Log SHA-256", data.log_sha256],
           ["PDF SHA-256", data.pdf_sha256]
         ]
@@ -145,12 +200,13 @@
           ["OS-NMA", `${data.osnma_status} (${data.auth_sv_count} SVs)`],
           ["Position", `${data.latitude}, ${data.longitude} (${data.altitude_m ?? "-"} m)`],
           ["GST (WN / TOW)", `${data.gst_wn} / ${data.gst_tow}`],
+          ["Position Source", data.demo || data.status === "DEMO" ? "Demo sample data" : "Declared by the client (not re-verified)"],
           ["Signature Mode", data.signature?.mode || "UNKNOWN"],
           ["PDF SHA-256", data.pdf_sha256]
         ];
 
     metaGrid.innerHTML = fields
-      .map(([k, v]) => `<div class="meta-item"><dt>${k}</dt><dd>${v}</dd></div>`)
+      .map(([k, v]) => `<div class="meta-item"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`)
       .join("");
 
     verifyResult.classList.remove("hidden");
@@ -211,7 +267,7 @@
           weight: 2
         }).addTo(verifyMapLayer);
         L.marker([lat, lon])
-          .bindPopup(`<b>${data.csv_code}</b><br/>${lat.toFixed(6)}, ${lon.toFixed(6)}<br/>±${errM.toFixed(1)} m (est.)`)
+          .bindPopup(`<b>${esc(data.csv_code)}</b><br/>${lat.toFixed(6)}, ${lon.toFixed(6)}<br/>±${Number(errM).toFixed(1)} m (est.)`)
           .addTo(verifyMapLayer);
       }
       setTimeout(() => verifyMap.invalidateSize(), 80);
@@ -253,7 +309,7 @@
       parts.push(`<path d="${dAttr}" fill="none" stroke="${col}" stroke-width="${isUsed ? 2.2 : 1.2}" opacity="${isUsed ? 0.95 : 0.6}"/>`);
       const last = coords[coords.length - 1];
       parts.push(`<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="${isUsed ? 5.5 : 3.5}" fill="${col}" stroke="#fff" stroke-width="1.2"/>`);
-      parts.push(`<text x="${last[0].toFixed(1)}" y="${(last[1] - 8).toFixed(1)}" text-anchor="middle" fill="${isUsed ? "var(--heading)" : "var(--muted)"}" font-size="9.5" font-weight="700">${prn}</text>`);
+      parts.push(`<text x="${last[0].toFixed(1)}" y="${(last[1] - 8).toFixed(1)}" text-anchor="middle" fill="${isUsed ? "var(--heading)" : "var(--muted)"}" font-size="9.5" font-weight="700">${esc(prn)}</text>`);
     });
     verifySkyplot.innerHTML = parts.join("");
   }
@@ -275,14 +331,14 @@
     const n = Math.max(1, satellites.length);
     satellites.slice(0, 12).forEach((sv, idx) => {
       const hasAngles = sv.elevation_deg != null && sv.azimuth_deg != null;
-      const el = hasAngles ? Math.max(0, Math.min(90, Number(sv.elevation_deg))) : (38 + (idx % 3) * 14);
+      const el = hasAngles ? Math.max(0, Math.min(90, Number(sv.elevation_deg) || 0)) : (38 + (idx % 3) * 14);
       const az = (hasAngles ? Number(sv.azimuth_deg) : (idx * (360 / n) + 25)) * Math.PI / 180;
       const dist = r * (1 - el / 90);
       const sx = cx + dist * Math.sin(az);
       const sy = cy - dist * Math.cos(az);
       const fill = sv.mac_verified ? "var(--emerald)" : "var(--muted)";
-      const title = `${sv.prn}${hasAngles ? ` · El ${el.toFixed(0)}° Az ${((az * 180 / Math.PI) % 360).toFixed(0)}°` : ""}${sv.cn0_dbhz != null ? ` · ${sv.cn0_dbhz} dB-Hz` : ""}`;
-      parts.push(`<g><title>${title}</title><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7" fill="${fill}" stroke="#ffffff" stroke-width="1.5"/><text x="${sx.toFixed(1)}" y="${(sy - 10).toFixed(1)}" text-anchor="middle" fill="var(--heading)" font-size="10" font-weight="700">${sv.prn}</text></g>`);
+      const title = `${esc(sv.prn)}${hasAngles ? ` · El ${el.toFixed(0)}° Az ${((az * 180 / Math.PI) % 360).toFixed(0)}°` : ""}${sv.cn0_dbhz != null ? ` · ${esc(sv.cn0_dbhz)} dB-Hz` : ""}`;
+      parts.push(`<g><title>${title}</title><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7" fill="${fill}" stroke="#ffffff" stroke-width="1.5"/><text x="${sx.toFixed(1)}" y="${(sy - 10).toFixed(1)}" text-anchor="middle" fill="var(--heading)" font-size="10" font-weight="700">${esc(sv.prn)}</text></g>`);
     });
     verifySkyplot.innerHTML = parts.join("");
   }
@@ -340,7 +396,7 @@
       return;
     }
     const data = await res.json();
-    if (dropStatus) dropStatus.textContent = `Certified: ${data.csv_code}`;
+    if (dropStatus) dropStatus.textContent = `${data.status === "DEMO" ? "Demo" : "Issued"}: ${data.csv_code}`;
     csvInput.value = data.csv_code;
     await lookupCsv(data.csv_code);
   }

@@ -9,6 +9,29 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Certifier: audit P0 fixes (F01, F02, F03), stored XSS on /verify
+
+Requested by the maintainer after the external functional audit (local only, `audit/`, revision `bde3ca5`). Antigravity owns the certifier; these are scoped fixes, please review.
+
+- **`POST /api/v1/certify` (F02).** It accepted any JSON and stored a `VALID` record with the client's coordinates and satellite count; the server re-verifies nothing. Now:
+  - disabled (403) unless `TRISAT_CERTIFY_API_KEY` is set; with it, the `X-TRISAT-Key` header must match (401, constant-time compare);
+  - a `session_id` starting with `trisat_demo_` is refused (422);
+  - evidence, API and PDF say `position_source: declared_by_client`; the PDF title is "Declared Position Record", subtitle "Position declared by the client · not re-verified by the server", grey "DECLARED BY CLIENT" badge (EN/ES/FR/IT/CS).
+- **Demo (F03).** Status `DEMO`, signature mode `DEMO_UNSIGNED`: `_render_and_sign_pdf` never calls the signer for a demo, even with `TRISAT_P12_PATH` set. PDF: "DEMO — NOT A CERTIFICATE", amber badge, diagonal DEMO watermark, demo footer. Older demo rows (stored `VALID`, `session_id` `trisat_demo_*`) are reported as `DEMO` and served a freshly labelled `*_demo.pdf`.
+- **Trajectory.** Evidence and API add `position_source: log_coordinates_navigation_reverified` with a label saying the coordinates come from the log and were not recomputed (audit B5-01).
+- **Language variants (F13, partly).** Each `{code}_{lang}.pdf` gets a `{code}_{lang}.sig.json` with the signature details of that exact file; lookups return those instead of the original issuance's.
+- **`/verify` page (F01).** Each lookup gets a sequence number and an `AbortController`; older responses are dropped, the previous record is cleared while loading, and a response for another code is ignored. Network errors show a message (part of F29). Badge: `DEMO — NOT A CERTIFICATE` or `REGISTERED · UNSIGNED PREVIEW` (amber) instead of "VALID CERTIFICATE". New "Position Source" row and provenance note for every kind.
+- **Stored XSS (not in the audit).** `metaGrid`, the skyplot and the map popup put client-supplied values (`session_id`, `prn`) into `innerHTML`; with the open `/api/v1/certify` anyone could plant script on `trisat.jreyes13.net/verify/<code>`. All values are now escaped.
+- `TRISAT_DATA_DIR` (optional) moves the database and PDFs; tests use a temporary one.
+- **Verified:**
+  - `unittest` 14 tests pass (7 new in `tests/test_server_issuance.py`); the 7 new ones fail against the previous `server.py`/`certifier.py`.
+  - Local server in the browser pane: the audit's race (hold A, look up revoked B, release A) now stays on B (badge REVOKED, B's PDF link); a `session_id` of `<img src=x onerror=…>` renders as text and does not run; the demo button shows the amber DEMO badge and `DEMO_UNSIGNED`; demo (ES) and declared (EN) PDFs rendered and checked by eye.
+- **Not verified / not done:**
+  - **Not deployed.** Production still runs the old code and is still open (see `WEBSITE_GUIDE.md` §7 item 7). Redeploy needs the maintainer's go-ahead.
+  - Only EN and ES texts for the new web strings; the other 22 languages fall back to English. The old `cta_demo` translations in other languages still say "demo certificate".
+  - The drop zone still sends `.json` files to `/api/v1/certify`; on production after redeploy that shows the 403 message.
+  - Audit F05/F07–F16 (redundancy, 300 s window, PDOP, PAdES profile, revocation flow, public fields) are untouched.
+
 ### 2026-12-21 · Claude Code · Windows Cockpit tab and themes (step 2 of the desktop port)
 
 - **What changed:** `trisat_win/Trisat.Win` now matches Linux. Tabs Cockpit · Signal · Threats · SDR & SBF Tools · Settings. Cockpit tab (`MainWindow.xaml`): map with a Night dimming layer, position, DOP; speed and signal ring (`Controls/SpeedSignalRingControl.cs`, WPF port of the Linux control), OSNMA start lights card, constellation matrix; square sky plot (`Controls/SquareSideConverter.cs`); five tiles. View model: RMC speed and course, last receiver fix time, GST RMS, `RefreshCockpit` (same rules as Linux: no lamps for simulated data, STANDBY for TLE and device location; lamp logic in `Trisat.Core/Models/AuthenticationLights.cs`). Themes: `TrisatThemes.cs` swaps `Themes/Palette.Dark|Day|Night.xaml` (same keys and values as Linux) at run time; Auto reads `AppsUseLightTheme` and follows Windows changes; choice saved in `%APPDATA%\trisat\theme`; the title bar is light only in Day. Every fixed colour in `MainWindow.xaml` and `Themes/DarkAerospaceTheme.xaml` is now a palette key used with `DynamicResource`. `OsnmaBadgePalette` reads the palette; sky plot and signal bars redraw on theme change (red constellation colours in Night). `docs/WINDOWS_GUIDE.md` and `docs/LINUX_GUIDE.md`: status boxes and tab names.

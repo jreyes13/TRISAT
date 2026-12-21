@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import sqlite3
@@ -10,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -27,8 +28,27 @@ from trajectory import parse_trajectory_log
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-STORAGE_DIR = BASE_DIR / "issued_pdfs"
-DB_PATH = BASE_DIR / "trisat_certs.db"
+DATA_DIR = Path(os.getenv("TRISAT_DATA_DIR") or BASE_DIR)
+STORAGE_DIR = DATA_DIR / "issued_pdfs"
+DB_PATH = DATA_DIR / "trisat_certs.db"
+
+# Single-position issuance trusts coordinates and satellite counts declared by the
+# client: the server cannot re-verify them. It stays disabled unless the operator
+# sets this key, and every such certificate is labelled as a declared position.
+CERTIFY_API_KEY_ENV = "TRISAT_CERTIFY_API_KEY"
+
+DEMO_STATUS = "DEMO"
+DEMO_SESSION_PREFIX = "trisat_demo_"
+POSITION_SOURCE_DECLARED = "declared_by_client"
+POSITION_SOURCE_DECLARED_LABEL = (
+    "Position and satellite list declared by the submitting client. "
+    "The server did not receive measurements and did not recompute or re-verify them."
+)
+POSITION_SOURCE_TRAJECTORY = "log_coordinates_navigation_reverified"
+POSITION_SOURCE_TRAJECTORY_LABEL = (
+    "Coordinates as written in the submitted session log. The server re-verified the OSNMA "
+    "navigation data from the log's I/NAV pages; it did not recompute the positions from measurements."
+)
 
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -111,6 +131,12 @@ class CertifyRequest(BaseModel):
     anti_spoofing: AntiSpoofingData = Field(default_factory=AntiSpoofingData)
 
 
+def _is_demo(evidence: dict[str, Any], session_id: str | None = None) -> bool:
+    """Demo records, including ones issued before the explicit flag existed."""
+    sid = session_id if session_id is not None else str(evidence.get("session_id", ""))
+    return bool(evidence.get("demo")) or sid.startswith(DEMO_SESSION_PREFIX)
+
+
 def _render_and_sign_pdf(
     evidence: dict[str, Any],
     csv_code: str,
@@ -122,6 +148,14 @@ def _render_and_sign_pdf(
         raw_pdf = build_trajectory_pdf(evidence, csv_code, verify_url, evidence_sha256, lang=lang)
     else:
         raw_pdf = build_certificate_pdf(evidence, csv_code, verify_url, evidence_sha256, lang=lang)
+    if _is_demo(evidence):
+        # A demo never goes near the production signer.
+        sig_info = {
+            "signed": False,
+            "mode": "DEMO_UNSIGNED",
+            "detail": "Demonstration document with sample data. Not signed and not a certificate.",
+        }
+        return raw_pdf, sig_info, hashlib.sha256(raw_pdf).hexdigest()
     signed_pdf, sig_info = sign_pdf_pades(
         raw_pdf,
         p12_path=os.getenv("TRISAT_P12_PATH"),
@@ -132,25 +166,48 @@ def _render_and_sign_pdf(
     return signed_pdf, sig_info, pdf_sha256
 
 
+def _sig_sidecar(pdf_path: Path) -> Path:
+    return pdf_path.with_suffix(".sig.json")
+
+
+def _write_lang_pdf(pdf_path: Path, pdf_bytes: bytes, sig_info: dict[str, Any]) -> None:
+    """Store a language variant with the signature details of that exact file."""
+    pdf_path.write_bytes(pdf_bytes)
+    _sig_sidecar(pdf_path).write_text(json.dumps(sig_info), encoding="utf-8")
+
+
 def _get_or_create_lang_pdf(row: sqlite3.Row, lang: str, base_url: str) -> tuple[Path, str, dict[str, Any]]:
     code = row["csv_code"]
     norm_lang = normalize_pdf_lang(lang)
-    lang_pdf_path = STORAGE_DIR / f"{code}_{norm_lang}.pdf"
+    evidence = json.loads(row["evidence_json"])
+    demo = _is_demo(evidence, row["session_id"])
+    if demo:
+        # Demos issued before the DEMO label existed still have unlabelled PDFs on disk:
+        # always serve a freshly labelled, unsigned demo file instead.
+        evidence["demo"] = True
+        lang_pdf_path = STORAGE_DIR / f"{code}_{norm_lang}_demo.pdf"
+    else:
+        lang_pdf_path = STORAGE_DIR / f"{code}_{norm_lang}.pdf"
     if lang_pdf_path.exists():
         data = lang_pdf_path.read_bytes()
-        return lang_pdf_path, hashlib.sha256(data).hexdigest(), json.loads(row["signature_info"])
+        sidecar = _sig_sidecar(lang_pdf_path)
+        sig_info = (
+            json.loads(sidecar.read_text(encoding="utf-8"))
+            if sidecar.exists()
+            else json.loads(row["signature_info"])
+        )
+        return lang_pdf_path, hashlib.sha256(data).hexdigest(), sig_info
 
-    evidence = json.loads(row["evidence_json"])
     verify_root = (evidence.get("verify_base_url") or f"{base_url.rstrip('/')}/verify").rstrip("/")
     verify_url = f"{verify_root}/{code}"
     signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
         evidence, code, verify_url, row["evidence_sha256"], norm_lang
     )
-    lang_pdf_path.write_bytes(signed_pdf)
+    _write_lang_pdf(lang_pdf_path, signed_pdf, sig_info)
     return lang_pdf_path, pdf_sha256, sig_info
 
 
-def _issue_certificate(req: CertifyRequest, base_url: str) -> dict[str, Any]:
+def _issue_certificate(req: CertifyRequest, base_url: str, demo: bool = False) -> dict[str, Any]:
     if req.osnma.authenticated_sv_count < 4:
         raise HTTPException(
             status_code=422,
@@ -165,13 +222,18 @@ def _issue_certificate(req: CertifyRequest, base_url: str) -> dict[str, Any]:
 
     evidence = req.model_dump()
     evidence["issued_at_utc"] = issued_at
+    evidence["position_source"] = POSITION_SOURCE_DECLARED
+    if demo:
+        evidence["demo"] = True
+    status = DEMO_STATUS if demo else "VALID"
     evidence_sha256 = canonical_sha256(evidence)
 
     signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
         evidence, csv_code, verify_url, evidence_sha256, norm_lang
     )
 
-    (STORAGE_DIR / f"{csv_code}_{norm_lang}.pdf").write_bytes(signed_pdf)
+    lang_suffix = "_demo" if _is_demo(evidence) else ""
+    _write_lang_pdf(STORAGE_DIR / f"{csv_code}_{norm_lang}{lang_suffix}.pdf", signed_pdf, sig_info)
     (STORAGE_DIR / f"{csv_code}.pdf").write_bytes(signed_pdf)
 
     with get_db() as conn:
@@ -181,11 +243,12 @@ def _issue_certificate(req: CertifyRequest, base_url: str) -> dict[str, Any]:
                 csv_code, session_id, status, osnma_status, auth_sv_count,
                 latitude, longitude, altitude_m, gst_wn, gst_tow,
                 evidence_json, evidence_sha256, pdf_sha256, signature_info, issued_at_utc
-            ) VALUES (?, ?, 'VALID', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 csv_code,
                 req.session_id,
+                status,
                 req.osnma.status,
                 req.osnma.authenticated_sv_count,
                 req.pvt.latitude,
@@ -203,6 +266,9 @@ def _issue_certificate(req: CertifyRequest, base_url: str) -> dict[str, Any]:
 
     return {
         "csv_code": csv_code,
+        "status": status,
+        "demo": demo,
+        "position_source": POSITION_SOURCE_DECLARED,
         "verify_url": verify_url,
         "pdf_url": f"/api/v1/certificates/{csv_code}/pdf?lang={norm_lang}",
         "evidence_sha256": evidence_sha256,
@@ -212,8 +278,29 @@ def _issue_certificate(req: CertifyRequest, base_url: str) -> dict[str, Any]:
     }
 
 
+def _require_certify_key(provided: str | None) -> None:
+    expected = os.getenv(CERTIFY_API_KEY_ENV)
+    if not expected:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Single-position certificates are disabled on this server: it cannot re-verify a "
+                "position declared by the client. Submit a session log for a trajectory certificate instead."
+            ),
+        )
+    if not provided or not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="Missing or wrong X-TRISAT-Key header.")
+
+
 @app.post("/api/v1/certify", status_code=201)
-def certify(req: CertifyRequest, request: Request) -> dict[str, Any]:
+def certify(
+    req: CertifyRequest,
+    request: Request,
+    x_trisat_key: str | None = Header(None),
+) -> dict[str, Any]:
+    _require_certify_key(x_trisat_key)
+    if req.session_id.startswith(DEMO_SESSION_PREFIX):
+        raise HTTPException(status_code=422, detail=f"session_id may not start with '{DEMO_SESSION_PREFIX}'.")
     return _issue_certificate(req, str(request.base_url))
 
 
@@ -238,6 +325,7 @@ def certify_trajectory(
     norm_lang = normalize_pdf_lang(lang)
 
     evidence["issued_at_utc"] = issued_at
+    evidence["position_source"] = POSITION_SOURCE_TRAJECTORY
     if verify_base_url:
         evidence["verify_base_url"] = verify_base_url
     evidence_sha256 = canonical_sha256(evidence)
@@ -245,7 +333,8 @@ def certify_trajectory(
     signed_pdf, sig_info, pdf_sha256 = _render_and_sign_pdf(
         evidence, csv_code, verify_url, evidence_sha256, norm_lang
     )
-    (STORAGE_DIR / f"{csv_code}_{norm_lang}.pdf").write_bytes(signed_pdf)
+    lang_suffix = "_demo" if _is_demo(evidence) else ""
+    _write_lang_pdf(STORAGE_DIR / f"{csv_code}_{norm_lang}{lang_suffix}.pdf", signed_pdf, sig_info)
     (STORAGE_DIR / f"{csv_code}.pdf").write_bytes(signed_pdf)
 
     session_id = f"trajectory_{evidence['start_utc']}"
@@ -291,9 +380,12 @@ def certify_trajectory(
 
 @app.post("/api/v1/demo-certify", status_code=201)
 def demo_certify(request: Request) -> dict[str, Any]:
-    """Generate a realistic sample OS-NMA certificate for testing the QR and SHA-256 verification flow."""
+    """Generate a DEMO document with sample data, to try the QR and SHA-256 verification flow.
+
+    It is stored with status DEMO, is never signed and never shows as a valid certificate.
+    """
     sample = CertifyRequest(
-        session_id=f"trisat_demo_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}",
+        session_id=f"{DEMO_SESSION_PREFIX}{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}",
         pvt=PvtData(
             latitude=40.416775,
             longitude=-3.703790,
@@ -318,7 +410,11 @@ def demo_certify(request: Request) -> dict[str, Any]:
         ),
         anti_spoofing=AntiSpoofingData(server_vs_gst_delta_ms=1180, clock_drift_consistent=True),
     )
-    return _issue_certificate(sample, str(request.base_url))
+    return _issue_certificate(sample, str(request.base_url), demo=True)
+
+
+def _record_status(row: sqlite3.Row, evidence: dict[str, Any]) -> str:
+    return DEMO_STATUS if _is_demo(evidence, row["session_id"]) else row["status"]
 
 
 @app.get("/api/v1/verify/{csv_code}")
@@ -341,6 +437,9 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
             "kind": "TRAJECTORY",
             "session_id": row["session_id"],
             "status": row["status"],
+            "demo": False,
+            "position_source": POSITION_SOURCE_TRAJECTORY,
+            "position_source_label": POSITION_SOURCE_TRAJECTORY_LABEL,
             "osnma_status": row["osnma_status"],
             "auth_sv_count": row["auth_sv_count"],
             "latitude": row["latitude"],
@@ -387,7 +486,11 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
     return {
         "csv_code": row["csv_code"],
         "kind": "SINGLE_POSITION",
-        "status": row["status"],
+        "session_id": row["session_id"],
+        "status": _record_status(row, evidence),
+        "demo": _is_demo(evidence, row["session_id"]),
+        "position_source": POSITION_SOURCE_DECLARED,
+        "position_source_label": POSITION_SOURCE_DECLARED_LABEL,
         "osnma_status": row["osnma_status"],
         "auth_sv_count": row["auth_sv_count"],
         "latitude": row["latitude"],
