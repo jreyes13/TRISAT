@@ -55,5 +55,6 @@ __pycache__/
 
 # Swift package of the Apple app tests, and the DSS signature check
 /trisat_ios/.build/
+/trisat_mac/.build/
 /trisat_web/tools/dss_check/build/
 /trisat_web/tools/dss_check/bin/

@@ -1,9 +1,10 @@
 #if os(macOS)
 import SwiftUI
+import WebKit
 
 struct SdrSbfToolsView: View {
     @ObservedObject var sdrManager: SdrProcessManager
-    @Environment(\.horizontalSizeClass) var horizontalSizeClass
+    @ObservedObject var rfMonitor: RtlSdrInterferenceMonitor
 
     var body: some View {
         ScrollView {
@@ -33,6 +34,15 @@ struct SdrSbfToolsView: View {
                     sbfReplayCard
                 }
                 .padding(.horizontal)
+
+                // The RTL-SDR watches the band while a GNSS receiver or the HackRFs work
+                RfInterferenceCard(monitor: rfMonitor)
+                    .padding(.horizontal)
+
+                if sdrManager.isSdrRunning || sdrManager.isSbfRunning {
+                    SdrWebCard(sdrManager: sdrManager)
+                        .padding(.horizontal)
+                }
 
                 // Card 3: Live Process Console Output
                 consoleOutputCard
@@ -331,4 +341,88 @@ struct SdrSbfToolsView: View {
         .cornerRadius(12)
     }
 }
+/// The web page of the running engine, inside the window. Only this Mac's own address is ever loaded.
+private struct SdrWebCard: View {
+    @ObservedObject var sdrManager: SdrProcessManager
+    @State private var showsSbf = false
+    @State private var reloads = 0
+
+    private var port: String {
+        (showsSbf && sdrManager.isSbfRunning) || !sdrManager.isSdrRunning ? sdrManager.sbfReplayPort : sdrManager.sdrWebPort
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Engine page (127.0.0.1:\(port))", systemImage: "macwindow")
+                    .font(.tSubheadline)
+                    .bold()
+                Spacer()
+                if sdrManager.isSdrRunning && sdrManager.isSbfRunning {
+                    Picker("Engine", selection: $showsSbf) {
+                        Text("SDR").tag(false)
+                        Text("SBF replay").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 220)
+                }
+                Button("Reload") { reloads += 1 }
+            }
+            LocalWebView(port: port, reloads: reloads)
+                .frame(height: 620)
+                .cornerRadius(8)
+        }
+        .padding(12)
+        .background(Color.gray.opacity(0.08))
+        .cornerRadius(12)
+    }
+}
+
+private struct LocalWebView: NSViewRepresentable {
+    let port: String
+    let reloads: Int
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var shown = ""
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            action.request.url?.host == "127.0.0.1" ? .allow : .cancel
+        }
+
+        /// The engine needs a moment to open its port: try again until it answers.
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            let wanted = shown
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak webView] in
+                guard let self, self.shown == wanted else { return }
+                self.load(webView)
+            }
+        }
+
+        func load(_ webView: WKWebView?) {
+            guard let port = shown.split(separator: "/").first, let url = URL(string: "http://127.0.0.1:\(port)/") else { return }
+            webView?.load(URLRequest(url: url))
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let view = WKWebView()
+        view.navigationDelegate = context.coordinator
+        return view
+    }
+
+    func updateNSView(_ view: WKWebView, context: Context) {
+        let wanted = "\(port)/\(reloads)"
+        guard context.coordinator.shown != wanted else { return }
+        context.coordinator.shown = wanted
+        context.coordinator.load(view)
+    }
+
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.shown = ""
+        view.stopLoading()
+    }
+}
+
 #endif

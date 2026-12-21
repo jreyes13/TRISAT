@@ -137,7 +137,7 @@ class SdrProcessManager: ObservableObject {
 
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else { handle.readabilityHandler = nil; return }
             if let text = String(data: data, encoding: .utf8) {
                 let lines = text.split(whereSeparator: \.isNewline)
                 for l in lines {
@@ -148,6 +148,7 @@ class SdrProcessManager: ObservableObject {
 
         proc.terminationHandler = { [weak self] p in
             DispatchQueue.main.async {
+                guard self?.sdrProcess === p else { return } // stopped by the user; another one may be running already
                 self?.isSdrRunning = false
                 self?.sdrStatusText = "STOPPED (Code \(p.terminationStatus))"
                 self?.appendConsole("[TRISAT-SDR] Process terminated (exit code \(p.terminationStatus))")
@@ -227,7 +228,7 @@ class SdrProcessManager: ObservableObject {
 
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else { handle.readabilityHandler = nil; return }
             if let text = String(data: data, encoding: .utf8) {
                 let lines = text.split(whereSeparator: \.isNewline)
                 for l in lines {
@@ -238,6 +239,7 @@ class SdrProcessManager: ObservableObject {
 
         proc.terminationHandler = { [weak self] p in
             DispatchQueue.main.async {
+                guard self?.sbfProcess === p else { return } // stopped by the user; another one may be running already
                 self?.isSbfRunning = false
                 self?.sbfStatusText = "STOPPED (Code \(p.terminationStatus))"
                 self?.appendConsole("[SBF-REPLAY] Process terminated (exit code \(p.terminationStatus))")

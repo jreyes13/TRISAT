@@ -133,3 +133,17 @@ jobs:
           -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - name: Tests of the app's sources on macOS
         run: swift test --package-path trisat_ios
+
+  mac:
+    name: TRISAT Mac build and tests
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: >
+          xcodebuild -project trisat_mac/TRISAT.xcodeproj -scheme TRISAT
+          -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Tests of the Mac app's sources
+        run: swift test --package-path trisat_mac
