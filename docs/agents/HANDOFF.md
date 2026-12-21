@@ -65,6 +65,13 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
   - Platform guides and `USER_MANUAL.md` not updated (same reason: uncommitted edits by another session). Screens not checked on devices. Certifier change not deployed.
   - No Swift unit tests exist for this code.
 
+### 2026-12-21 · Codex · Unique session files
+
+- **Changed** Android and Trisat.Core create distinct logs for identical or repeated local timestamps. Android lists legacy files and rejects replay of multiple session headers in a single file.
+- **Verified** Debug Android build and 86 tests passed. Both .NET solutions built on Windows with 68 Core and 9 Linux tests passing. New tests cover identical timestamps and starts 500 ms apart.
+- **Not verified** One private S22 log test skipped. No physical device or native Linux run.
+- **Follow-up** Check the saved log picker on a device with both naming formats.
+
 ### 2026-12-21 · Claude Code · Assisted OSNMA switched off in every app
 
 - **What changed:** at the maintainer's request, Assisted OSNMA is hidden and disabled (code kept) on Android, iOS/macOS, Windows and Linux. One switch per code base, all `false`: `AssistedOsnmaFeature.ENABLED` (`trisat_android/.../engine/AssistedOsnmaClient.kt`), `AssistedOsnmaFeature.enabled` (`trisat_ios/TRISAT/OsnmaEngine.swift`), `AssistedOsnmaFeature.Enabled` (`trisat_win/Trisat.Core/Services/TrisatAssistClient.cs`, used by Windows and Linux). The cards / server and client rows are hidden, and connect (and, on desktop, starting the `:8095` reference server) returns at once, so `BITWISE_VERIFIED` cannot appear. The desktop card is now titled "Live cryptographic verifier & independent GST clock"; its bitwise banner is hidden. Guides and `USER_MANUAL.md` §6 say it is switched off. `trisat_mac/` (old separate project) and the web were not touched.

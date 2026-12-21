@@ -9,6 +9,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -16,7 +17,7 @@ import java.util.concurrent.TimeUnit
  * Per-session text log in the format shared by every TRISAT platform (`SessionLogWriter.swift`,
  * `Trisat.Core/Services/SessionLogWriter.cs`), read by the web Log Analyzer.
  *
- * One file per run, `YYYYMMDD_HHMMSS_TRISAT.log` after the local start time. Each line is
+ * One file per run, named with the local start time and a unique ID. Each line is
  * `UTC timestamp [CATEGORY] message`. Writing never throws: on an error the log disables itself.
  */
 class SessionLog(
@@ -25,7 +26,8 @@ class SessionLog(
     private val enabled: Boolean = true
 ) {
 
-    val file = File(directory, local("yyyyMMdd_HHmmss").format(Date(startMillis)) + "_TRISAT.log")
+    private val startStamp = local("yyyyMMdd_HHmmss_SSS").format(Date(startMillis))
+    val file = File(directory, "${startStamp}_${UUID.randomUUID()}_TRISAT.log")
 
     @Volatile
     var lastError: String? = null
@@ -42,6 +44,7 @@ class SessionLog(
     private fun initialise(startMillis: Long) {
         execute {
             directory.mkdirs()
+            if (!file.createNewFile()) throw IOException("Session file already exists")
             deleteOldLogs()
             out = FileOutputStream(file, true).buffered()
             if (file.length() == 0L) out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())) // UTF-8 BOM, as on Windows
@@ -67,9 +70,10 @@ class SessionLog(
         writer.shutdown()
     }
 
-    /** Saved sessions, newest first. */
+    /** Current file first even if the clock repeats, then earlier sessions by local start time. */
     fun savedLogs(): List<File> =
-        directory.listFiles { f -> f.name.endsWith("_TRISAT.log") }?.sortedByDescending { it.name }.orEmpty()
+        directory.listFiles { f -> f.isFile && f.name.endsWith("_TRISAT.log") }
+            ?.sortedWith(compareByDescending<File> { it == file }.thenByDescending { it.name }).orEmpty()
 
     /** Copies a saved log, first writing out everything logged so far. Blocking: call it from an IO thread. */
     fun copyTo(log: File, target: OutputStream) {
@@ -105,7 +109,7 @@ class SessionLog(
         var total = 0L
         savedLogs().forEach { f ->
             total += f.length()
-            if (total > MAX_TOTAL_BYTES) f.delete()
+            if (f != file && total > MAX_TOTAL_BYTES) f.delete()
         }
     }
 

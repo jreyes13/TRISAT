@@ -66,6 +66,7 @@ object SessionLogParser {
         val withoutMillis = utcFormat("yyyy-MM-dd'T'HH:mm:ss'Z'")
         val entries = ArrayList<ReplayEntry>()
         var header: String? = null
+        var sessionStarted = false
         var pages = 0
         var epochs = 0
         var nmea = 0
@@ -75,6 +76,10 @@ object SessionLogParser {
         text.lineSequence().forEach { raw ->
             val line = raw.trimStart('\uFEFF').trimEnd('\r')
             if (line.startsWith("#")) {
+                if (line.startsWith("# TRISAT") && " session log · started " in line) {
+                    require(!sessionStarted) { "Multiple sessions found. Open one session at a time." }
+                    sessionStarted = true
+                }
                 if (header == null) header = line.drop(1).trim()
                 return@forEach
             }

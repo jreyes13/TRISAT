@@ -6,7 +6,7 @@ using System.Text;
 namespace Trisat.Core.Services;
 
 /// <summary>
-/// Per-session text log: one file per TRISAT run, named <c>YYYYMMDD_HHMMSS_TRISAT.log</c> after the local start time.
+/// Per-session text log: one file per TRISAT run, named with the local start time and a unique ID.
 /// Each line is <c>UTC timestamp [CATEGORY] message</c>. Writing never throws: if the file cannot be written the
 /// log disables itself and <see cref="LastError"/> says why.
 /// </summary>
@@ -19,12 +19,13 @@ public sealed class SessionLogWriter : IDisposable
     {
         LogDirectory = directory ?? GetDefaultDirectory();
         var start = localStart ?? DateTime.Now;
-        FilePath = Path.Combine(LogDirectory, $"{start:yyyyMMdd_HHmmss}_TRISAT.log");
+        var stamp = start.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture);
+        FilePath = Path.Combine(LogDirectory, $"{stamp}_{Guid.NewGuid():D}_TRISAT.log");
 
         try
         {
             Directory.CreateDirectory(LogDirectory);
-            var stream = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            var stream = new FileStream(FilePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             _writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)) { AutoFlush = true };
             _writer.WriteLine($"# {appLabel} session log · started {start:yyyy-MM-dd HH:mm:ss} local ({DateTimeOffset.Now:zzz}) · timestamps below are UTC");
         }
