@@ -7,6 +7,9 @@ public sealed record ParsedGst(string RmsError, string LatLonError);
 
 public sealed record ParsedGsa(double? Pdop, double? Hdop, double? Vdop);
 
+/// <summary>Recommended minimum data (RMC): ground speed and course over ground, when the fix is valid.</summary>
+public sealed record ParsedRmc(bool IsValid, double? SpeedMps, double? CourseDeg);
+
 /// <summary>
 /// Full NMEA 0183 + TRISAT custom navigation sentence ($GALINAV, $RAWNAV, $GALE6HAS, $GALE5) parser.
 /// </summary>
@@ -146,6 +149,24 @@ public static class NmeaParser
         }
 
         return new ParsedGst(rmsText, latLonText);
+    }
+
+    /// <summary>Parses $xxRMC. Speed is given in knots and returned in m/s; course is degrees true.</summary>
+    public static ParsedRmc? TryParseRmc(string line)
+    {
+        if (!line.Contains("RMC,", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var parts = StripChecksum(line).Split(',');
+        if (parts.Length < 9)
+            return null;
+
+        bool valid = parts[2].Trim().Equals("A", StringComparison.OrdinalIgnoreCase);
+        double? speed = double.TryParse(parts[7], NumberStyles.Float, CultureInfo.InvariantCulture, out var knots)
+            ? knots * 0.514444
+            : null;
+        double? course = double.TryParse(parts[8], NumberStyles.Float, CultureInfo.InvariantCulture, out var c) ? c : null;
+        return new ParsedRmc(valid, valid ? speed : null, valid ? course : null);
     }
 
     public static ParsedGsa? TryParseGsa(string line)
