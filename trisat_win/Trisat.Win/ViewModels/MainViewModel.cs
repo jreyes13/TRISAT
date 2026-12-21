@@ -1658,10 +1658,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ? FormattableString.Invariant($" · vs receiver: {ho:F1} m horizontal, {fix.VerticalOffsetToReceiverM:+0.0;-0.0} m vertical")
             : string.Empty;
 
-        AuthPvtBadge = fix.Consistency == PvtConsistency.Failed ? OsnmaBadgePalette.Unverified : OsnmaBadgePalette.Authenticated;
-        AuthPvtBadgeText = fix.Consistency == PvtConsistency.Failed
-            ? $"AUTH DATA · CHECK FAILED · {fix.SatelliteCount} SVs"
-            : $"AUTH FIX · {fix.SatelliteCount} SVs";
+        // Green only when PositionTrust is: an ambiguous, weak-signal or weak-geometry fix is amber here too (audit F37)
+        AuthPvtBadge = PositionTrust.IsAdmissible(fix) ? OsnmaBadgePalette.Authenticated : OsnmaBadgePalette.Unverified;
+        AuthPvtBadgeText = PositionTrust.IsAdmissible(fix) ? $"AUTH FIX · {fix.SatelliteCount} SVs"
+            : fix.Consistency == PvtConsistency.Failed ? $"AUTH DATA · CHECK FAILED · {fix.SatelliteCount} SVs"
+            : $"AUTH DATA · WITH A CAVEAT · {fix.SatelliteCount} SVs";
         AuthPvtLocationText = FormattableString.Invariant($"{fix.LatitudeDeg:F6}°, {fix.LongitudeDeg:F6}°, h {fix.HeightM:F1} m");
         AuthPvtDetailText = FormattableString.Invariant(
             $"{sats}{excludedText} · {fix.ModeLabel} · PDOP {fix.Pdop:F1} · RMS {fix.ResidualRmsM:F1} m · {fix.ConsistencyLabel}{offset}. OSNMA authenticates the navigation data; the ranges are receiver measurements.");
