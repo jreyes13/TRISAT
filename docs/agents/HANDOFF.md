@@ -9,6 +9,14 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Audit F17 (CI), F19 (OSNMA profile), F34 (Mac build command), F40 (/verify header)
+
+**Changed**: `.github/workflows/tests.yml` runs Android unit tests and debug build, `Trisat.Core.Tests` and the Linux solution on Ubuntu, the Windows solution on Windows, the certifier unittests, the Vite build, the F9P bridge tests and an iOS simulator build (actions pinned by SHA like `sdr-tests.yml`). New `docs/OSNMA_PROFILE.md` lists what the four verifiers implement and what not (MACSEQ, CMAC, DSM-PKR, SHA3, P-521, CPKS); `AGENTS.md` points to it. README, CLAUDE.md and the user manual now build the Mac app from `trisat_ios` (macOS destination), not `trisat_mac/`. The `/verify` header wraps on narrow screens (`?v=20261221d`).
+
+**Verified**: iOS simulator and macOS scheme builds with `CODE_SIGNING_ALLOWED=NO`; F9P tests 18 OK; `/verify` at 320/360/390 px has no horizontal scroll in es/bg/sl/ga, desktop header unchanged.
+
+**Not verified**: the workflow has not run on GitHub yet (it runs on the next push); Android, .NET and Windows jobs were not run in this exact form. `/verify` CSS change not deployed. The OSNMA profile has not been checked against the official GSC test vectors.
+
 ### 2026-12-21 · Claude Code · Audit F11 (weak signals per fix) and F13/F14/F15 (certificate variants and signature)
 
 **Changed**
