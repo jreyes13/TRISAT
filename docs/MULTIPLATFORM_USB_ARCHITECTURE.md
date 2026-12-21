@@ -79,7 +79,30 @@ When using the **u-blox ZED-F9P** wirelessly via an **ESP32 / LOLIN32** (`trisat
 
 ---
 
-## 6. Pending Field Node & SDR Hardware Roadmap
+## 6. Transport Formats and Checksums
+
+The bridges (`f9p_bridge.py`, the ESP32, `sxblue_reader.py`) only carry bytes: the app that **uses** the data checks
+it. A checksum only detects transmission errors; it never authenticates anything (OSNMA does that for the navigation
+data, and nothing protects the pseudoranges). Audit F25.
+
+| Format | Written by | Carried over | Check | Checked by (before use) |
+| :--- | :--- | :--- | :--- | :--- |
+| NMEA 0183 `$...*HH` | the receiver | USB/serial, UDP (`f9p_bridge.py`, ESP32), BLE, TCP | XOR of the body | **Android**: `UbxNmeaFramer` (USB) and `UdpGnssReceiver` (Wi-Fi) need a valid checksum. **iPad/iPhone/Mac**: `SerialStreamFramer` (USB/serial) and `processIncomingNmea` (UDP, BLE) drop a mismatch; a line without `*HH` still passes (in-app simulator, some vendors). **Windows/Linux**: `TransportIntake.CheckLine` needs a valid checksum on every transport. `f9p_bridge.py` forwards NMEA unchecked |
+| `$GALINAV,<sv>,<wt>,<hex>*HH`, `$GALE5` | ESP32, Windows relay, TRISAT apps | UDP, BLE | XOR, then the CRC-24Q of the I/NAV page | XOR as for NMEA; every platform's I/NAV parser checks the CRC-24Q and OSNMA uses CRC-valid pages only |
+| `$PTRSRAWX,<hex RAWX payload>*HH` | ESP32 (Wi-Fi only), Windows relay | UDP | XOR (required) and length = 16 + 32 × measurement count | **iPad/iPhone/Mac**: `UbxRawxParser.parseRelaySentence`. **Windows/Linux**: `TransportIntake.TryParseRawxRelay`, used only while no serial receiver is connected. **Android**: not read (audit F22) |
+| UBX frame `B5 62 ...` | the receiver | USB/serial; UDP as `RAW:` + frame (`f9p_bridge.py`) | Fletcher-8 over class, id, length, payload | `f9p_stream.py` before sending; **Android** `UbxNmeaFramer`; **iPad/Mac** `SerialStreamFramer`; **Windows/Linux** the serial services, and `TransportIntake.CheckUbxFrame` for each UDP datagram (SFRBX and RAWX); `UbxF9pStream.TryDecodeGalileoSfrbx` checks again |
+| SXblue binary | `sxblue_reader.py` | UDP as `RAW:` + bytes | none | shown in the system log, never used |
+| TRISAT JSON `{...}` | TRISAT-SDR, BLE GATT | UDP, BLE | none | the JSON parser; never authenticated |
+
+A frame cut short by the transport (partial), a wrong checksum and a missing required checksum are dropped and
+counted: Windows/Linux log the first five and then every 100th in the system log (`RejectedTransportCount`); iPad,
+iPhone and Mac write `[RX-DROPPED]` session log lines the same way (`rejectedTransportCount`). Tests:
+`trisat_win/Trisat.Core.Tests/TransportIntakeTests.cs` (valid, partial and bad-checksum input for each format) and
+`trisat_hw/zed_f9p/tests` (the Python framer, fragmented and corrupted streams).
+
+---
+
+## 7. Pending Field Node & SDR Hardware Roadmap
 
 ### Raspberry Pi 4 + Uputronics ZED-F9P HAT (Rev 1.3)
 - **Hardware:** Raspberry Pi 4 Model B + Uputronics `ZED-F9P-02B-00` 40-pin GPIO expansion board (SMA antenna connector + `POWER`/`GEOFENCE`/`TIMEPULSE`/`RTK STATUS` LEDs).
