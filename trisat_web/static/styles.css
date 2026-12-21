@@ -403,3 +403,5 @@ h3 { font-size: 1.05rem; margin: 0 0 8px; color: var(--heading); }
   border: 1px solid rgba(16, 185, 129, 0.35);
 }
 .notice-box p { margin: 0; color: var(--text); font-size: 0.94rem; }
+
+.btn-inline { margin-left: 8px; padding: 4px 10px; font-size: 0.85rem; }

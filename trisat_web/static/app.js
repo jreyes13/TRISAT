@@ -211,6 +211,49 @@
     }
   });
 
+  // Audit F29: every request has a time limit, and a failure always ends the loading state with a message.
+  const LOOKUP_TIMEOUT_MS = 20000;
+  const UPLOAD_TIMEOUT_MS = 180000;
+
+  async function fetchWithTimeout(url, options, timeoutMs, outerSignal) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+    const onOuterAbort = () => controller.abort();
+    if (outerSignal) outerSignal.addEventListener("abort", onOuterAbort);
+    try {
+      return await fetch(url, { ...(options || {}), signal: controller.signal });
+    } catch (e) {
+      if (timedOut) {
+        const err = new Error("timeout");
+        err.name = "TimeoutError";
+        throw err;
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      if (outerSignal) outerSignal.removeEventListener("abort", onOuterAbort);
+    }
+  }
+
+  function showErrorWithRetry(message, retry) {
+    verifyError.textContent = message + " ";
+    if (retry) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-secondary btn-inline";
+      btn.textContent = t("retry");
+      btn.addEventListener("click", retry, { once: true });
+      verifyError.appendChild(btn);
+    }
+    verifyError.classList.remove("hidden");
+  }
+
+  async function sha256Hex(buffer) {
+    const digest = await crypto.subtle.digest("SHA-256", buffer);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
   async function lookupCsv(csv) {
     const seq = ++lookupSeq;
     if (lookupController) lookupController.abort();
@@ -228,9 +271,9 @@
 
     let data;
     try {
-      const res = await fetch(`/api/v1/verify/${encodeURIComponent(csv.trim())}?lang=${pdfLang()}`, {
-        signal: controller.signal
-      });
+      const res = await fetchWithTimeout(
+        `/api/v1/verify/${encodeURIComponent(csv.trim())}?lang=${pdfLang()}`, {}, LOOKUP_TIMEOUT_MS, controller.signal
+      );
       if (!isCurrent()) return;
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: "Not found" }));
@@ -242,8 +285,7 @@
       data = await res.json();
     } catch (e) {
       if (!isCurrent() || e.name === "AbortError") return;
-      verifyError.textContent = t("lookup_network_error");
-      verifyError.classList.remove("hidden");
+      showErrorWithRetry(t(e.name === "TimeoutError" ? "lookup_timeout" : "lookup_network_error"), () => lookupCsv(csv));
       return;
     } finally {
       if (isCurrent()) lookupController = null;
@@ -430,21 +472,31 @@
     if (!file) return;
     verifyError.classList.add("hidden");
     const name = (file.name || "").toLowerCase();
-    if (dropStatus) dropStatus.textContent = `Processing ${file.name} (verifying OSNMA & generating certificate)...`;
+    if (dropStatus) dropStatus.textContent = t("upload_processing").replace("{name}", file.name);
+    if (dropZone) dropZone.setAttribute("aria-busy", "true");
 
     let res;
-    if (name.endsWith(".json")) {
-      const txt = await file.text();
-      res = await fetch("/api/v1/certify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: txt
-      });
-    } else {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("lang", pdfLang());
-      res = await fetch("/api/v1/certify-trajectory", { method: "POST", body: fd });
+    let bytes = null;
+    try {
+      if (name.endsWith(".json")) {
+        const txt = await file.text();
+        res = await fetchWithTimeout("/api/v1/certify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: txt
+        }, UPLOAD_TIMEOUT_MS);
+      } else {
+        bytes = await file.arrayBuffer();
+        const fd = new FormData();
+        fd.append("file", new Blob([bytes]), file.name);
+        fd.append("lang", pdfLang());
+        res = await fetchWithTimeout("/api/v1/certify-trajectory", { method: "POST", body: fd }, UPLOAD_TIMEOUT_MS);
+      }
+    } catch (e) {
+      await recoverUncertainUpload(file, bytes, e);
+      return;
+    } finally {
+      if (dropZone) dropZone.removeAttribute("aria-busy");
     }
 
     if (!res.ok) {
@@ -458,6 +510,35 @@
     if (dropStatus) dropStatus.textContent = `${data.status === "DEMO" ? "Demo" : "Issued"}: ${data.csv_code}`;
     csvInput.value = data.csv_code;
     await lookupCsv(data.csv_code);
+  }
+
+  // The answer to an upload was lost: the certificate may or may not exist. Ask the server before uploading again.
+  async function recoverUncertainUpload(file, bytes, error) {
+    const failed = t(error.name === "TimeoutError" ? "upload_timeout" : "upload_network_error");
+    if (!bytes) {
+      if (dropStatus) dropStatus.textContent = failed;
+      showErrorWithRetry(failed, () => handleDroppedFile(file));
+      return;
+    }
+    if (dropStatus) dropStatus.textContent = t("upload_checking");
+    try {
+      const digest = await sha256Hex(bytes);
+      const res = await fetchWithTimeout(`/api/v1/certificates/by-log/${digest}`, {}, LOOKUP_TIMEOUT_MS);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const found = (await res.json()).certificates || [];
+      if (found.length > 0) {
+        const last = found[found.length - 1];
+        if (dropStatus) dropStatus.textContent = t("upload_found_existing").replace("{code}", last.csv_code);
+        csvInput.value = last.csv_code;
+        await lookupCsv(last.csv_code);
+        return;
+      }
+      if (dropStatus) dropStatus.textContent = failed;
+      showErrorWithRetry(`${failed} ${t("upload_not_issued")}`, () => handleDroppedFile(file));
+    } catch (_) {
+      if (dropStatus) dropStatus.textContent = failed;
+      showErrorWithRetry(`${failed} ${t("upload_status_unknown")}`, () => handleDroppedFile(file));
+    }
   }
 
   if (dropZone && trajFileInput) {
@@ -488,9 +569,20 @@
   if (showMapBtn) showMapBtn.addEventListener("click", showApproxMap);
 
   demoBtn.addEventListener("click", async () => {
-    const res = await fetch("/api/v1/demo-certify", { method: "POST" });
-    if (!res.ok) return;
-    const data = await res.json();
+    verifyError.classList.add("hidden");
+    demoBtn.disabled = true;
+    let data;
+    try {
+      const res = await fetchWithTimeout("/api/v1/demo-certify", { method: "POST" }, LOOKUP_TIMEOUT_MS);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      data = await res.json();
+    } catch (e) {
+      showErrorWithRetry(t(e.name === "TimeoutError" ? "lookup_timeout" : "lookup_network_error"), () => demoBtn.click());
+      document.getElementById("verify").scrollIntoView({ behavior: "smooth" });
+      return;
+    } finally {
+      demoBtn.disabled = false;
+    }
     csvInput.value = data.csv_code;
     await lookupCsv(data.csv_code);
     document.getElementById("verify").scrollIntoView({ behavior: "smooth" });

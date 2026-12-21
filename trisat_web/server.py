@@ -520,6 +520,26 @@ def certify_trajectory(
     }
 
 
+@app.get("/api/v1/certificates/by-log/{log_sha256}")
+def certificates_for_log(log_sha256: str) -> dict[str, Any]:
+    """Trajectory certificates already issued for a log, by the SHA-256 of its bytes (audit F29).
+
+    After an upload whose answer was lost, the page asks this before offering to upload again, so a
+    connection cut does not silently issue a second certificate. Only someone who has the log knows its hash.
+    """
+    digest = log_sha256.strip().lower()
+    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise HTTPException(status_code=422, detail="Expected a SHA-256 in hexadecimal.")
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT csv_code, issued_at_utc FROM certificates "
+            "WHERE json_extract(evidence_json, '$.kind') = 'TRAJECTORY' "
+            "AND json_extract(evidence_json, '$.log_sha256') = ? ORDER BY issued_at_utc",
+            (digest,),
+        ).fetchall()
+    return {"log_sha256": digest, "certificates": [dict(r) for r in rows]}
+
+
 @app.post("/api/v1/demo-certify", status_code=201)
 def demo_certify(request: Request) -> dict[str, Any]:
     """Generate a DEMO document with sample data, to try the QR and SHA-256 verification flow.

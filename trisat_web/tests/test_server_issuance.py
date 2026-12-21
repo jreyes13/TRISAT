@@ -193,6 +193,20 @@ class IssuanceRulesTest(unittest.TestCase):
         self.assertEqual(traj["track_summary"], {"fix_count": 2, "extent_m": 1000})
         self.assertEqual(traj["latitude"], 50.09)
 
+    def test_an_uncertain_upload_can_be_checked_by_the_log_hash(self) -> None:
+        # Audit F29: after a lost answer the page asks by the log's SHA-256 before uploading again.
+        code = self._issue_declared()
+        log_hash = "ab" * 32
+        evidence = json.loads(self._row(code)["evidence_json"])
+        evidence.update(kind="TRAJECTORY", log_sha256=log_hash)
+        with self.server.get_db() as conn:
+            conn.execute("UPDATE certificates SET evidence_json = ? WHERE csv_code = ?", (json.dumps(evidence), code))
+        found = self.server.certificates_for_log(log_hash.upper())["certificates"]
+        self.assertEqual([c["csv_code"] for c in found], [code])
+        self.assertEqual(self.server.certificates_for_log("cd" * 32)["certificates"], [])
+        with self.assertRaises(self.server.HTTPException):
+            self.server.certificates_for_log("not-a-hash")
+
     def test_pdf_maps_ask_no_tile_server_unless_the_operator_allows_it(self) -> None:
         import certifier
         from unittest import mock
