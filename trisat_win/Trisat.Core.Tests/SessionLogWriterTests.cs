@@ -78,6 +78,7 @@ public sealed class SessionLogWriterTests
         Assert.True(log.StartNewFile());
         log.Write("SYS", "after the error");
         Assert.StartsWith("Recording to ", log.StatusText);
+        log.Dispose(); // Windows does not let ReadAllText open a file that is still open for writing
         var text = File.ReadAllText(log.FilePath);
         Assert.Contains("(new file after a write error)", text);
         Assert.Contains("[SYS] after the error", text);
