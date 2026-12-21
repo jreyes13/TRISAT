@@ -108,7 +108,7 @@ public sealed class TleService
     {
         var results = new List<TleData>();
         var lines = rawText
-            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
             .Select(l => l.Trim())
             .Where(l => l.Length > 0)
             .ToList();

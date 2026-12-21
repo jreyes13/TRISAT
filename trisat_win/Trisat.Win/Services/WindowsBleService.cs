@@ -285,7 +285,7 @@ public sealed class WindowsBleService : IDisposable
                     if (lastNewline + 1 < accumulated.Length)
                         _lineBuffer.Append(accumulated[(lastNewline + 1)..]);
 
-                    foreach (var line in ready.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                    foreach (var line in ready.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                     {
                         var t = line.Trim();
                         if (t.Length > 0) completeLines.Add(t);

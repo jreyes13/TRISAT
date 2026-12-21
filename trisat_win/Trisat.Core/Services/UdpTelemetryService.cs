@@ -99,7 +99,7 @@ public sealed class UdpTelemetryService : IDisposable
                 }
 
                 var text = Encoding.UTF8.GetString(data);
-                var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+                var lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                 foreach (var rawLine in lines)
                 {
                     var trimmed = rawLine.Trim();
