@@ -25,6 +25,10 @@ PDFs signed by `certifier.sign_pdf_pades` with a throwaway test authority and a 
 | Either | Signer revoked | B or T | INDETERMINATE / REVOKED_NO_POE |
 | One byte changed | Clean | PAdES-BASELINE-T | TOTAL_FAILED / HASH_FAILURE |
 
-So the form of the signature is right. This says nothing about the chain, revocation or timestamp of the **real**
-signing certificate, which has not been validated: the web page and the PDF keep saying "not validated". The PDF holds
+So the form of the signature is right.
+
+On 2026-12-22 a PDF issued in production with the **real** certificate was checked in the same way, without revocation
+lists: PAdES-BASELINE-T, `INDETERMINATE` (`CERTIFICATE_CHAIN_GENERAL_FAILURE`: no revocation data), timestamp
+`INDETERMINATE` for the same reason. The issuing authority chains to a root that macOS trusts. Until it is repeated with the
+authorities' current revocation lists, the web page and the PDF keep saying "not validated". The PDF holds
 no revocation data (that would be B-LT), so a validator needs the authority's list.

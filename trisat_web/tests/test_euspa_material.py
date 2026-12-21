@@ -69,6 +69,15 @@ class ThrowawayPkiTests(unittest.TestCase):
     def _problems(self, at=AT):
         return " | ".join(em.check_folder(self.folder, self.ca, at)[1])
 
+    def test_files_wrapped_in_a_tag_like_those_of_the_euspa_site_are_read(self):
+        for path, tag in ((self.ca / "root.crt", b"certificate"), (self.folder / "OSNMA_PublicKeyCRL_X.crl", b"crl")):
+            path.write_bytes(b"    <" + tag + b">" + path.read_bytes().strip().replace(b"\n", b"\r\n") + b"</" + tag + b">")
+        self.assertEqual("", self._problems())
+        self._revoke(3)
+        crl = self.folder / "OSNMA_PublicKeyCRL_X.crl"
+        crl.write_bytes(b"<crl>" + crl.read_bytes() + b"</crl>")
+        self.assertIn("revoked", self._problems().lower())
+
     def test_genuine_material_is_proved(self):
         proved, problems = em.check_folder(self.folder, self.ca, AT)
         self.assertEqual(problems, [])

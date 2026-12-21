@@ -88,4 +88,7 @@ The apps pin EUSPA's public key and Merkle root, and the XML files match each ot
 checks one step further: that each XML file matches EUSPA's certificate or signature for it, that the certificate
 chains to the EUSPA root, and that it is not revoked. It only reads and reports. For the **test-phase** files of tree 1
 the whole chain was proved. For the **production** key (PKID 2, 2025-12-10) it has not been: the `.crt`, `.crl` and
-`.p256` files that the GSC publishes with the XML are not in our copy.
+`.p256` files that the GSC publishes with the XML are not in our copy, and neither is the `OSNMA ICA-001` certificate.
+The two authorities above it were downloaded from `pki.euspa.europa.eu` on 2026-12-22 and checked: the root
+(SHA-256 `63ae2d3ee75a3a8c5d05f68f18dbd67e058282104a4604e7cd962bccb0e933d4`) signs the Galileo SCA, and both current
+revocation lists carry valid signatures. The root's fingerprint has not been compared with a second source.

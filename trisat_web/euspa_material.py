@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -35,7 +36,11 @@ class MaterialError(ValueError):
 
 def _pem_or_der(path: Path, pem, der):
     data = path.read_bytes()
-    return pem(data) if data.lstrip().startswith(b"-----BEGIN") else der(data)
+    # pki.euspa.europa.eu serves its files as PEM inside a <certificate> or <crl> tag
+    block = re.search(rb"-----BEGIN ([A-Z0-9 ]+)-----.*?-----END \1-----", data, re.S)
+    if block and data.lstrip().startswith((b"<", b"-----BEGIN")):
+        return pem(block.group(0) + b"\n")
+    return der(data)
 
 
 def load_certificate(path: Path) -> x509.Certificate:
