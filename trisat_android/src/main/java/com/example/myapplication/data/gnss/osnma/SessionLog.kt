@@ -158,14 +158,15 @@ class SessionLog(
      */
     fun startNewFile(): Boolean {
         if (!enabled || writer.isShutdown) return false
+        // Cleared here and not on the writer thread: a line written right after this call must reach the new file
+        lastError = null
+        stoppedAtMillis = null
         writer.execute {
             try {
                 out?.close()
             } catch (_: IOException) {
             }
             out = null
-            lastError = null
-            stoppedAtMillis = null
             guarded {
                 if (!directory.isDirectory && !directory.mkdirs()) throw IOException("cannot create ${directory.path}")
                 file = createExclusively()

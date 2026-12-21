@@ -96,4 +96,33 @@ public sealed class DesktopSessionRecorderTests
             if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
         }
     }
+
+    /// <summary>
+    /// Audit F31 with a real full disk. <c>TRISAT_FULL_DISK</c> names a folder on a small volume made for the test
+    /// (testdata/README.md); without it the test only says so.
+    /// </summary>
+    [Fact]
+    public void FullDisk_StopsTheLogVisiblyAndANewFileContinues()
+    {
+        if (Environment.GetEnvironmentVariable("TRISAT_FULL_DISK") is not { Length: > 0 } volume
+            || new DriveInfo(volume).TotalSize >= 64L << 20)
+        {
+            Console.WriteLine("NOT RUN: TRISAT_FULL_DISK is not a small volume");
+            return;
+        }
+        var log = new SessionLogWriter(Path.Combine(volume, "Desktop"));
+        var line = new string('x', 1000);
+        for (int i = 0; i < 100_000 && log.LastError is null; i++)
+            log.Write("SYS", line);
+        Assert.NotNull(log.LastError);
+        Assert.False(log.IsActive);
+        Assert.StartsWith("STOPPED at", log.StatusText);
+        Assert.True(new FileInfo(log.FilePath).Length > 1 << 20);
+        File.Delete(log.FilePath); // room again
+        Assert.True(log.StartNewFile());
+        log.Write("SYS", "after the disk had room again");
+        log.Dispose();
+        Assert.Contains("after the disk had room again", File.ReadAllText(log.FilePath));
+        File.Delete(log.FilePath);
+    }
 }

@@ -104,7 +104,17 @@ public sealed class SessionLogWriter : IDisposable
     {
         LastError = message;
         StoppedAtUtc = DateTimeOffset.UtcNow;
-        _writer?.Dispose();
+        CloseWriter();
+    }
+
+    /// <summary>
+    /// Closing writes out what is still buffered, which on a full disk fails again: that must not reach the app
+    /// (audit F31, found by filling a real volume).
+    /// </summary>
+    private void CloseWriter()
+    {
+        try { _writer?.Dispose(); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         _writer = null;
     }
 
@@ -142,8 +152,7 @@ public sealed class SessionLogWriter : IDisposable
             if (_writer is null) return;
             try { _writer.WriteLine($"# session closed {DateTime.Now:yyyy-MM-dd HH:mm:ss} local"); }
             catch (IOException) { }
-            _writer.Dispose();
-            _writer = null;
+            CloseWriter();
         }
     }
 }
