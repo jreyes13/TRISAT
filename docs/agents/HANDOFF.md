@@ -9,6 +9,16 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Audit F07 (certificate tag age) and F10 (PDOP 20 cutoff)
+
+**Changed**
+- `trisat_web` certifier (F07): a green app fix whose satellites all had a verified ADKD=0 tag, but one of them more than 300 s before the fix (within the 4 h ephemeris validity), is now class `auth-earlier` (amber). It is no longer called `inconsistent`. A satellite with no verified tag at all gives `unauthenticated` (red). `inconsistent` is kept for failed residuals or failed tags. Policy chosen by the maintainer: amber, not green. Evidence adds `auth_earlier_count`, `auth_earlier_max_age_s`, `unauthenticated_count`, `unauthenticated_s` and `auth_window_s`. `/verify` and the PDF show a "Tag Age" row. New verifier helper `last_sv_authentication_s`.
+- F10: iOS and `Trisat.Core` return no fix above geometric PDOP 20 (`maxUsablePdop` / `MaxUsablePdop`), as Android's `WeakSignalPvtSolver` already did. Between 10 and 20 the fix stays amber.
+
+**Verified**: web unittest 14 OK (the fixture test now replays the audit case: the same satellites 301 s later give `auth-earlier`, an untagged satellite gives `unauthenticated`); `node --check static/app.js`; `Trisat.Core.Tests` 64/64; `Trisat.Linux.Tests` 9/9; iOS simulator build.
+
+**Not verified**: Android not rerun (only a comment changed); `Trisat.Win` not built on macOS; no unit test drives a fix above PDOP 20 on iOS/C#. The certifier change is not deployed. The app does not warn before upload that the certificate is stricter (the reason shows only on `/verify` and in the PDF).
+
 ### 2026-12-21 · Claude Code · Audit F06/F21 (SDR sources), F08/F09 (PDOP), F12 (first authenticated fix)
 
 **Changed**
