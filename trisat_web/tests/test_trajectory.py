@@ -12,7 +12,7 @@ from pathlib import Path
 
 WEB_DIR = Path(__file__).resolve().parents[1]
 ROOT_DIR = WEB_DIR.parent
-FIXTURES_DIR = ROOT_DIR / "trisat_win" / "Trisat.Core.Tests" / "Fixtures"
+FIXTURES_DIR = ROOT_DIR / "testdata" / "osnma"  # shared captures, inventory in testdata/README.md (audit F38)
 
 if str(WEB_DIR) not in sys.path:
     sys.path.insert(0, str(WEB_DIR))

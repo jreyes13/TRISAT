@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Shared captures (testdata/README.md, audit F38), copied next to the tests as Fixtures/ -->
+    <None Include="..\..\testdata\osnma\**" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

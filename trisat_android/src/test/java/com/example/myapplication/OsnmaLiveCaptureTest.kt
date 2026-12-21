@@ -43,7 +43,8 @@ import kotlin.math.sqrt
 class OsnmaLiveCaptureTest {
 
     private fun fixture(name: String): File =
-        listOf("../trisat_win", "trisat_win").map { File(it, "Trisat.Core.Tests/Fixtures/$name") }.first { it.isFile }
+        // Shared captures, inventory in testdata/README.md (audit F38)
+        listOf("../testdata/osnma", "testdata/osnma").map { File(it, name) }.first { it.isFile }
 
     private val merkleXml get() = fixture("OSNMA_MerkleTree_20251210100000_newPKID_2.xml").readBytes()
     private val publicKeyXml get() = fixture("OSNMA_PublicKey_20251210100000_newPKID_2.xml").readBytes()

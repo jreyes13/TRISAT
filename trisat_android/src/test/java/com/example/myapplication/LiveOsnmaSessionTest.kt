@@ -44,7 +44,8 @@ class LiveOsnmaSessionTest {
     }
 
     private fun fixture(name: String): File =
-        listOf("../trisat_win", "trisat_win").map { File(it, "Trisat.Core.Tests/Fixtures/$name") }.first { it.isFile }
+        // Shared captures, inventory in testdata/README.md (audit F38)
+        listOf("../testdata/osnma", "testdata/osnma").map { File(it, name) }.first { it.isFile }
 
     private fun session() = LiveOsnmaSession(
         EuspaKeyFileStore(File(dir, "euspa")), SessionLog(File(dir, "Logs")), verifier = OsnmaLiveVerifier(-7.7)

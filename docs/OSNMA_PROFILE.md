@@ -46,7 +46,7 @@ today, which is listed below. Nothing has been run against the official GSC test
 
 ## Tests and their limits
 
-- Unit tests replay real captures (`trisat_win/Trisat.Core.Tests/Fixtures`: ZED-F9P SFRBX, Samsung S22 `TYPE_GAL_I`)
+- Unit tests replay real captures (`testdata/osnma`, inventory in `testdata/README.md`: ZED-F9P SFRBX, Samsung S22 `TYPE_GAL_I`)
   with the real EUSPA public key on Android, .NET and the web certifier. The iOS verifier is a port of the same design
   and is exercised in the app, not by an equivalent test suite.
 - `Trisat.Core.Tests` checks the Merkle tree against the ICD Annex A example.
