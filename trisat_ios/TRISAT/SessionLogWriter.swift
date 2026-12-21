@@ -143,12 +143,15 @@ final class SessionLogWriter {
         let sats = fix.usedSvids.map { String(format: "E%02d", $0) }.joined(separator: ",")
         let excluded = fix.excludedSvids.isEmpty ? ""
             : " · excluded (weak/inconsistent): " + fix.excludedSvids.map { String(format: "E%02d", $0) }.joined(separator: ",")
+        let removed = fix.faultExcludedSvids.isEmpty ? ""
+            : " · removed by the residual test: " + fix.faultExcludedSvids.map { String(format: "E%02d", $0) }.joined(separator: ",")
+        let alternative = fix.alternativeSeparationM.map { String(format: " · alternative fit %.1f m away", $0) } ?? ""
         var offset = ""
         if let h = fix.horizontalOffsetToReceiverM, let v = fix.verticalOffsetToReceiverM {
             offset = String(format: " · vs receiver: %.1f m horizontal, %+.1f m vertical", h, v)
         }
         return String(format: "FIX %.7f,%.7f,%.2f · %@ · %d SVs %@%@ · %@ · PDOP %.1f HDOP %.1f VDOP %.1f · RMS %.2f m · %@%@",
-                      fix.latitudeDeg, fix.longitudeDeg, fix.heightM, fix.gst.formatted, fix.usedSvids.count, sats, excluded,
-                      fix.modeLabel, fix.pdop, fix.hdop, fix.vdop, fix.residualRmsM, fix.consistencyLabel, offset)
+                      fix.latitudeDeg, fix.longitudeDeg, fix.heightM, fix.gst.formatted, fix.usedSvids.count, sats, excluded + removed,
+                      fix.modeLabel, fix.pdop, fix.hdop, fix.vdop, fix.residualRmsM, fix.consistencyLabel, offset) + alternative
     }
 }

@@ -69,8 +69,9 @@ struct AuthenticatedEphemeris: Equatable {
     let authenticatedAt: Date
 }
 
+/// `ambiguous`: the residual check passed, but a different set of satellites also passes it with a position far away.
 enum PvtConsistency {
-    case notTestable, passed, failed
+    case notTestable, passed, failed, ambiguous
 }
 
 enum AuthenticatedPvtMode {
@@ -95,11 +96,17 @@ struct AuthenticatedPositionFix {
     let verticalOffsetToReceiverM: Double?
     let excludedSvids: [Int]
     let consistency: PvtConsistency
+    /// Satellites the residual test removed as faulty (a subset of `excludedSvids`).
+    var faultExcludedSvids: [Int] = []
+    /// Largest distance from this position to another solution that leaves out as many satellites and also passes
+    /// the residual test; nil when there is none, or when the check could not run.
+    var alternativeSeparationM: Double? = nil
 
     var consistencyLabel: String {
         switch consistency {
         case .passed: return "residual check passed"
         case .failed: return "residual check FAILED"
+        case .ambiguous: return "residual check AMBIGUOUS"
         case .notTestable: return "no redundancy to check residuals"
         }
     }
@@ -421,6 +428,8 @@ final class GalileoPvtSolver {
 
         // 4. Weighted least squares with fault detection and exclusion
         let start: [Double] = receiverReference.map { Geodesy.llhToEcef($0.latDeg, $0.lonDeg, $0.heightM) } ?? [0, 0, 0]
+        let allSats = sats
+        var faultExcluded: [Int] = []
         var accepted: Solution? = nil
         while accepted == nil {
             let attempt = solveWls(sats, start)
@@ -434,6 +443,7 @@ final class GalileoPvtSolver {
                 let worstIdx = residuals.indices.max { residuals[$0] < residuals[$1] } ?? 0
                 let worst = solved.used[worstIdx].svid
                 excluded.append(worst)
+                faultExcluded.append(worst)
                 sats = sats.filter { $0.svid != worst }
             }
         }
@@ -441,6 +451,20 @@ final class GalileoPvtSolver {
 
         let finalDof = sol.used.count - 4
         let consistent = finalDof < 1 || sol.chiSquare <= Self.chiSquareThreshold(finalDof)
+        var consistency: PvtConsistency = consistent ? (finalDof >= 1 ? .passed : .notTestable) : .failed
+
+        // 5. Exclusion ambiguity. Removing the satellite with the largest residual can remove a healthy one and keep
+        //    the faulty one. If another set that leaves out as many satellites also passes the test with a position
+        //    far from this one, the data cannot tell which satellite was wrong.
+        var separation: Double? = nil
+        if consistency == .passed && !faultExcluded.isEmpty {
+            if faultExcluded.count > Self.maxCheckedExclusions {
+                consistency = .ambiguous
+            } else {
+                separation = alternativeSeparation(allSats, Set(faultExcluded), sol.position, start)
+                if let separation, separation > Self.ambiguitySeparationM { consistency = .ambiguous }
+            }
+        }
         let x = sol.position
         let llh = Geodesy.ecefToLlh(x)
         let dops = Self.dops(sol.covariance, llh.lat, llh.lon)
@@ -467,8 +491,39 @@ final class GalileoPvtSolver {
             horizontalOffsetToReceiverM: hOff,
             verticalOffsetToReceiverM: vOff,
             excludedSvids: excluded.sorted(),
-            consistency: consistent ? (finalDof >= 1 ? .passed : .notTestable) : .failed)
+            consistency: consistency,
+            faultExcludedSvids: faultExcluded.sorted(),
+            alternativeSeparationM: separation)
         return (fix, "")
+    }
+
+    /// Two solutions that both pass the residual test but lie further apart than this (3D) make the exclusion
+    /// ambiguous. A screening value, not a validated error bound. Same values on Android and Windows/Linux.
+    static let ambiguitySeparationM = 50.0
+    /// Above this many excluded satellites the alternatives are not searched and the fix is marked ambiguous.
+    static let maxCheckedExclusions = 2
+
+    /// Largest distance from `chosen` to a solution that leaves out as many satellites as `dropped`, but not the same
+    /// ones, and passes the residual test; nil when no such solution exists.
+    private func alternativeSeparation(_ all: [Sat], _ dropped: Set<Int>, _ chosen: [Double], _ start: [Double]) -> Double? {
+        var largest: Double? = nil
+        for drop in Self.combinations(all.map { $0.svid }, dropped.count) where Set(drop) != dropped {
+            guard let alt = solveWls(all.filter { !drop.contains($0.svid) }, start).0 else { continue }
+            let dof = alt.used.count - 4
+            if dof < 1 || alt.chiSquare > Self.chiSquareThreshold(dof) { continue }
+            let d = Self.distance(alt.position, chosen)
+            if largest == nil || d > largest! { largest = d }
+        }
+        return largest
+    }
+
+    private static func combinations(_ items: [Int], _ k: Int) -> [[Int]] {
+        if k == 0 { return [[]] }
+        var out: [[Int]] = []
+        for (i, item) in items.enumerated() {
+            for rest in combinations(Array(items[(i + 1)...]), k - 1) { out.append([item] + rest) }
+        }
+        return out
     }
 
     private func solveWls(_ sats: [Sat], _ start: [Double]) -> (Solution?, String) {

@@ -188,6 +188,8 @@ struct AuthenticatedPositionCard: View {
         }
         if fix.consistency == .failed { return ("RESIDUAL CHECK FAILED", .orange) }
         if viewModel.currentTime.timeIntervalSince(fix.receivedAt) > 10 { return ("STALE", .orange) }
+        if fix.consistency == .ambiguous { return ("AUTHENTICATED NAV DATA · AMBIGUOUS", .orange) }
+        if fix.consistency == .notTestable { return ("AUTHENTICATED NAV DATA · NO REDUNDANCY CHECK", .green) }
         return ("AUTHENTICATED NAV DATA", .green)
     }
 

@@ -14,6 +14,13 @@ struct PositionTrust: Equatable {
     static let maxPdop = 10.0
     private static let notAuthenticatedTitle = "POSITION NOT AUTHENTICATED"
     private static let authenticatedTitle = "OSNMA-AUTHENTICATED POSITION"
+    static let noRedundancy = "No redundancy check (4 satellites)"
+    static let crossChecked = "Ranges cross-checked"
+
+    static func ambiguityText(_ fix: AuthenticatedPositionFix) -> String {
+        fix.alternativeSeparationM.map { String(format: "Another set of satellites also fits, %.0f m away", $0) }
+            ?? "Too many satellites removed to tell which one was wrong"
+    }
 
     let level: Level
     let title: String
@@ -38,10 +45,16 @@ struct PositionTrust: Equatable {
                     return PositionTrust(level: .caution, title: notAuthenticatedTitle,
                                          detail: "The satellite ranges are not consistent · \(detail)")
                 }
+                if fix.consistency == .ambiguous {
+                    return PositionTrust(level: .caution, title: "\(authenticatedTitle) · AMBIGUOUS",
+                                         detail: "\(ambiguityText(fix)) · \(detail)")
+                }
                 if fix.pdop > maxPdop {
                     return PositionTrust(level: .caution, title: "\(authenticatedTitle) · WEAK GEOMETRY", detail: detail)
                 }
-                return PositionTrust(level: .authenticated, title: authenticatedTitle, detail: detail)
+                // Green also with four satellites, but the detail says that nothing could cross-check the ranges
+                let check = fix.consistency == .notTestable ? noRedundancy : crossChecked
+                return PositionTrust(level: .authenticated, title: authenticatedTitle, detail: "\(check) · \(detail)")
             }
         }
         let count = summary.usableSvids.count
