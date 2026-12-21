@@ -264,7 +264,8 @@ class SessionLogReplayer(private val live: LiveOsnmaSession, private val scope: 
 
     fun load(fileName: String, read: () -> String) {
         if (_state.value.isRunning || _state.value.status == ReplayUiState.Status.LOADING) return
-        _state.value = _state.value.copy(status = ReplayUiState.Status.LOADING, errorText = null)
+        // Audit F32: the previous log is released before the next one is read, so two are never held at once
+        _state.value = ReplayUiState(status = ReplayUiState.Status.LOADING, speed = _state.value.speed)
         scope.launch(Dispatchers.Default) {
             val parsed = try {
                 SessionLogParser.parse(read())

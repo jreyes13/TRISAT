@@ -20,6 +20,7 @@ import com.example.myapplication.data.gnss.osnma.EuspaKeyException
 import com.example.myapplication.data.gnss.osnma.EuspaOsnmaXmlLoader
 import com.example.myapplication.data.gnss.osnma.LiveOsnmaUiState
 import com.example.myapplication.data.gnss.osnma.ReplayUiState
+import com.example.myapplication.data.gnss.osnma.SessionLog
 import com.example.myapplication.data.gnss.osnma.SessionLogReplayer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -233,13 +234,16 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadReplay(log: File) = replayer.load(log.name) {
         // The current session's log is still being written: copy it so its last seconds are included
-        java.io.ByteArrayOutputStream().also { gnssManager.liveOsnma.log.copyTo(log, it) }.toString(Charsets.UTF_8.name())
+        val pipe = java.io.ByteArrayOutputStream()
+        if (log.length() > SessionLog.MAX_FILE_BYTES) throw SessionLog.tooLargeForReplay() // audit F32: before reading it
+        gnssManager.liveOsnma.log.copyTo(log, pipe)
+        SessionLog.readForReplay(pipe.toByteArray().inputStream())
     }
 
     fun loadReplay(uri: Uri) = replayer.load(uri.lastPathSegment?.substringAfterLast('/') ?: "selected log") {
         val input = getApplication<Application>().contentResolver.openInputStream(uri)
             ?: throw java.io.IOException("the file cannot be read")
-        input.use { it.readBytes().toString(Charsets.UTF_8) }
+        input.use { SessionLog.readForReplay(it) } // audit F32: never more than one log file's budget in memory
     }
 
     fun playReplay() = replayer.play()

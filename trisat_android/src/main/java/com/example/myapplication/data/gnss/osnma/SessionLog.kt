@@ -11,6 +11,8 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Per-session text log in the format shared by every TRISAT platform (`SessionLogWriter.swift`,
@@ -23,7 +25,11 @@ import java.util.concurrent.TimeUnit
 class SessionLog(
     private val directory: File,
     startMillis: Long = System.currentTimeMillis(),
-    private val enabled: Boolean = true
+    private val enabled: Boolean = true,
+    /** Lines waiting for the writer thread; past this, new lines are dropped and counted (audit F32). */
+    private val maxPendingLines: Int = MAX_PENDING_LINES,
+    /** A file that reaches this size is closed and the session continues in the next part (audit F32). */
+    private val maxFileBytes: Long = MAX_FILE_BYTES
 ) {
 
     private val baseName = local("yyyyMMdd_HHmmss").format(Date(startMillis))
@@ -53,6 +59,14 @@ class SessionLog(
 
     private val writer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "trisat-session-log").apply { isDaemon = true } }
     private var out: OutputStream? = null // only touched on the writer thread
+    private var fileBytes = 0L // only touched on the writer thread
+    private var part = 1 // only touched on the writer thread
+    private val pendingLines = AtomicInteger()
+    private val droppedLines = AtomicLong()
+    private var droppedReported = 0L // only touched on the writer thread
+
+    /** Lines dropped because the writer could not keep up (each drop is also written to the log as `[LOG-DROPPED]`). */
+    val droppedLineCount: Long get() = droppedLines.get()
     private val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
     init {
@@ -82,7 +96,50 @@ class SessionLog(
     }
 
     fun write(category: String, message: String, atMillis: Long = System.currentTimeMillis()) {
-        execute { emit("${utc.format(Date(atMillis))} [$category] $message\n") }
+        if (!enabled || writer.isShutdown || lastError != null) return
+        // Audit F32: a bounded queue, so a writer that falls behind cannot hold an unbounded backlog in memory
+        if (pendingLines.incrementAndGet() > maxPendingLines) {
+            pendingLines.decrementAndGet()
+            droppedLines.incrementAndGet()
+            return
+        }
+        writer.execute {
+            pendingLines.decrementAndGet()
+            guarded {
+                reportDrops(atMillis)
+                emit("${utc.format(Date(atMillis))} [$category] $message\n")
+                if (fileBytes >= maxFileBytes) nextPart()
+            }
+        }
+    }
+
+    /** Writes how many lines were dropped since the last report, so a gap in the log is never silent. */
+    private fun reportDrops(atMillis: Long) {
+        val dropped = droppedLines.get()
+        if (dropped == droppedReported) return
+        emit("${utc.format(Date(atMillis))} [LOG-DROPPED] ${dropped - droppedReported} lines dropped: the log writer fell behind\n")
+        droppedReported = dropped
+    }
+
+    /** Closes a full file and goes on in `…_2_TRISAT.log`, same session id, so no single file outgrows a replay. */
+    private fun nextPart() {
+        part++
+        emit("# continued in the next file (part $part)\n")
+        out?.flush()
+        out?.close()
+        file = createExclusively()
+        out = FileOutputStream(file, false).buffered()
+        fileBytes = 0
+        out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+        val now = Date()
+        val zone = local("Z").format(now).let { it.take(3) + ":" + it.drop(3) }
+        emit("# TRISAT Android session log · started ${local(LOCAL_TIME).format(now)} local ($zone) · timestamps below are UTC · session $sessionId (part $part)\n")
+        flushNow()
+    }
+
+    /** Test hook: holds the writer thread until [release] counts down. */
+    internal fun holdWriterForTest(release: java.util.concurrent.CountDownLatch) {
+        writer.execute { release.await(10, TimeUnit.SECONDS) }
     }
 
     fun close() {
@@ -113,6 +170,7 @@ class SessionLog(
                 if (!directory.isDirectory && !directory.mkdirs()) throw IOException("cannot create ${directory.path}")
                 file = createExclusively()
                 out = FileOutputStream(file, false).buffered()
+                fileBytes = 0
                 out?.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
                 val now = Date()
                 val zone = local("Z").format(now).let { it.take(3) + ":" + it.drop(3) }
@@ -127,11 +185,12 @@ class SessionLog(
     fun statusText(): String {
         val saved = lastSavedMillis?.let { "last saved ${local("HH:mm:ss").format(Date(it))}" } ?: "nothing saved yet"
         val error = lastError
+        val drops = droppedLines.get().let { if (it > 0) " · $it lines dropped (writer behind)" else "" }
         return when {
             !enabled -> "Not recording (replay)"
             error != null -> "STOPPED${stoppedAtMillis?.let { " at ${local("HH:mm:ss").format(Date(it))}" } ?: ""}: $error · $saved · ${file.name} is incomplete"
             writer.isShutdown -> "Closed · ${file.name} · $saved"
-            else -> "Recording to ${file.name} · $saved"
+            else -> "Recording to ${file.name} · $saved$drops"
         }
     }
 
@@ -182,7 +241,9 @@ class SessionLog(
     }
 
     private fun emit(line: String) {
-        out?.write(line.toByteArray(Charsets.UTF_8))
+        val bytes = line.toByteArray(Charsets.UTF_8)
+        out?.write(bytes)
+        fileBytes += bytes.size
     }
 
     /** The logs are in the app's private storage, so old sessions must not pile up unseen. */
@@ -197,6 +258,30 @@ class SessionLog(
     companion object {
         private const val FLUSH_SECONDS = 2L
         private const val MAX_TOTAL_BYTES = 200L * 1024 * 1024
+        /** About 10 hours of a ZED-F9P session with RAWX; also the largest file a replay reads (audit F32). */
+        const val MAX_FILE_BYTES = 64L * 1024 * 1024
+        private const val MAX_PENDING_LINES = 20_000
+
+        /**
+         * Reads a log for a replay, refusing one larger than [maxBytes] before it fills the memory (audit F32).
+         * A file cut by the session-size limit is in parts: each part replays on its own.
+         */
+        fun tooLargeForReplay(maxBytes: Long = MAX_FILE_BYTES) = IOException(
+            "the file is larger than ${maxBytes / (1024 * 1024)} MiB, the most a replay reads on the phone; " +
+                "open it in the web Log Analyzer instead"
+        )
+
+        fun readForReplay(input: java.io.InputStream, maxBytes: Long = MAX_FILE_BYTES): String {
+            val buffer = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(chunk)
+                if (n < 0) break
+                if (buffer.size() + n > maxBytes) throw tooLargeForReplay(maxBytes)
+                buffer.write(chunk, 0, n)
+            }
+            return buffer.toString(Charsets.UTF_8.name())
+        }
         private const val LOCAL_TIME = "yyyy-MM-dd HH:mm:ss"
 
         /** Writes nothing and creates no file: used by a session log replay, whose data must not look live. */

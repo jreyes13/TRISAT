@@ -12,7 +12,7 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-/** Audit F30 (one file per run) and F31 (a log that stops writing is visible and can be resumed). */
+/** Audit F30 (one file per run), F31 (a log that stops writing is visible and can be resumed) and F32 (memory). */
 class SessionLogTest {
     private val dir = File(System.getProperty("java.io.tmpdir"), "trisat-log-${System.nanoTime()}")
 
@@ -50,6 +50,54 @@ class SessionLogTest {
         assertEquals(1, SessionLogParser.parse(secondText).sessionStarts)
         assertEquals(listOf(second.file.name, first.file.name), second.savedLogs().map { it.name })
         second.close()
+    }
+
+    @Test
+    fun aFullFileContinuesInTheNextPartWithTheSameSession() {
+        // Audit F32: no single file outgrows what a replay reads
+        val log = SessionLog(File(dir, "Logs"), 1_797_000_000_000L, maxFileBytes = 2_000)
+        repeat(60) { log.write("SYS", "line $it " + "x".repeat(40)) }
+        log.close()
+        waitFor { log.savedLogs().any { it.readText().contains("[SYS] line 59 ") } }
+        val parts = log.savedLogs()
+        assertTrue(parts.size >= 2)
+        parts.forEach { part ->
+            val body = part.readText()
+            assertTrue(body.contains("session ${log.sessionId}"))
+            assertEquals(1, SessionLogParser.parse(body).sessionStarts)
+        }
+        val all = parts.joinToString("") { it.readText() }
+        (0 until 60).forEach { assertTrue("line $it missing", all.contains("[SYS] line $it ")) }
+        assertTrue(parts.any { it.readText().contains("# continued in the next file (part 2)") })
+    }
+
+    @Test
+    fun aWriterThatFallsBehindDropsAndReportsLines() {
+        // Audit F32: the queue is bounded, and the gap is written to the log and shown on screen
+        val log = SessionLog(File(dir, "Logs"), 1_797_000_000_000L, maxPendingLines = 5)
+        val release = java.util.concurrent.CountDownLatch(1)
+        log.holdWriterForTest(release)
+        repeat(12) { log.write("SYS", "queued $it") }
+        assertEquals(7, log.droppedLineCount)
+        assertTrue(log.statusText().contains("7 lines dropped"))
+        release.countDown()
+        waitFor { text(log).contains("[SYS] queued 4") }
+        log.write("SYS", "after the backlog")
+        val body = text(log)
+        assertTrue(body, body.contains("[LOG-DROPPED] 7 lines dropped"))
+        (0 until 5).forEach { assertTrue(body.contains("[SYS] queued $it\n")) }
+        assertFalse(body.contains("[SYS] queued 5\n"))
+        assertTrue(body.contains("after the backlog"))
+        log.close()
+    }
+
+    @Test
+    fun aReplayRefusesAFileOverItsBudgetBeforeFillingTheMemory() {
+        val small = "a".repeat(1_000)
+        assertEquals(small, SessionLog.readForReplay(small.byteInputStream(), maxBytes = 1_000))
+        val error = runCatching { SessionLog.readForReplay("a".repeat(1_001).byteInputStream(), maxBytes = 1_000) }.exceptionOrNull()
+        assertNotNull(error)
+        assertTrue(error!!.message!!.contains("web Log Analyzer"))
     }
 
     @Test
