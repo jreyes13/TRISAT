@@ -4,6 +4,7 @@ import com.example.myapplication.data.gnss.engine.GalileoINavBitParser
 import com.example.myapplication.data.gnss.osnma.EuspaKeyFileStore
 import com.example.myapplication.data.gnss.osnma.LiveOsnmaSession
 import com.example.myapplication.data.gnss.osnma.OsnmaHex
+import com.example.myapplication.data.gnss.osnma.OsnmaLiveStatus
 import com.example.myapplication.data.gnss.osnma.ReplayEntry
 import com.example.myapplication.data.gnss.osnma.ReplayUiState
 import com.example.myapplication.data.gnss.osnma.SessionLog
@@ -178,6 +179,56 @@ class SessionLogReplayTest {
         replayer.stop()
         assertNull(replayer.session.value)
         assertEquals(ReplayUiState.Status.READY, replayer.state.value.status)
+    }
+
+    @Test
+    fun parser_usesTheLatestValidTimestampOnlyForPlayableLogs() {
+        val sys = "2026-12-18T17:05:01Z [SYS] stopped"
+        val rx = "2026-12-18T17:00:00.000Z [RX] \$GNGGA"
+        val empty = SessionLogParser.parse(sys)
+        assertNull(empty.startMillis)
+        assertNull(empty.endMillis)
+        assertEquals(0L, empty.durationMillis)
+
+        val log = SessionLogParser.parse(
+            "$sys\n$rx\n2026-12-18T17:02:00Z [AUTH-PVT] FIX\n" +
+                "2026-02-31T18:00:00Z [SYS] impossible date\n2026-12-18T19:00:00Zbad [SYS] malformed"
+        )
+        assertEquals(1, log.entries.size)
+        assertEquals(301_000L, log.durationMillis)
+        assertEquals(0L, SessionLogParser.parse("$rx\n2026-12-18T17:00:00Z [SYS] stopped").durationMillis)
+    }
+
+    @Test
+    fun replay_expiresAuthenticationDuringTrailingSilence() {
+        val capture = captureAsLog()
+        val lastPage = SessionLogParser.parse(capture).endMillis!!
+        val end = lastPage + 301_000
+        val log = SessionLogParser.parse(capture + "${utc.format(Date(end))} [SYS] stopped")
+        val live = liveSession()
+        val before = live.state.value
+        val replayer = SessionLogReplayer(live, CoroutineScope(Dispatchers.Unconfined))
+        replayer.loadParsed("tail.log", log)
+        assertTrue(replayer.begin())
+        val session = replayer.session.value!!
+        assertTrue(replayer.advance(lastPage - log.startMillis!!))
+        assertEquals(OsnmaLiveStatus.AUTHENTICATED, session.state.value.summary.status)
+        assertTrue(replayer.advance(300_999))
+        assertFalse(replayer.advance(1_000))
+        assertEquals(ReplayUiState.Status.FINISHED, replayer.state.value.status)
+        assertEquals(end, replayer.state.value.logTimeMillis)
+        assertEquals(end, session.state.value.replayClockMillis)
+        assertEquals(OsnmaLiveStatus.UNVERIFIED, session.state.value.summary.status)
+        replayer.stop()
+
+        replayer.setStartOffset(log.durationMillis - 2_000)
+        assertTrue(replayer.begin())
+        assertTrue(replayer.advance(1_000))
+        replayer.pause()
+        assertEquals(ReplayUiState.Status.PAUSED, replayer.state.value.status)
+        assertEquals(end - 1_000, replayer.state.value.logTimeMillis)
+        replayer.stop()
+        assertEquals(before, live.state.value)
     }
 
     /** Local only: replays a field log of the S22 when it is in field_logs/ (git-ignored, real positions). */

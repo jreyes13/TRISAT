@@ -26,6 +26,9 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 >   scale, one segment per satellite: green authenticated, blue used, grey weak), compass and horizon, then tiles.
 >   Themes *Auto · Day · Dark · Night* (red on black) in *Settings › Appearance* or with the button in the top bar.
 
+> **Session replay (unit tests only):** The clock runs to the latest valid UTC timestamp in the log.
+> During silence after the last measurement, authentication can expire before playback finishes.
+
 ## 1. Requirements
 
 - Android 7.0 (API 24) or later. The app targets API 35.

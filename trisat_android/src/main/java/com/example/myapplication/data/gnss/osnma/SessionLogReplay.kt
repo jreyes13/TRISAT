@@ -43,10 +43,11 @@ data class ParsedSessionLog(
     /** `[INAV-SIMULATED]` pages: never replayed, so simulated data can never look authenticated. */
     val skippedSimulated: Int,
     /** `[INAV]` and `[RAWX]` lines that could not be read. */
-    val unreadable: Int
+    val unreadable: Int,
+    /** Includes time after the last measurement, but a log without replay entries has no clock. */
+    val endMillis: Long? = entries.lastOrNull()?.atMillis
 ) {
     val startMillis: Long? get() = entries.firstOrNull()?.atMillis
-    val endMillis: Long? get() = entries.lastOrNull()?.atMillis
     val durationMillis: Long get() = (endMillis ?: 0L) - (startMillis ?: 0L)
 }
 
@@ -71,6 +72,7 @@ object SessionLogParser {
         var nmea = 0
         var simulated = 0
         var unreadable = 0
+        var latestMillis = Long.MIN_VALUE
 
         text.lineSequence().forEach { raw ->
             val line = raw.trimStart('\uFEFF').trimEnd('\r')
@@ -85,8 +87,11 @@ object SessionLogParser {
             val category = line.substring(space + 2, close)
             val message = line.substring(close + 1).trim()
             val stamp = line.substring(0, space)
-            val at = (withMillis.parse(stamp, ParsePosition(0)) ?: withoutMillis.parse(stamp, ParsePosition(0)))?.time
+            val position = ParsePosition(0)
+            val at = (withMillis.parse(stamp, position) ?: withoutMillis.parse(stamp, position))?.time
                 ?: return@forEach
+            if (position.index != stamp.length) return@forEach
+            latestMillis = maxOf(latestMillis, at)
 
             when (category) {
                 "INAV" -> when (val entry = parseInav(at, message)) {
@@ -105,7 +110,8 @@ object SessionLogParser {
         }
         // Lines come from several threads: keep the log's own time order (stable sort)
         entries.sortBy { it.atMillis }
-        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable)
+        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable,
+            latestMillis.takeIf { entries.isNotEmpty() })
     }
 
     /** `E25 GAL_E1 WT1 CRC OK <hex>`; E5b pages carry no OSNMA and are left out. */
@@ -314,15 +320,18 @@ class SessionLogReplayer(private val live: LiveOsnmaSession, private val scope: 
     /** Moves the log clock by [logMillis] and feeds every line up to it. False when the log has ended. */
     internal fun advance(logMillis: Long): Boolean {
         val session = _session.value ?: return false
-        val entries = _state.value.log?.entries ?: return false
-        val target = logTime + logMillis
+        val log = _state.value.log ?: return false
+        val end = log.endMillis ?: return false
+        val entries = log.entries
+        val target = minOf(logTime + logMillis, end)
         while (index < entries.size && entries[index].atMillis <= target) {
             val entry = entries[index++]
             logTime = maxOf(logTime, entry.atMillis)
             feed(session, entry)
         }
-        val finished = index >= entries.size
-        logTime = if (finished) maxOf(logTime, entries.lastOrNull()?.atMillis ?: logTime) else target
+        // Keep ticking through silence even when there are no more entries to feed.
+        val finished = target == end
+        logTime = target
         session.tick(logTime)
         _state.value = _state.value.copy(
             logTimeMillis = logTime,
