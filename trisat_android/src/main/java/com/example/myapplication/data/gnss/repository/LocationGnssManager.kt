@@ -46,6 +46,7 @@ import com.example.myapplication.data.gnss.osnma.UbxRawxParser
 import com.example.myapplication.data.gnss.tle.Sgp4OrbitPropagator
 import com.example.myapplication.data.gnss.tle.TleDownloader
 import com.example.myapplication.data.gnss.net.GalinavSentence
+import com.example.myapplication.data.gnss.net.RawxRelaySentence
 import com.example.myapplication.data.gnss.net.UdpGnssReceiver
 import com.example.myapplication.data.gnss.net.UdpReceiverState
 import com.example.myapplication.data.gnss.usb.ExternalSource
@@ -207,7 +208,7 @@ class LocationGnssManager(private val context: Context) {
     val usbReceiverState: StateFlow<UsbReceiverState> = usbReceiver.state
 
     // TRISAT ESP32 bridge over its Wi-Fi access point, also used in EXTERNAL_HARDWARE mode.
-    private val udpReceiver = UdpGnssReceiver(context) { sentence -> onUdpSentence(sentence) }
+    private val udpReceiver = UdpGnssReceiver(context) { frame -> onUdpFrame(frame) }
     val udpReceiverState: StateFlow<UdpReceiverState> = udpReceiver.state
 
     private fun startExternalReceivers() {
@@ -835,22 +836,33 @@ class LocationGnssManager(private val context: Context) {
     private fun onUsbFrame(frame: ReceiverFrame) {
         if (_receiverMode.value != GnssReceiverMode.EXTERNAL_HARDWARE) return
         if (!acceptExternal(ExternalSource.USB)) return
-        synchronized(externalLock) {
-            when (frame) {
-                is ReceiverFrame.Ubx -> {
-                    if (frame.msgClass != UbxProtocol.CLASS_RXM) return
-                    when (frame.msgId) {
-                        UbxProtocol.ID_RXM_SFRBX -> SfrbxDecoder.decodeGalileo(frame.payload)?.let { ingestExternalPage(it) }
-                        UbxProtocol.ID_RXM_RAWX -> UbxRawxParser.parsePayload(frame.payload, System.currentTimeMillis())?.let {
-                            liveOsnma.onRawxEpoch(
-                                it, externalReference, OsnmaHex.encode(UbxProtocol.build(frame.msgClass, frame.msgId, frame.payload))
-                            )
-                        }
-                    }
+        synchronized(externalLock) { ingestExternalFrame(frame, PROVIDER_USB) }
+    }
+
+    /** One checked frame from the USB receiver or from Wi-Fi; both reach the same pages, measurements and NMEA path. */
+    private fun ingestExternalFrame(frame: ReceiverFrame, provider: String) {
+        when (frame) {
+            is ReceiverFrame.Ubx -> {
+                if (frame.msgClass != UbxProtocol.CLASS_RXM) return
+                when (frame.msgId) {
+                    UbxProtocol.ID_RXM_SFRBX -> SfrbxDecoder.decodeGalileo(frame.payload)?.let { ingestExternalPage(it) }
+                    UbxProtocol.ID_RXM_RAWX -> ingestExternalRawx(frame.payload)
                 }
-                is ReceiverFrame.Nmea -> ingestExternalNmea(frame.sentence, PROVIDER_USB)
+            }
+            is ReceiverFrame.Nmea -> when {
+                GalinavSentence.isGalinav(frame.sentence) -> GalinavSentence.parse(frame.sentence)?.let { ingestExternalPage(it) }
+                // ESP32 Wi-Fi relay of the receiver's RAWX payload (audit F22); only the ESP32 sends it
+                RawxRelaySentence.isRelay(frame.sentence) -> RawxRelaySentence.payload(frame.sentence)?.let { ingestExternalRawx(it) }
+                else -> ingestExternalNmea(frame.sentence, provider)
             }
         }
+    }
+
+    private fun ingestExternalRawx(payload: ByteArray) {
+        val epoch = UbxRawxParser.parsePayload(payload, System.currentTimeMillis()) ?: return
+        liveOsnma.onRawxEpoch(
+            epoch, externalReference, OsnmaHex.encode(UbxProtocol.build(UbxProtocol.CLASS_RXM, UbxProtocol.ID_RXM_RAWX, payload))
+        )
     }
 
     private val externalSources = ExternalSourceSelector()
@@ -867,16 +879,10 @@ class LocationGnssManager(private val context: Context) {
         return decision.accept
     }
 
-    private fun onUdpSentence(sentence: String) {
+    private fun onUdpFrame(frame: ReceiverFrame) {
         if (_receiverMode.value != GnssReceiverMode.EXTERNAL_HARDWARE) return
         if (!acceptExternal(ExternalSource.WIFI)) return
-        synchronized(externalLock) {
-            if (GalinavSentence.isGalinav(sentence)) {
-                GalinavSentence.parse(sentence)?.let { ingestExternalPage(it) }
-            } else {
-                ingestExternalNmea(sentence, PROVIDER_UDP)
-            }
-        }
+        synchronized(externalLock) { ingestExternalFrame(frame, PROVIDER_UDP) }
     }
 
     private fun ingestExternalPage(page: SfrbxGalileoPage) {

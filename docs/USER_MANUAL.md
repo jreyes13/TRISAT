@@ -273,6 +273,9 @@ The same external mode also listens to the ESP32 hybrid bridge on UDP port `9090
 2. On the phone, join the Wi-Fi network `TRISAT-GNSS` and choose to stay connected when Android warns that it has no internet.
 3. In TRISAT **Settings**, select **External Receiver (USB / Wi-Fi)**. The **ESP32 Bridge over Wi-Fi** card shows the sender and the packet, NMEA and Galileo page counters. The ESP32 address is `192.168.4.1`.
 
+* **Measurements:** builds from 2026-12-21 read the bridge's `$PTRSRAWX` sentences (the receiver's `UBX-RXM-RAWX` payload, Galileo only, checksum and length checked) and `RAW:` UBX frames from `f9p_bridge.py`, through the same path as USB, so the authenticated position works over Wi-Fi too. Not yet tried with the ESP32 (audit F22).
+* **Several clients:** the bridge sends unicast to clients that sent `TRISAT_PING` in the last 15 s, for up to 4 of them, and broadcasts only while none is registered. TRISAT on Android, iPhone/iPad/Mac, Windows and Linux all register every few seconds, so they can share the bridge. A program that only listens (no `TRISAT_PING`) stops receiving as soon as a TRISAT app registers (audit F23).
+
 * **Wi-Fi, not Bluetooth:** the bridge broadcasts every Galileo E1 I/NAV page over Wi-Fi, but limits its BLE link to one page per 1200 ms, so OSNMA over BLE is incomplete. TRISAT for Android has no BLE receiver client.
 * **One source at a time:** Wi-Fi data is ignored while a USB receiver is streaming. TRISAT follows a single UDP sender until it has been silent for 5 seconds.
 * **Not authenticated link:** UDP checksums detect transmission errors, not a forged sender.
@@ -288,7 +291,7 @@ The same external mode also listens to the ESP32 hybrid bridge on UDP port `9090
 | :--- | :--- | :--- |
 | Phone's GNSS chip | Yes, if it exposes Galileo navigation messages | Yes, if it also reports raw Galileo measurements (noisier) |
 | ZED-F9P over USB-C | Yes | Yes (`UBX-RXM-RAWX`) |
-| ESP32 bridge over Wi-Fi | Yes | No: the bridge does not send pseudoranges |
+| ESP32 bridge over Wi-Fi | Yes | Builds from 2026-12-21: yes, from the bridge's `$PTRSRAWX` (not yet field-tested) |
 
 * **What is protected:** OSNMA authenticates the navigation data (orbits, clocks, health). The pseudoranges are receiver measurements and are not cryptographically protected.
 * **The phone's clock matters:** the TESLA check compares the signal with the phone's time. Keep automatic date and time on. A recording replayed late does not authenticate.

@@ -17,8 +17,10 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 >   DSM-KROOT verified over the air at 17:51:58 UTC, first authenticated fix after 9 min, 772 fixes with 4–5 SVs, most
 >   of them approximate (weak signals); median 14.7 m horizontal against the phone's own fix (90 % 40 m, max 109 m), no
 >   failed tag. Replayed cold on the phone (§6): first fix at 17:52:15 UTC, 697 fixes, no failed tag.
-> - **ESP32 bridge over Wi-Fi:** OSNMA verification only; the bridge sends no pseudoranges to Android, so no
->   authenticated position.
+> - **ESP32 bridge over Wi-Fi:** OSNMA verification. Builds from 2026-12-21 also read the bridge's `$PTRSRAWX`
+>   measurements (and `RAW:` UBX frames from `f9p_bridge.py`) for the authenticated position, and register with the
+>   bridge so an iPhone or PC on the same network no longer stops the stream (audits F22, F23). Unit tests only: not
+>   yet tried with the ESP32.
 > - Published APK: v2.5.2 (2026-12-18), debug-signed. v2.5.3 (C/N0 slider, session log replay) is installed on the
 >   test S22 but not published yet.
 > - **v2.6.0 (not on a phone yet, checked on the Pixel 9 emulator only, 2026-12-20):** tabs renamed *Cockpit · Signal ·
@@ -71,7 +73,7 @@ In **Settings**, pick the receiver mode:
 | :--- | :--- | :--- | :--- |
 | **Internal + TLE** | The phone's GNSS chip (`GnssNavigationMessage` `TYPE_GAL_I`, raw measurements) | Yes, if the chip exposes Galileo pages with OSNMA bits | Yes, if it also reports Galileo raw measurements (noisier) |
 | **External Receiver (USB / Wi-Fi)** | u-blox on USB-C | Yes | Yes (`UBX-RXM-RAWX`) |
-| External Receiver (USB / Wi-Fi) | ESP32 bridge on the `TRISAT-GNSS` Wi-Fi, UDP `:9090` | Yes | No |
+| External Receiver (USB / Wi-Fi) | ESP32 bridge on the `TRISAT-GNSS` Wi-Fi, UDP `:9090` | Yes | Builds from 2026-12-21: yes (`$PTRSRAWX`), not yet field-tested |
 | Orbital Simulation & SDR Lab | Built-in orbit simulation | No: simulated data never reaches the verifier | No |
 
 ### u-blox on USB-C (recommended)
@@ -92,7 +94,9 @@ Receiver (USB / Wi-Fi)**. The ESP32 card shows the sender (`192.168.4.1`) and co
 priority while it delivers data: the USB card shows **RECEIVING**, or **NO DATA** when the link is open but silent,
 with the age of the last frame. After 5 s of USB silence the Wi-Fi receiver is used instead, and USB takes over again
 when its data returns; each change of source resets the signal state, so the two receivers are never mixed (builds
-from 2026-12-21, audit F24). Details and limits: [`USER_MANUAL.md`](USER_MANUAL.md) §5, "ESP32 bridge over Wi-Fi (Android)".
+from 2026-12-21, audit F24). While listening, TRISAT sends `TRISAT_PING` to `192.168.4.1` every 5 s: the bridge sends
+to registered clients only and broadcasts while none is registered, so without it an iPhone or PC joining the network
+cut the phone off (audit F23). The bridge holds 4 clients at most. Details and limits: [`USER_MANUAL.md`](USER_MANUAL.md) §5, "ESP32 bridge over Wi-Fi (Android)".
 
 ## 4. Load the public key
 
