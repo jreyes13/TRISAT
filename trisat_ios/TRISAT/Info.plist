@@ -9,5 +9,11 @@
 	<!-- Only standard encryption: HTTPS, and OSNMA signature and MAC checks (authentication, exempt). -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- Keeps a Bluetooth LE or MFi receiver session alive in the background. Wi-Fi (UDP) and USB still stop there. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+		<string>external-accessory</string>
+	</array>
 </dict>
 </plist>

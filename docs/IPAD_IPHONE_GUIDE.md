@@ -18,6 +18,9 @@ Be clear about this before a field test (AGENTS.md rule 2):
 > grants the DriverKit entitlement (request `98BRG9AG33`). In those builds the iPad connects to the receiver through
 > the ESP32 over Bluetooth or Wi-Fi; the USB section says the driver is not included. Builds installed from Xcode
 > keep the driver.
+>
+> **Background reception (from build 2, not field-tested):** a Bluetooth LE or MFi receiver keeps feeding TRISAT with
+> the screen locked or another app in front. Wi-Fi (UDP) and USB reception stop in the background to save battery.
 
 | Capability | Windows (`trisat_win`) | iOS / iPadOS / macOS (`trisat_ios`) |
 | :--- | :--- | :--- |
