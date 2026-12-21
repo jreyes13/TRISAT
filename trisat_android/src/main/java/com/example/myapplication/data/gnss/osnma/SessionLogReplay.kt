@@ -48,12 +48,20 @@ data class ParsedSessionLog(
      * "session log · started" headers in the file. Logs written before audit F30 were opened in append mode, so two runs
      * started in the same second share one file: more than one header means the file mixes runs.
      */
-    val sessionStarts: Int = 0
+    val sessionStarts: Int = 0,
+    /**
+     * Time of the last line with a valid UTC timestamp, of any category (`[SYS]`, `[OSNMA]`...). It can be later than
+     * the last measurement: the replay's clock runs on to it, so the end state is the state when the log ended, not
+     * when the last page arrived (audit F33).
+     */
+    val lastLineMillis: Long? = null
 ) {
     val mixesSessions: Boolean get() = sessionStarts > 1
-
     val startMillis: Long? get() = entries.firstOrNull()?.atMillis
-    val endMillis: Long? get() = entries.lastOrNull()?.atMillis
+    val lastMeasurementMillis: Long? get() = entries.lastOrNull()?.atMillis
+    val endMillis: Long? get() = listOfNotNull(lastMeasurementMillis, lastLineMillis).maxOrNull()
+    /** Log time after the last measurement in which nothing more was received. */
+    val trailingSilenceMillis: Long get() = (endMillis ?: 0L) - (lastMeasurementMillis ?: endMillis ?: 0L)
     val durationMillis: Long get() = (endMillis ?: 0L) - (startMillis ?: 0L)
 }
 
@@ -79,6 +87,7 @@ object SessionLogParser {
         var simulated = 0
         var unreadable = 0
         var starts = 0
+        var lastLine: Long? = null
 
         text.lineSequence().forEach { raw ->
             val line = raw.trimStart('\uFEFF').trimEnd('\r')
@@ -96,6 +105,7 @@ object SessionLogParser {
             val stamp = line.substring(0, space)
             val at = (withMillis.parse(stamp, ParsePosition(0)) ?: withoutMillis.parse(stamp, ParsePosition(0)))?.time
                 ?: return@forEach
+            if (lastLine == null || at > lastLine!!) lastLine = at
 
             when (category) {
                 "INAV" -> when (val entry = parseInav(at, message)) {
@@ -114,7 +124,7 @@ object SessionLogParser {
         }
         // Lines come from several threads: keep the log's own time order (stable sort)
         entries.sortBy { it.atMillis }
-        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable, starts)
+        return ParsedSessionLog(entries, header, pages, epochs, nmea, simulated, unreadable, starts, lastLine)
     }
 
     /** `E25 GAL_E1 WT1 CRC OK <hex>`; E5b pages carry no OSNMA and are left out. */
@@ -320,18 +330,23 @@ class SessionLogReplayer(private val live: LiveOsnmaSession, private val scope: 
         }
     }
 
-    /** Moves the log clock by [logMillis] and feeds every line up to it. False when the log has ended. */
+    /**
+     * Moves the log clock by [logMillis] and feeds every line up to it. False when the log has ended: at its last dated
+     * line, not at its last measurement, so a silence at the end ages the state as it did live (audit F33).
+     */
     internal fun advance(logMillis: Long): Boolean {
         val session = _session.value ?: return false
-        val entries = _state.value.log?.entries ?: return false
-        val target = logTime + logMillis
+        val log = _state.value.log ?: return false
+        val entries = log.entries
+        val end = log.endMillis ?: logTime
+        val target = minOf(logTime + logMillis, maxOf(end, logTime))
         while (index < entries.size && entries[index].atMillis <= target) {
             val entry = entries[index++]
             logTime = maxOf(logTime, entry.atMillis)
             feed(session, entry)
         }
-        val finished = index >= entries.size
-        logTime = if (finished) maxOf(logTime, entries.lastOrNull()?.atMillis ?: logTime) else target
+        logTime = maxOf(logTime, target)
+        val finished = index >= entries.size && logTime >= end
         session.tick(logTime)
         _state.value = _state.value.copy(
             logTimeMillis = logTime,

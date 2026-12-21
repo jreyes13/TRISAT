@@ -4,6 +4,7 @@ import com.example.myapplication.data.gnss.engine.GalileoINavBitParser
 import com.example.myapplication.data.gnss.osnma.EuspaKeyFileStore
 import com.example.myapplication.data.gnss.osnma.LiveOsnmaSession
 import com.example.myapplication.data.gnss.osnma.OsnmaHex
+import com.example.myapplication.data.gnss.osnma.OsnmaLiveStatus
 import com.example.myapplication.data.gnss.osnma.ReplayEntry
 import com.example.myapplication.data.gnss.osnma.ReplayUiState
 import com.example.myapplication.data.gnss.osnma.SessionLog
@@ -178,6 +179,47 @@ class SessionLogReplayTest {
         replayer.stop()
         assertNull(replayer.session.value)
         assertEquals(ReplayUiState.Status.READY, replayer.state.value.status)
+    }
+
+    /** Plays [text] to its end and returns the replay session's final state. */
+    private fun playToEnd(text: String): Pair<com.example.myapplication.data.gnss.osnma.ParsedSessionLog, com.example.myapplication.data.gnss.osnma.LiveOsnmaUiState> {
+        val log = SessionLogParser.parse(text)
+        val replayer = SessionLogReplayer(liveSession(), CoroutineScope(Dispatchers.Unconfined))
+        replayer.loadParsed("capture.log", log)
+        assertTrue(replayer.begin())
+        val session = replayer.session.value!!
+        @Suppress("ControlFlowWithEmptyBody") while (replayer.advance(1_000)) {}
+        assertEquals(ReplayUiState.Status.FINISHED, replayer.state.value.status)
+        return log to session.state.value
+    }
+
+    @Test
+    fun replayEnd_withoutSilence_endsAtTheLastMeasurement() {
+        val (log, end) = playToEnd(captureAsLog())
+        assertEquals(log.lastMeasurementMillis, log.endMillis)
+        assertEquals(0L, log.trailingSilenceMillis)
+        assertEquals(log.endMillis, end.replayClockMillis)
+        assertEquals(OsnmaLiveStatus.AUTHENTICATED, end.summary.status)
+    }
+
+    @Test
+    fun replayEnd_runsThroughATrailingSilence() {
+        // Audit F33: a [SYS] line 301 s after the last page; the final state is the state when the log ended
+        val capture = captureAsLog()
+        val lastPage = SessionLogParser.parse(capture).lastMeasurementMillis!!
+        val (log, end) = playToEnd(capture + "${utc.format(Date(lastPage + 301_000))} [SYS] receiver disconnected\n")
+        assertEquals(lastPage, log.lastMeasurementMillis)
+        assertEquals(301_000L, log.trailingSilenceMillis)
+        assertEquals(lastPage + 301_000, end.replayClockMillis)
+        assertTrue("stale data must not stay authenticated", end.summary.status != OsnmaLiveStatus.AUTHENTICATED)
+    }
+
+    @Test
+    fun replayEnd_ignoresAFinalLineWithoutAValidDate() {
+        val capture = captureAsLog()
+        val (log, end) = playToEnd(capture + "not-a-date [SYS] truncated line\n# session closed\n")
+        assertEquals(log.lastMeasurementMillis, log.endMillis)
+        assertEquals(log.endMillis, end.replayClockMillis)
     }
 
     /** Local only: replays a field log of the S22 when it is in field_logs/ (git-ignored, real positions). */

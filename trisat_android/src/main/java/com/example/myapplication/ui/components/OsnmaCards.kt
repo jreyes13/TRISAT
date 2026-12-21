@@ -552,6 +552,12 @@ fun SessionLogReplayCard(
                 (if (log.skippedSimulated > 0) " · ${log.skippedSimulated} simulated pages left out" else "") +
                 if (log.unreadable > 0) " · ${log.unreadable} unreadable lines" else ""
         )
+        if (log.trailingSilenceMillis >= 1_000) {
+            Note(
+                "The last measurement is ${duration(log.trailingSilenceMillis)} before the end of the log; the replay runs " +
+                    "on to the end, so its final state is the state when the log ended."
+            )
+        }
         if (log.mixesSessions) {
             Note(
                 "Warning: this file holds ${log.sessionStarts} sessions (an older app version appended runs started in " +
