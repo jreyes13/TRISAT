@@ -238,7 +238,7 @@ h3 { font-size: 1.05rem; margin: 0 0 8px; color: var(--heading); }
 }
 
 .meta-item dt { font-size: 0.78rem; color: var(--muted); }
-.meta-item dd { margin: 4px 0 0; font-size: 0.9rem; word-break: break-all; font-family: ui-monospace, monospace; }
+.meta-item dd { margin: 4px 0 0; font-size: 0.9rem; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
 
 .file-check {
   border-top: 1px solid var(--border);
@@ -405,3 +405,10 @@ h3 { font-size: 1.05rem; margin: 0 0 8px; color: var(--heading); }
 .notice-box p { margin: 0; color: var(--text); font-size: 0.94rem; }
 
 .btn-inline { margin-left: 8px; padding: 4px 10px; font-size: 0.85rem; }
+
+/* Audit F40: long words (German, Greek, Estonian...) and enlarged text wrap instead of widening the page */
+h1, h2, h3, p, dt, dd, label, legend, summary, .btn, .nav-link, .badge, .status-badge, .drop-zone, .drop-title { overflow-wrap: anywhere; }
+h1, h2, h3 { hyphens: auto; }
+.btn { max-width: 100%; white-space: normal; }
+input, select, textarea { max-width: 100%; min-width: 0; }
+.container > *, .topbar > *, .grid > *, .meta-grid > *, .verify-visuals > * { min-width: 0; }
