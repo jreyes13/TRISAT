@@ -175,6 +175,12 @@ public sealed class GalileoPvtSolver
         var x = sol.Position;
         var final = Geodesy.EcefToLlh(x);
         var (pdop, hdop, vdop) = Dops(sol.Used, x, final.Item1, final.Item2);
+        if (pdop > MaxUsablePdop)
+        {
+            // Same cut-off as Android's WeakSignalPvtSolver (audit F10): no coordinates rather than amber ones
+            reason = $"the satellites are too close together in the sky (PDOP above {MaxUsablePdop:F0})";
+            return null;
+        }
 
         double? hOff = null, vOff = null;
         if (receiverReference is { } rf)
@@ -201,6 +207,12 @@ public sealed class GalileoPvtSolver
             faultExcluded.OrderBy(v => v).ToList(),
             separation);
     }
+
+    /// <summary>
+    /// Beyond this geometric PDOP the position can be kilometres off, so no fix is returned. Same value on Android
+    /// (WeakSignalPvtSolver.MAX_USABLE_PDOP) and iOS/macOS. Between PositionTrust.MaxPdop (10) and this the fix is amber.
+    /// </summary>
+    public const double MaxUsablePdop = 20.0;
 
     /// <summary>
     /// Two solutions that both pass the residual test but lie further apart than this (3D) make the exclusion
