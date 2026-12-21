@@ -8,6 +8,7 @@ handles macOS FTDI kernel configuration safeguards, and broadcasts incoming fram
 via a local UDP socket (127.0.0.1:9090) to the TRISAT Mac application.
 """
 
+import argparse
 import os
 import sys
 import socket
@@ -53,7 +54,7 @@ def load_backend():
 
 def main():
     print("=" * 54)
-    print(" SXblue Continuous USB Telemetry Daemon (UDP 127.0.0.1:9090)")
+    print(f" SXblue Continuous USB Telemetry Daemon (UDP 127.0.0.1:{UDP_PORT})")
     print("=" * 54)
 
     # Initialize UDP socket broadcaster
@@ -137,4 +138,7 @@ def main():
             break
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="SXblue USB to UDP bridge")
+    parser.add_argument("--udp-port", type=int, default=UDP_PORT, help="local UDP port (default 9090, the app's UDP mode)")
+    UDP_PORT = parser.parse_args().udp_port
     main()
