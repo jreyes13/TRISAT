@@ -182,6 +182,12 @@ class TestTrajectory(unittest.TestCase):
             last_ts = ts_iso
         # Append an AUTH-PVT FIX at the end (using SVs authenticated in the capture: E03,E05,E13,E27)
         lines.append(f"{last_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · 4 SVs E03,E05,E13,E27 · PDOP 3.2 · residual check passed")
+        # Audit F07: the same satellites 301 s later (last tag more than 300 s old, ephemeris still valid), and a
+        # satellite with no verified tag at all, are kept apart from inconsistent ranges
+        later = datetime.utcfromtimestamp(datetime.fromisoformat(last_ts.replace("Z", "+00:00")).timestamp() + 301)
+        later_ts = later.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        lines.append(f"{later_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · 4 SVs E03,E05,E13,E27 · PDOP 3.2 · residual check passed")
+        lines.append(f"{later_ts} [AUTH-PVT] FIX 50.1000,14.4000,250.0 · 4 SVs E03,E05,E13,E35 · PDOP 3.2 · residual check passed")
         raw = "\n".join(lines).encode("utf-8")
 
         ev = trajectory.parse_trajectory_log(raw, clock_offset_s=-7.7)
@@ -195,6 +201,14 @@ class TestTrajectory(unittest.TestCase):
         self.assertEqual(ev["auth_fix_cross_checked_count"], 0)
         self.assertIn("0 of 1 authenticated fixes cross-checked", certifier._redundancy_text(ev))
         self.assertIn("not recorded", certifier._redundancy_text({"auth_fix_count": 3}))
+        self.assertEqual([f["cls"] for f in ev["fixes"]], ["authenticated", "auth-earlier", "unauthenticated"])
+        self.assertEqual(ev["auth_earlier_count"], 1)
+        self.assertEqual(ev["unauthenticated_count"], 1)
+        self.assertGreater(ev["auth_earlier_max_age_s"], 300)
+        self.assertLess(ev["auth_earlier_max_age_s"], 4 * 3600)
+        self.assertEqual(ev["server_overrides"], 2)
+        self.assertIn("1 fix(es) used an ephemeris authenticated earlier", certifier._tag_age_text(ev))
+        self.assertIn("1 fix(es) used a satellite with no verified tag", certifier._tag_age_text(ev))
 
         pdf = certifier.build_trajectory_pdf(ev, "TRAJTEST12345678", "https://trisat.jreyes13.net/verify/TRAJTEST12345678", "a" * 64)
         reader = PdfFileReader(io.BytesIO(pdf))

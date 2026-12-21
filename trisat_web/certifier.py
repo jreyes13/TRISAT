@@ -716,6 +716,20 @@ def _redundancy_text(evidence: dict) -> str:
             f"{unchecked} with 4 satellites, no redundancy check")
 
 
+def _tag_age_text(evidence: dict) -> str:
+    """Fixes the apps showed green from an ephemeris authenticated earlier, which the certificate keeps amber (F07)."""
+    earlier = evidence.get("auth_earlier_count")
+    if earlier is None:
+        return "not recorded (certificate issued before 2026-12-21)"
+    window = int(evidence.get("auth_window_s", 300))
+    unauth = int(evidence.get("unauthenticated_count", 0))
+    text = (f"Green needs a tag within {window} s for every satellite; {earlier} fix(es) used an ephemeris "
+            f"authenticated earlier (oldest tag {_fmt_duration(evidence.get('auth_earlier_max_age_s', 0))} before), shown amber")
+    if unauth:
+        text += f"; {unauth} fix(es) used a satellite with no verified tag, shown red"
+    return text
+
+
 def _fmt_duration(seconds: float) -> str:
     s = max(0, int(round(seconds)))
     m, sec = divmod(s, 60)
@@ -808,6 +822,8 @@ def _render_trajectory_map_image(
         "approximate": (245, 158, 11, 255),
         "weak-geometry": (245, 158, 11, 255),
         "ambiguous": (245, 158, 11, 255),
+        "auth-earlier": (245, 158, 11, 255),
+        "unauthenticated": (239, 68, 68, 255),
         "inconsistent": (239, 68, 68, 255),
     }
     for i in range(len(fixes)):
@@ -940,6 +956,8 @@ def _draw_timeline_bar(
         "approximate": "#F59E0B",
         "weak-geometry": "#F59E0B",
         "ambiguous": "#F59E0B",
+        "auth-earlier": "#F59E0B",
+        "unauthenticated": "#EF4444",
         "inconsistent": "#EF4444",
     }
     fixes = evidence.get("fixes", [])
@@ -1047,6 +1065,7 @@ def build_trajectory_pdf(
         ("Fix Times", f"Auth: {_fmt_duration(evidence.get('auth_fix_s', 0))} | Approx/Weak: {_fmt_duration(evidence.get('approx_fix_s', 0))} | No fix: {_fmt_duration(evidence.get('no_fix_s', 0))}"),
         ("First Auth Fix", f"{_fmt_duration(first_after)} after start" if first_after is not None else "-"),
         ("Redundancy", _redundancy_text(evidence)),
+        ("Tag Age", _tag_age_text(evidence)),
         ("Galileo SVs Used", f"{sv_str} ({evidence.get('ephemeris_count', 0)} broadcast eph. decoded)"),
         ("DSM-KROOT", f"PKID {evidence.get('kroot_pkid', '-')} · {kroot_src}"),
         ("OSNMA Events", f"Tags OK: {evidence.get('tags_authenticated', 0)} | TagFailed: {evidence.get('tags_failed', 0)} | KrootRej: {evidence.get('kroot_rejected', 0)} | TeslaRej: {evidence.get('tesla_keys_rejected', 0)}"),

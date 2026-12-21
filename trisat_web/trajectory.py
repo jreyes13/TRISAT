@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from osnma_verifier import EuspaTrustAnchors, OsnmaLiveVerifier, load_euspa_trust_anchors, parse_inav_page
+from osnma_verifier import AUTHENTICATION_VALIDITY_S, EPHEMERIS_VALIDITY_S, EuspaTrustAnchors, OsnmaLiveVerifier, load_euspa_trust_anchors, parse_inav_page
 
 PI_GAL = 3.1415926535898  # Galileo OS SIS ICD prescribed pi
 MU = 3.986004418e14
@@ -470,6 +470,7 @@ def parse_trajectory_log(
     auth_svs_used: set[str] = set()
     first_auth_fix_s: float | None = None
     server_overrides = 0
+    auth_earlier_max_age_s = 0.0
 
     for rf in raw_fixes:
         utc_s = rf["utc_s"]
@@ -477,15 +478,23 @@ def parse_trajectory_log(
         sv_nums = [int(s[1:]) for s in rf["svids"] if len(s) >= 2 and s[1:].isdigit()]
         any_sv_failed = any(verifier.is_sv_failed_at(sv, utc_s) for sv in sv_nums)
         all_sv_auth = bool(sv_nums) and all(verifier.is_sv_authenticated_at(sv, utc_s) for sv in sv_nums)
+        last_auth = [verifier.last_sv_authentication_s(sv, utc_s) for sv in sv_nums]
+        tag_age_s = None if (not sv_nums or None in last_auth) else max(utc_s - t for t in last_auth)
 
+        # Audit F07: three different reasons for not counting a fix as green, kept apart
         if app_cls == "inconsistent" or any_sv_failed:
-            cls = "inconsistent"
+            cls = "inconsistent"  # the ranges did not agree, or a tag failed
         elif app_cls in ("approximate", "weak-geometry", "ambiguous"):
             cls = app_cls
         elif all_sv_auth:
             cls = "authenticated"
+        elif tag_age_s is not None and tag_age_s <= EPHEMERIS_VALIDITY_S:
+            # The apps use an ephemeris authenticated earlier while it is valid; the certificate asks for a tag
+            # within AUTHENTICATION_VALIDITY_S of the fix, so it shows these as amber with the age of the oldest tag.
+            cls = "auth-earlier"
+            auth_earlier_max_age_s = max(auth_earlier_max_age_s, tag_age_s)
         else:
-            cls = "inconsistent"
+            cls = "unauthenticated"  # a satellite had no successful tag the server could find
 
         if cls != app_cls:
             server_overrides += 1
@@ -544,16 +553,19 @@ def parse_trajectory_log(
     auth_fix_s = 0.0
     approx_fix_s = 0.0
     inconsistent_s = 0.0
+    unauthenticated_s = 0.0
     for idx, f in enumerate(auth_fixes):
         dt = (auth_fixes[idx + 1]["utc_s"] - f["utc_s"]) if idx + 1 < len(auth_fixes) else 1.0
         dt = min(max(dt, 0.0), GAP_BREAK_S)
         if f["cls"] == "authenticated":
             auth_fix_s += dt
-        elif f["cls"] in ("approximate", "weak-geometry", "ambiguous"):
+        elif f["cls"] in ("approximate", "weak-geometry", "ambiguous", "auth-earlier"):
             approx_fix_s += dt
         elif f["cls"] == "inconsistent":
             inconsistent_s += dt
-    no_fix_s = max(0.0, duration_s - auth_fix_s - approx_fix_s - inconsistent_s)
+        elif f["cls"] == "unauthenticated":
+            unauthenticated_s += dt
+    no_fix_s = max(0.0, duration_s - auth_fix_s - approx_fix_s - inconsistent_s - unauthenticated_s)
 
     green_pts = [f for f in auth_fixes if f["cls"] == "authenticated"]
     lats = sorted(f["lat"] for f in green_pts)
@@ -601,6 +613,11 @@ def parse_trajectory_log(
         "auth_fix_s": round(auth_fix_s, 1),
         "approx_fix_s": round(approx_fix_s, 1),
         "inconsistent_s": round(inconsistent_s, 1),
+        "unauthenticated_s": round(unauthenticated_s, 1),
+        "auth_window_s": AUTHENTICATION_VALIDITY_S,
+        "auth_earlier_count": sum(1 for f in auth_fixes if f["cls"] == "auth-earlier"),
+        "auth_earlier_max_age_s": round(auth_earlier_max_age_s, 1),
+        "unauthenticated_count": sum(1 for f in auth_fixes if f["cls"] == "unauthenticated"),
         "no_fix_s": round(no_fix_s, 1),
         "first_auth_fix_after_s": round(max(0.0, first_auth_fix_s - start_s), 1) if first_auth_fix_s is not None else None,
         "auth_fix_count": auth_green_count,

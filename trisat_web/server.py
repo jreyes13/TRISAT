@@ -454,6 +454,12 @@ def verify_csv(csv_code: str, request: Request, lang: str = "en") -> dict[str, A
             "auth_fix_s": evidence.get("auth_fix_s"),
             "approx_fix_s": evidence.get("approx_fix_s"),
             "inconsistent_s": evidence.get("inconsistent_s"),
+            # None for certificates issued before 2026-12-21 (audit F07)
+            "unauthenticated_s": evidence.get("unauthenticated_s"),
+            "auth_window_s": evidence.get("auth_window_s"),
+            "auth_earlier_count": evidence.get("auth_earlier_count"),
+            "auth_earlier_max_age_s": evidence.get("auth_earlier_max_age_s"),
+            "unauthenticated_count": evidence.get("unauthenticated_count"),
             "no_fix_s": evidence.get("no_fix_s"),
             "first_auth_fix_after_s": evidence.get("first_auth_fix_after_s"),
             "auth_fix_count": evidence.get("auth_fix_count"),

@@ -28,6 +28,8 @@ SECONDS_PER_WEEK = 604800
 SUBFRAME_SECONDS = 30
 SLOW_MAC_KEY_DELAY_SECONDS = 11 * SUBFRAME_SECONDS  # 330 s
 AUTHENTICATION_VALIDITY_S = 300.0
+# How long the apps keep using an ephemeris authenticated earlier (MAX_EPHEMERIS_AGE_SECONDS on every platform)
+EPHEMERIS_VALIDITY_S = 4 * 3600.0
 MAX_TESLA_SYNC_OFFSET_S = 30.0
 MAX_SAVED_KROOT_AGE_S = 40 * 3600
 NAV_WORD_HISTORY_S = 15 * 60
@@ -407,6 +409,15 @@ class OsnmaLiveVerifier:
             else:
                 last_ok = None
         return last_ok is not None and (utc_s - last_ok) <= AUTHENTICATION_VALIDITY_S
+
+    def last_sv_authentication_s(self, svid: int, utc_s: float) -> float | None:
+        """Time of the last ADKD=0 success for `svid` at or before `utc_s`, or None if never or a TagFailed came after."""
+        last_ok: float | None = None
+        for t_s, state in self.sat_auth_history.get(svid, []):
+            if t_s > utc_s:
+                break
+            last_ok = t_s if state else None
+        return last_ok
 
     def is_sv_failed_at(self, svid: int, utc_s: float) -> bool:
         """Check whether `svid` is currently in a post-TagFailed invalidated state at `utc_s`."""

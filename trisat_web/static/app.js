@@ -43,6 +43,14 @@
     return `${total - unchecked} of ${total} authenticated fixes cross-checked (5+ satellites); ${unchecked} with 4 satellites, no redundancy check`;
   }
 
+  function tagAgeText(data) {
+    if (data.auth_earlier_count == null) return "Not recorded (certificate issued before 2026-12-21)";
+    const window = data.auth_window_s ?? 300;
+    let text = `Green needs a tag within ${window} s for every satellite; ${data.auth_earlier_count} fix(es) used an ephemeris authenticated earlier (oldest tag ${Math.round(data.auth_earlier_max_age_s || 0)} s before), shown amber`;
+    if (data.unauthenticated_count) text += `; ${data.unauthenticated_count} fix(es) used a satellite with no verified tag, shown red`;
+    return text;
+  }
+
   function statusText(record) {
     if (record.status === "DEMO" || record.demo) return t("status_demo");
     if (record.status !== "VALID") return t("status_revoked");
@@ -193,6 +201,7 @@
           ["Fix Times", `Auth ${data.auth_fix_s}s | Approx/Weak ${data.approx_fix_s}s | No fix ${data.no_fix_s}s`],
           ["First Auth Fix", data.first_auth_fix_after_s != null ? `${data.first_auth_fix_after_s}s after start` : "-"],
           ["Redundancy", redundancyText(data)],
+          ["Tag Age", tagAgeText(data)],
           ["Galileo SVs Used", (data.authenticated_svs_used || []).join(", ") || "-"],
           ["DSM-KROOT", `Verified=${data.kroot_verified} (PKID ${data.kroot_pkid ?? "-"}; ${data.kroot_source_label || "assembled from broadcast pages"})`],
           ["OSNMA Events", `Tags OK=${data.tags_authenticated} | TagFailed=${data.tags_failed} | KrootRej=${data.kroot_rejected} | TeslaRej=${data.tesla_keys_rejected}`],
@@ -243,7 +252,7 @@
             L.polyline([[rx[i - 1].lat, rx[i - 1].lon], [rx[i].lat, rx[i].lon]], { color: "#3b82f6", weight: 3, opacity: 0.75 }).addTo(verifyMapLayer);
           }
         }
-        const clsColor = { authenticated: "#10b981", approximate: "#f59e0b", "weak-geometry": "#f59e0b", ambiguous: "#f59e0b", inconsistent: "#ef4444" };
+        const clsColor = { authenticated: "#10b981", approximate: "#f59e0b", "weak-geometry": "#f59e0b", ambiguous: "#f59e0b", "auth-earlier": "#f59e0b", inconsistent: "#ef4444", unauthenticated: "#ef4444" };
         const fixes = data.fixes || [];
         for (let i = 0; i < fixes.length; i++) {
           const f1 = fixes[i];
