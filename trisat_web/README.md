@@ -43,8 +43,10 @@ export TRISAT_DATA_DIR="/var/lib/trisat-certifier"
 * The verify page describes the signature from the stored file itself (its `/SubFilter`, whether a timestamp was
   requested) and says that the profile, certificate chain and revocation were not checked by an independent validator.
   Files signed before 2026-12-21 show `adbe.pkcs7.detached`.
+* With a throwaway test certificate, DSS 6.5.2 finds PAdES-BASELINE-B, and -T with a timestamp, and passes both
+  (2026-12-21). The real signing certificate's chain, revocation and timestamp have not been validated.
 * To claim a PAdES Baseline level or a qualified eIDAS seal, validate the PDF with an independent tool (for example the
-  EU DSS demonstration validator), keep its report (profile, chain, revocation, time evidence) and use a qualified seal
+  EU DSS library: [`tools/dss_check`](tools/dss_check/README.md) runs it on your computer), keep its report (profile, chain, revocation, time evidence) and use a qualified seal
   certificate. Until then, never present it as more than a signed PDF.
 * If `TRISAT_P12_PATH` is set but the certificate cannot be loaded, issuance fails instead of producing an unsigned file.
 
@@ -61,8 +63,11 @@ export TRISAT_DATA_DIR="/var/lib/trisat-certifier"
   * it is **disabled** (HTTP 403) unless the operator sets `TRISAT_CERTIFY_API_KEY`, and then needs the header `X-TRISAT-Key` with that value (HTTP 401 otherwise);
   * the PDF says "Declared Position Record — position declared by the client, not re-verified by the server", and the API returns `position_source: declared_by_client`.
 * `POST /api/v1/demo-certify` — Issues a demo with invented sample data: status `DEMO`, signature mode `DEMO_UNSIGNED` (never signed, even with a `.p12` configured).
-* `GET /api/v1/verify/{csv_code}?lang=xx` — Returns the registry metadata, `status` (`VALID`, `REVOKED` or `DEMO`), `demo`, `position_source`, and for the requested language variant: `pdf_sha256`, `signature`, `signature_label` and `pdf_variant` (see §5); the location fields are reduced (§4). `pdf_variants` lists every variant of the code made so far. Demos issued before 2026-12-21 (stored as `VALID`, `session_id` starting with `trisat_demo_`) are reported as `DEMO`.
-* `GET /api/v1/certificates/{csv_code}/pdf?lang=xx` — Downloads that variant. HTTP 409 if the stored copy no longer matches its registered SHA-256.
+* `GET /api/v1/verify/{csv_code}?lang=xx` — Returns the registry metadata, `status` (`VALID`, `REVOKED` or `DEMO`), `document_state` (`issued` = signed PDF, `draft` = not signed, `demo`, `unknown`), `revoked_at_utc`, `revocation_reason`, `pdf_access`, `demo`, `position_source`, and for the requested language variant: `pdf_sha256`, `signature`, `signature_label` and `pdf_variant` (see §5); the location fields are reduced (§4). `pdf_variants` lists every variant of the code made so far. Demos issued before 2026-12-21 (stored as `VALID`, `session_id` starting with `trisat_demo_`) are reported as `DEMO`.
+* `GET /api/v1/certificates/{csv_code}/pdf?lang=xx` — Downloads that variant. Needs the access token in the header `X-TRISAT-Access` (HTTP 403 without it, §4), except for demos. HTTP 410 if the certificate was revoked, HTTP 409 if the stored copy no longer matches its registered SHA-256.
+* `GET /api/v1/certificates/by-log/{sha256}` — Trajectory certificates already issued for a log. The page asks this after an upload whose answer was lost, before offering to repeat it. The access token is added only for a caller that proves it holds the log (`X-TRISAT-Log-Proof`).
+
+The SDR client (`trisat_sdr/certify_client.py`) sends the operator key from its own `TRISAT_CERTIFY_API_KEY`.
 
 ## 4. What the public verify page shows (audit F16)
 
@@ -71,12 +76,19 @@ Anyone who has a code can open `/verify/{code}` and `GET /api/v1/verify/{code}`,
 * for trajectories, `track_summary` (number of fixes and extent in metres) instead of `fixes` and `receiver_track`;
 * no `session_id` (it names the device and the start time).
 
-The satellite sky tracks, OSNMA results and hashes are unchanged. The exact position, the track and the session stay
-in the issued PDF. The page loads OpenStreetMap tiles only when the visitor presses "Show the approximate area on a
-map", and the server draws the PDF map on a plain grid unless `TRISAT_MAP_TILES=osm`.
+The satellite sky tracks, OSNMA results and hashes are unchanged.
 
-Limit: the PDF download (`/api/v1/certificates/{code}/pdf`) needs only the code, so the code still gives access to the
-exact data. Treat it as a secret to share only with whoever may see the position.
+**The QR gives the exact view.** Each certificate has a random access token, and the QR of its PDF opens
+`/verify/{code}#k=<token>`. The part after `#` stays in the browser and is not sent in the address or
+written to the web server's log; the page sends it in the header `X-TRISAT-Access`. With it the page shows the exact
+position and track and offers the PDF. With the code alone it shows the reduced view and no PDF. Treat the QR like
+the PDF: whoever has either sees the position.
+
+Certificates issued before 2026-12-21 have no token, so their old QR opens the reduced view and their PDF cannot be
+downloaded. The operator can make a link for one with `python admin.py link CODE` (§6).
+
+ The page loads OpenStreetMap tiles only when the visitor presses "Show the approximate area on a
+map", and the server draws the PDF map on a plain grid unless `TRISAT_MAP_TILES=osm`.
 
 ## 5. PDF variants and their hashes (audit F13, F14)
 
@@ -94,5 +106,31 @@ exact data. Treat it as a secret to share only with whoever may see the position
 * `issued_pdf_sha256` is the hash recorded at issue and `issued_pdf_stored` says whether that file is still one of the
   stored variants. Files issued before 2026-12-19 are no longer on the server, so for those certificates the variants
   are later renderings; a copy of the original kept by its holder is still recognised by the browser check.
-* There is no revocation endpoint yet: the `status` column can say `REVOKED`, but setting it is a manual database change
-  with no recorded reason or date.
+* The PDFs issued on 2026-12-18 (8) were lost; nothing here can bring them back.
+
+## 6. Operator commands (audit F02, F14, F20)
+
+Run them on the server, in this folder, with the service's `TRISAT_DATA_DIR`. There is no HTTP endpoint for them.
+
+```bash
+python admin.py show CODE
+python admin.py revoke CODE --reason "Issued for the wrong session"
+python admin.py link CODE
+```
+
+* A revocation is final. `/verify` shows its date and reason, and the PDF is no longer served.
+* At start-up, files in the storage folder that belong to no certificate (a process killed while issuing) are moved to
+  `orphans/`. Nothing is deleted: look at them and delete them yourself.
+* Retention: certificates, their evidence and their PDFs are kept until the operator removes them; nothing expires on
+  its own. The uploaded log itself is not stored, only its SHA-256 and the evidence taken from it.
+* `python euspa_material.py FOLDER --ca CA_FOLDER` checks EUSPA key files against EUSPA's own certificates
+  ([`docs/OSNMA_PROFILE.md`](../docs/OSNMA_PROFILE.md)). It changes nothing.
+
+## 7. Tests
+
+```bash
+cd trisat_web
+.venv/bin/python -m unittest discover -s tests
+node --test tests/verify_page.test.cjs
+npm run build
+```

@@ -97,7 +97,8 @@ files: load them again at every start. See [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GU
 Same rules as Windows: antenna outside; keep the clock synchronised (NTP) because TESLA keys are refused beyond 30 s;
 **Threats** shows `AUTHENTICATED (LIVE)`; the **Cockpit** shows the Galileo-only position from authenticated
 ephemerides and RAWX pseudoranges once 4 authenticated SVs have E1 C/N0 ≥ 35 dB-Hz. The status strip says whether the
-position is authenticated right now and, if not, why.
+position is authenticated right now and, if not, why. With 4 or 5 satellites the text adds that the pseudoranges were
+not checked, or only partly (an error of 100 m can go unnoticed, F05).
 
 ## 7. Logs
 
@@ -106,7 +107,7 @@ writes `TRISAT/Logs/YYYYMMDD_HHMMSS_TRISAT.log` under the folder .NET reports as
 desktops, otherwise the home folder); the System log shows the path at start-up. Local start time in the name, UTC in
 each line. The website's **Logs** tab analyses it in the browser. Look for `[OSNMA] KrootVerified`, `[AUTH-PVT] FIRST
 authenticated Galileo fix of the session` and `[AUTH-PVT] NO FIX · …`. Checked by a unit test, not yet on a Linux
-desktop.
+desktop. `[CLOCK]` lines and the full-disk behaviour are the same as on Windows ([`WINDOWS_GUIDE.md`](WINDOWS_GUIDE.md) §6).
 
 ## 8. Troubleshooting
 

@@ -143,11 +143,15 @@ The keys stay on the phone until **Forget keys**. More on keys and their renewal
 3. Expect the DSM-KROOT a few minutes after the first Galileo pages, then TESLA keys and tags every 30 s.
 4. The **Signal → OSNMA-Authenticated Position** card and the strip at the top answer "is my position
    authenticated?":
-   - **green** `OSNMA-AUTHENTICATED POSITION`: an authenticated fix at most 10 s old, consistent ranges, PDOP ≤ 10;
+   - **green** `OSNMA-AUTHENTICATED POSITION`: an authenticated fix at most 10 s old, consistent ranges, PDOP ≤ 10. With
+     4 satellites nothing checks the pseudoranges, and with 5 the check is limited: an error of 100 m can go unnoticed.
+     The second line says so (F05);
    - **amber**: `… · APPROXIMATE` (weak signals were used), `… · WEAK GEOMETRY`, inconsistent ranges, or
      `POSITION AUTHENTICATION LOST`;
    - **red** `OSNMA CHECK FAILED`: a tag did not match its data: do not trust the position;
    - **grey** `POSITION NOT AUTHENTICATED`: no authenticated fix yet; the second line says what is missing.
+   If Galileo broadcasts the OSNMA status "Don't use", everything authenticated before is discarded and the position
+   stops being authenticated (F19; tested with the official vectors, never seen live).
 5. **Receiver Configuration → Weakest signal for the authenticated position**: a slider from 20 (default) to 35 dB-Hz in 1 dB steps, red at 20,
    orange towards the strong threshold and green from it (since 2.5.3; before, buttons 20/25/30/35 with 25 by default). Only
    strong signals (35 dB-Hz with an external receiver, 30 with the phone's antenna) can give green; weaker ones give an
@@ -176,8 +180,13 @@ To list them over USB debugging (debug builds only):
 
 ```bash
 adb shell run-as com.example.myapplication ls no_backup/Logs
-``` The maintainer keeps field logs in
-`field_logs/<device>/`, which is git-ignored.
+```
+
+The maintainer keeps field logs in `field_logs/<device>/`, which is git-ignored.
+
+Since 2026-12-21 `[CLOCK]` lines record where the phone's time comes from, its offset and uncertainty (Android 13 or
+later, when the phone has network time; otherwise "unknown") and any jump. The replay card repeats them (F18). A log
+too large for the phone's memory is refused with a message instead of closing the app (F32).
 
 ### Replay a session on the phone
 

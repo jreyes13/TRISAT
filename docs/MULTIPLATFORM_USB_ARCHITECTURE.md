@@ -100,6 +100,28 @@ iPhone and Mac write `[RX-DROPPED]` session log lines the same way (`rejectedTra
 `trisat_win/Trisat.Core.Tests/TransportIntakeTests.cs` (valid, partial and bad-checksum input for each format) and
 `trisat_hw/zed_f9p/tests` (the Python framer, fragmented and corrupted streams).
 
+### Session log format (audit F18, F28)
+
+All apps write the same text format: `<UTC time> [CATEGORY] text`, one line per event. Since 2026-12-21 the header ends
+with `· session <id> · format 2`; an app that replays a newer format than it knows says so. Older logs have no format
+number and still replay.
+
+`[CLOCK]` lines say how good the times in the log are. They are written at the start, every minute, when the clock is
+synchronised (desktop) and when somebody moves it:
+
+```text
+[CLOCK] source <name> · offset <+s> · uncertainty <s|unknown> · monotonic <s> · keys checked against the device clock|network time[ · JUMP <+s>]
+```
+
+| Platform | Offset and uncertainty |
+| :--- | :--- |
+| Android 13+ | From the system's network time, when the phone has one; otherwise unknown |
+| Older Android, iPhone, iPad, Mac | Always `unknown`: the system does not tell the app |
+| Windows, Linux | From **Sync SNTP / GST Clock** (half the round trip); `unknown` before a sync |
+
+"Unknown" is written as such and shown in the replay notes and in the web certifier's evidence (`log_clock`). Nothing
+here has been compared with a reference clock.
+
 ---
 
 ## 7. Pending Field Node & SDR Hardware Roadmap

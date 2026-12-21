@@ -11,6 +11,9 @@ a u-blox receiver, and how to reach a **Galileo-only, OSNMA-authenticated positi
 > - The macOS build of `trisat_ios` compiles after every change (Apple Silicon). It contains the live OSNMA verifier,
 >   the authenticated position and the session log, the same code that reached an authenticated fix on the iPad
 >   (2026-12-11).
+> - **Unit tests (2026-12-21):** the app's sources have a test package that runs on the Mac
+>   ([`trisat_ios/Tests/README.md`](../trisat_ios/Tests/README.md)). A session recorded and replayed by the app's view
+>   model gives the same position. The app's window was not used for that test.
 > - **Not verified on the Mac with live signals:** there is no Mac session log with a DSM-KROOT or an authenticated
 >   fix yet. The Swift verifier was checked on the Mac by replaying a real S22 session (47 tags authenticated, 0 failed),
 >   and, with the in-app *Session Log Replay* (2026-12-18), by replaying the iPad session of 2026-12-11: DSM-KROOT
@@ -85,7 +88,13 @@ in the same format as Windows, Android and the iPad. The website's **Logs** tab 
 
 **Replay a log in the app:** *Settings > Session Log Replay* plays any TRISAT session log (Mac, iPad, Windows) back
 through OSNMA, the start lights and the authenticated position with the log's own clock, at up to 60×. Replayed data is
-labelled REPLAY and is not written to the session log. See *Settings Tab* in [`USER_MANUAL.md`](USER_MANUAL.md).
+labelled REPLAY and is not written to the session log. Android logs replay too since 2026-12-21; before, their
+navigation pages were ignored. See *Settings Tab* in [`USER_MANUAL.md`](USER_MANUAL.md).
+
+`[CLOCK]` lines record clock jumps; macOS does not tell the app the offset or uncertainty, so they say "unknown" (F18).
+With 4 or 5 satellites the green text
+adds that the pseudoranges were not checked, or only partly (an error of 100 m can go unnoticed, F05). If Galileo
+broadcasts "Don't use", earlier authentications are discarded (F19).
 
 ## 8. Troubleshooting
 

@@ -100,13 +100,16 @@ local public key. See [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUIDE.md).
    the event list shows KROOT, keys, tags and ephemerides.
 3. **Cockpit → OSNMA-authenticated position (Galileo)** shows the fix: E1+E5b iono-free with 4 dual-frequency SVs,
    otherwise E1 only; 4 authenticated SVs with E1 C/N0 ≥ 35 dB-Hz and pseudorange sigma ≤ 2 m. With 5 or more SVs a
-   residual check excludes a faulty one. The threshold is fixed at 35 dB-Hz on Windows.
+   residual check excludes a faulty one. With 4 or 5 the text adds that the pseudoranges were not checked, or only
+   partly (an error of 100 m can go unnoticed, F05). The card's badge is green only when the status strip is. The threshold is fixed at 35 dB-Hz on Windows.
 
 ## 6. Session logs
 
 Every run writes `Documents\TRISAT\Logs\YYYYMMDD_HHMMSS_TRISAT.log` (local start time in the name, UTC in each line).
 The website's **Logs** tab analyses it in the browser. Look for `[OSNMA] KrootVerified`, `[AUTH-PVT] FIRST
-authenticated Galileo fix of the session` and `[AUTH-PVT] NO FIX · …`.
+authenticated Galileo fix of the session` and `[AUTH-PVT] NO FIX · …`. `[CLOCK]` lines record the clock's source,
+offset and uncertainty after **Sync SNTP / GST Clock**, "unknown" before it (F18). If the disk fills up, the log
+stops, the app says so and goes on (F31; tested on a Mac with the shared code).
 
 ## 7. Troubleshooting
 

@@ -63,6 +63,12 @@ The files are kept on the device and reloaded at every start. Then:
   pseudoranges arrive (see section 3 for which sources carry them).
   With *Accept weaker signals (30 dB-Hz)* on, a fix that actually used a signal below 35 dB-Hz is
   amber `… · APPROXIMATE`, never green (audit F11, 2026-12-21; not yet tested live).
+  A green position with 4 satellites says that nothing checked the pseudoranges, and with 5 that the check is limited:
+  an error of 100 m can go unnoticed (F05).
+- If Galileo broadcasts the OSNMA status "Don't use", earlier authentications are discarded (F19; tested with the
+  official vectors on a Mac, never seen live).
+- The session log's `[CLOCK]` lines record clock jumps; iOS does not tell the app the offset or uncertainty of its
+  clock, so they say "unknown" (F18). Android session logs replay on iPad and iPhone too since 2026-12-21.
 
 ## 2. Build and install from Xcode
 

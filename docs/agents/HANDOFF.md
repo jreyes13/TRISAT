@@ -9,6 +9,24 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Functional audit, phase 2 (local commits, not pushed)
+
+**Changed**
+- **OSNMA, four verifiers (F19):** the next chain's KROOT waits until that chain is in force; "Don't use" discards earlier authentications (verified KROOT, or the same header in two settled subframes in a row).
+- **Position (F05, maintainer's decision):** a 5-satellite fix stays green and says the check is limited. Shared cases in `testdata/pvt`.
+- **Windows badge (F37):** the authenticated-position badge was green for approximate or weak-geometry fixes; it now follows `PositionTrust`.
+- **Session logs (F18, F28, F31, F32):** header `format 2`, `[CLOCK]` lines, Android lines lost right after a restart, a full disk that threw out of the desktop writer, a too-large log on a small Android heap. Format in `docs/MULTIPLATFORM_USB_ARCHITECTURE.md` §6.
+- **Apple replay (F28):** 29-byte pages of Android logs were ignored; now read. Time parsing about six times faster.
+- **Apple tests:** Swift package `trisat_ios/Package.swift` + `trisat_ios/Tests/`, apart from the Xcode project, with a CI step.
+- **Web certifier (F01, F02, F03, F14, F16, F20):** access token in the QR, `document_state`, revocation with date and reason (`admin.py`), orphan files set aside, `euspa_material.py`, page tests. **F15:** `tools/dss_check`.
+- **SDR (F21, F17):** a recorded IQ file stops at its end (`--iq-repeat` to loop; an older entry below says it wraps), and `certify_client.py` sends the operator key.
+
+**Verified** on this Mac: Android 118 tests (2 skipped: they need preparation) and `assembleDebug`; Core 91, Linux 10; web 45, page 8, `npm run build`; SDR 29, F9P 18, SXblue 12; Swift 22 (2 skipped) plus the official vectors in release; macOS and iOS Simulator builds; `testdata` hashes. The 18 official vectors in the four verifiers. DSS on PDFs signed with a throwaway certificate. A real full disk (8 MB volume) with the three log writers.
+
+**Not verified:** nothing ran on a phone, an iPad, Windows or with a receiver. `Trisat.Win` was edited but not built (WPF; only CI builds it). CI has not run any of this. The web changes are **not deployed**. The real signing certificate was not validated. The production EUSPA key was not checked against its certificate.
+
+**Open:** partial findings F15, F16, F17, F18, F20, F22, F23, F24, F26, F29, F31, F32, F34, F36, F37, F39. Deploying the certifier adds four database columns: back it up first (`docs/WEBSITE_GUIDE.md` §7.8). Uncommitted changes in `project.pbxproj`, `xcshareddata/`, `Info.plist`, `AGENTS.md`, part of `IPAD_IPHONE_GUIDE.md` and the TestFlight entry below are **not** from this work.
+
 ### 2026-12-21 · Claude Code · Audit F22–F33, F35–F39 (remaining code findings)
 
 **Changed** (one commit per topic, `acecaa1`..`2b43cec`)
