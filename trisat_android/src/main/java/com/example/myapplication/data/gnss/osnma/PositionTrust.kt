@@ -8,8 +8,8 @@ enum class PositionTrustLevel { NOT_AUTHENTICATED, AUTHENTICATED, CAUTION, ALERT
 /**
  * Answers one question on every screen: is there an OSNMA-authenticated position right now?
  * Independent of the trust score, which rates signals and navigation data, not the position.
- * Same rule on iOS/macOS (`PositionTrust.swift`) and Windows/Linux (`PositionTrust.cs`); the
- * approximate position from weak signals is on Android only for now.
+ * Same rule on iOS/macOS (`PositionTrust.swift`) and Windows/Linux (`PositionTrust.cs`), including the
+ * approximate (amber) position when a used signal is below the strong-signal floor (audit F11).
  *
  * "Authenticated" means computed only from OSNMA-authenticated navigation data: pseudoranges are never
  * cryptographically protected.

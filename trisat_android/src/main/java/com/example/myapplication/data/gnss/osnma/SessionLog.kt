@@ -123,6 +123,14 @@ class SessionLog(
             Locale.US, "E%02d GAL_E1 WT%d %s %s", page.svid, page.wordType, if (page.crcValid) "CRC OK" else "CRC FAIL", payloadHex
         )
 
+        /**
+         * C/N0 floor applied to this fix and the used satellites below the strong-signal floor, so the server can
+         * classify the fix from what was used, not from the option selected (audit F11). Same text on iOS and Windows.
+         */
+        fun cnoText(fix: AuthenticatedPositionFix): String =
+            (if (fix.minCnoDbHz > 0) " · min C/N0 ${fix.minCnoDbHz} dB-Hz" else "") +
+                if (fix.weakSvids.isEmpty()) "" else " · weak signals used: " + GalileoPvtSolver.formatSvids(fix.weakSvids)
+
         fun fixLine(fix: AuthenticatedPositionFix): String {
             val excluded = (if (fix.excludedSvids.isEmpty()) "" else
                 " · excluded (weak/inconsistent): " + GalileoPvtSolver.formatSvids(fix.excludedSvids)) +
@@ -139,7 +147,7 @@ class SessionLog(
                 GalileoPvtSolver.formatSvids(fix.usedSvids), excluded, fix.mode.label, PositionTrust.logPdop(fix.pdop), fix.hdop, fix.vdop,
                 fix.residualRmsM, fix.consistency.label, offset
             ) + (fix.alternativeSeparationM?.let { String.format(Locale.US, " · alternative fit %.1f m away", it) } ?: "") +
-                if (fix.approximate) " · approximate (weak signals)" else ""
+                cnoText(fix) + if (fix.approximate) " · approximate (weak signals)" else ""
         }
     }
 }

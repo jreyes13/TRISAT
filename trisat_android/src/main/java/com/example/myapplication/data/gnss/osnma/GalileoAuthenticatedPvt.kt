@@ -113,7 +113,11 @@ data class AuthenticatedPositionFix(
      * Largest distance from this position to another solution that leaves out as many satellites and also passes the
      * residual test; null when there is none, or when the check could not run.
      */
-    val alternativeSeparationM: Double? = null
+    val alternativeSeparationM: Double? = null,
+    /** C/N0 floor the solver applied to this fix (audit F11). */
+    val minCnoDbHz: Int = 0,
+    /** Used satellites whose E1 (or, iono-free, E5b) signal was below the strong-signal floor. */
+    val weakSvids: List<Int> = emptyList()
 )
 
 object UbxRawxParser {
@@ -214,7 +218,9 @@ enum class PvtProfile(
  */
 class GalileoPvtSolver(
     private val profile: PvtProfile = PvtProfile.EXTERNAL_RECEIVER,
-    private val minCnoDbHz: Int = profile.strongCnoDbHz
+    private val minCnoDbHz: Int = profile.strongCnoDbHz,
+    /** Used signals below this make the fix approximate: reported per fix as [AuthenticatedPositionFix.weakSvids]. */
+    private val strongCnoDbHz: Int = profile.strongCnoDbHz
 ) {
     sealed interface Result {
         class Fix(val fix: AuthenticatedPositionFix) : Result
@@ -358,6 +364,13 @@ class GalileoPvtSolver(
         val offset = reference?.let {
             Geodesy.ecefToEnu(Geodesy.llhToEcef(it.latitudeDeg, it.longitudeDeg, it.heightM), sol.position, llh[0], llh[1])
         }
+        // A used signal below the strong floor makes the fix approximate, whatever floor was selected (audit F11)
+        val weakSvids = sol.used.map { it.svid }.filter { svid ->
+            candidates.firstOrNull { it.eph.svid == svid }?.let { c ->
+                val e5bCno = if (mode == AuthenticatedPvtMode.DUAL_FREQUENCY_IONO_FREE) c.e5b?.cnoDbHz else null
+                minOf(c.e1.cnoDbHz, e5bCno ?: c.e1.cnoDbHz) < strongCnoDbHz
+            } ?: false
+        }.sorted()
         return AuthenticatedPositionFix(
             receivedAtMillis = epoch.receivedAtMillis,
             gst = GstTime(epoch.week - GPS_TO_GST_WEEKS, floor(tRx).toInt()),
@@ -367,6 +380,9 @@ class GalileoPvtSolver(
             receiverClockBiasM = sol.clockBiasM,
             usedSvids = sol.used.map { it.svid }.sorted(),
             mode = mode,
+            minCnoDbHz = minCnoDbHz,
+            weakSvids = weakSvids,
+            approximate = weakSvids.isNotEmpty(),
             pdop = pdop,
             hdop = hdop,
             vdop = vdop,
@@ -598,7 +614,9 @@ class GalileoPvtSolver(
  */
 class WeakSignalPvtSolver(profile: PvtProfile, minCnoDbHz: Int) {
     private val strong = GalileoPvtSolver(profile, maxOf(minCnoDbHz, profile.strongCnoDbHz))
-    private val weak = if (minCnoDbHz < profile.strongCnoDbHz) GalileoPvtSolver(PvtProfile.PHONE, minCnoDbHz) else null
+    private val weak = if (minCnoDbHz < profile.strongCnoDbHz) {
+        GalileoPvtSolver(PvtProfile.PHONE, minCnoDbHz, strongCnoDbHz = profile.strongCnoDbHz)
+    } else null
 
     fun solve(
         epoch: RawxEpoch, authenticated: Map<Int, AuthenticatedEphemeris>, reference: ReferencePosition?

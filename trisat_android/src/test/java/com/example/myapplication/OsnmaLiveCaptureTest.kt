@@ -15,10 +15,14 @@ import com.example.myapplication.data.gnss.osnma.OsnmaLiveEventKind
 import com.example.myapplication.data.gnss.osnma.OsnmaLiveStatus
 import com.example.myapplication.data.gnss.osnma.OsnmaLiveSummary
 import com.example.myapplication.data.gnss.osnma.OsnmaLiveVerifier
+import com.example.myapplication.data.gnss.osnma.PositionTrust
 import com.example.myapplication.data.gnss.osnma.PvtConsistency
+import com.example.myapplication.data.gnss.osnma.PvtProfile
 import com.example.myapplication.data.gnss.osnma.RawxEpoch
 import com.example.myapplication.data.gnss.osnma.RawxMeasurement
+import com.example.myapplication.data.gnss.osnma.SessionLog
 import com.example.myapplication.data.gnss.osnma.UbxRawxParser
+import com.example.myapplication.data.gnss.osnma.WeakSignalPvtSolver
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -343,6 +347,31 @@ class OsnmaLiveCaptureTest {
         assertTrue((solve(syntheticEpoch(verifier, cno = 28.0), verifier) as GalileoPvtSolver.Result.NoFix).reason.contains("weak"))
         // Without any authenticated ephemeris there is no position, whatever the ranges say
         assertTrue(GalileoPvtSolver().solve(syntheticEpoch(verifier), emptyMap(), null) is GalileoPvtSolver.Result.NoFix)
+    }
+
+    /** Audit F11: a fix is approximate when it used a signal below the strong floor, not because a lower floor was selected. */
+    @Test
+    fun weakSignalsUsed_makeTheFixApproximate_andTheLogSaysSo() {
+        val verifier = replay().verifier
+        val auth = verifier.authenticatedEphemerides()
+        val weak = GalileoPvtSolver(PvtProfile.EXTERNAL_RECEIVER, 30).solve(syntheticEpoch(verifier, cno = 32.0), auth, null)
+        val weakFix = (weak as GalileoPvtSolver.Result.Fix).fix
+        assertTrue(weakFix.approximate)
+        assertEquals(weakFix.usedSvids, weakFix.weakSvids)
+        assertEquals(30, weakFix.minCnoDbHz)
+        assertTrue(SessionLog.fixLine(weakFix).endsWith(
+            " · min C/N0 30 dB-Hz · weak signals used: ${GalileoPvtSolver.formatSvids(weakFix.usedSvids)} · approximate (weak signals)"
+        ))
+        assertFalse(PositionTrust.isAdmissible(weakFix))
+
+        val strong = GalileoPvtSolver(PvtProfile.EXTERNAL_RECEIVER, 30).solve(syntheticEpoch(verifier, cno = 40.0), auth, null)
+        val strongFix = (strong as GalileoPvtSolver.Result.Fix).fix
+        assertFalse(strongFix.approximate)
+        assertTrue(strongFix.weakSvids.isEmpty())
+        assertTrue(SessionLog.fixLine(strongFix).endsWith(" · min C/N0 30 dB-Hz"))
+
+        val combined = WeakSignalPvtSolver(PvtProfile.EXTERNAL_RECEIVER, 30).solve(syntheticEpoch(verifier, cno = 32.0), auth, null)
+        assertTrue((combined as GalileoPvtSolver.Result.Fix).fix.weakSvids.isNotEmpty())
     }
 
     @Test
