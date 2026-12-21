@@ -56,6 +56,8 @@ The files are kept on the device and reloaded at every start. Then:
   ephemeris event.
 - **Signal** shows the "OSNMA-Authenticated Position (Galileo)" card when UBX-RXM-RAWX
   pseudoranges arrive (see section 3 for which sources carry them).
+  With *Accept weaker signals (30 dB-Hz)* on, a fix that actually used a signal below 35 dB-Hz is
+  amber `… · APPROXIMATE`, never green (audit F11, 2026-12-21; not yet tested live).
 
 ## 2. Build and install from Xcode
 

@@ -9,6 +9,21 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Audit F11 (weak signals per fix) and F13/F14/F15 (certificate variants and signature)
+
+**Changed**
+- F11, all apps: every fix carries the C/N0 floor applied and the used satellites below the 35 dB-Hz strong floor (`minCnoDbHz`/`weakSvids`; C# `MinCnoDbHz`/`WeakSvids`). A fix that used a weak signal is approximate (amber `… · APPROXIMATE`, never green) on iOS and Windows/Linux too, not only on Android; selecting the 30 dB-Hz floor alone changes nothing. FIX log lines end with ` · min C/N0 NN dB-Hz`, then ` · weak signals used: E05,…` and ` · approximate (weak signals)` when they apply (same text on the three platforms; Linux writes no FIX lines).
+- F11, certifier: classifies a fix as approximate when its line lists weak signals. Older logs without the per-fix floor take it from the settings lines (`minimum E1 C/N0 30 dB-Hz`); below 35 every such fix is approximate, because the log cannot show which ones used weak signals. Evidence adds `cno_floors_dbhz`, `cno_floor_per_fix_count`, `cno_floor_from_settings_count`, `weak_signal_fix_count`; `/verify` and the PDF show a "Signal Floor" row.
+- F13/F14: new table `pdf_variants` (code + language + demo): each variant is written once and registered with its SHA-256, date, signature details and renderer version. Lookups return the registered values and compare the stored copy (`pdf_variant.stored_copy` MATCH/MISMATCH/MISSING); a copy that does not match is not downloaded (HTTP 409). Files from before the registry are registered at first lookup (`hash_source` `issued` if it is the issued file, else `first_lookup`). `pdf_variants` lists every variant, and the browser check recognises a file in another language. The check says it does not validate the signature. Sidecar `.sig.json` files are only read for older files.
+- F15: the signature now uses `/SubFilter /ETSI.CAdES.detached`; `signature` adds `subfilter`, `target_profile` (PAdES-B-B/B-T) and `profile_validated: false`, modes are `PDF_SIGNED`/`PDF_SIGNED_TSA`. `/verify` shows `signature_label`, read from the stored file's own /SubFilter, with "not checked by an independent validator". "eIDAS" removed from the PDF subtitle, footer and visible stamp. A configured `.p12` that does not load now fails issuance instead of signing nothing.
+- `?v=20261221b` on `/verify` assets; `trisat_web/README.md` §2 and §4, Mac and iPad guides.
+
+**Verified**: web unittest 18 OK (signing config switched on and off between language lookups, altered stored copy, pre-registry files, a real signature with a throwaway self-signed test certificate shows `ETSI.CAdES.detached`); `/verify` in the browser pane against a local server (variant row, Spanish file recognised, altered file rejected); `Trisat.Core.Tests` 66/66 (new synthetic test: 30/34 dB-Hz satellites at a 30 floor give an approximate fix, at 35 they are left out); `Trisat.Linux.Tests` 9/9; Android `testDebugUnitTest` 84/84; iOS simulator build.
+
+**Not verified**: no independent PAdES validation (DSS) was run, so the profile stays "not validated"; the production signer was not exercised with the new subfilter; `Trisat.Win` not built on macOS; no field log with the new FIX suffix yet. Not deployed.
+
+**Open**: no revocation endpoint (status `REVOKED` is a manual database change with no reason or date); the landing page in 24 languages still describes "eIDAS PAdES" seals; `hash_match_other_lang`/`hash_scope` are translated to Spanish only (others fall back to English).
+
 ### 2026-12-21 · Claude Code · Audit F07 (certificate tag age) and F10 (PDOP 20 cutoff)
 
 **Changed**

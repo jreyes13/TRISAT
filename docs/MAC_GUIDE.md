@@ -73,7 +73,8 @@ together). The keys stay on the Mac. See [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUID
    DSM-KROOT a few minutes after the first Galileo pages.
 3. **Signal → OSNMA-Authenticated Position (Galileo)** turns green with the fix. It needs 4 authenticated Galileo
    satellites with E1 C/N0 ≥ 35 dB-Hz, or ≥ 30 dB-Hz with *Accept weaker signals (30 dB-Hz)* in **Settings → OSNMA Trust
-   Anchors** (less accurate; untested live).
+   Anchors** (less accurate; untested live). A fix that used a signal below 35 dB-Hz is amber `… · APPROXIMATE`, never
+   green, and its log line says `min C/N0 30 dB-Hz · weak signals used: …`.
 4. Keep the Mac's clock on automatic time: TESLA keys are rejected if it is more than 30 s off.
 
 ## 7. Session logs
