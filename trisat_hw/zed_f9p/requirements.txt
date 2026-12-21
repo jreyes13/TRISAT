@@ -1,0 +1,2 @@
+# ZED-F9P USB bridge, factory reset and info tools (Python 3.9 or later)
+pyserial>=3.5,<4

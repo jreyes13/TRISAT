@@ -1,0 +1,2 @@
+# Geneq SXblue FTDI reader and bridge (Python 3.9 or later); libusb must be installed on the system
+pyusb>=1.2,<2
