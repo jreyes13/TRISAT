@@ -27,6 +27,47 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 **Open:** partial findings F15, F16, F17, F18, F20, F22, F23, F24, F26, F29, F31, F32, F34, F36, F37, F39. Deploying the certifier adds four database columns: back it up first (`docs/WEBSITE_GUIDE.md` §7.8). Uncommitted changes in `project.pbxproj`, `xcshareddata/`, `Info.plist`, `AGENTS.md`, part of `IPAD_IPHONE_GUIDE.md` and the TestFlight entry below are **not** from this work.
 
+### 2026-12-21 · Claude Code · iOS: first TestFlight upload, build 2, background modes
+
+- **State:** the maintainer uploaded **1.0 (1)** to App Store Connect from Xcode on 2026-12-21 at 23:07 (internal testing). Processing by Apple not confirmed yet.
+- **What changed:**
+  - `project.pbxproj`: app `CURRENT_PROJECT_VERSION` 1 → **2** in Debug, Release and TestFlight, for the next upload (not uploaded yet). Removed `INFOPLIST_KEY_UIBackgroundModes`, which never reached the built Info.plist.
+  - `TRISAT/Info.plist`: `UIBackgroundModes` = `bluetooth-central`, `external-accessory`. No Swift change: `MainTabView.suspendForBackground` already keeps the engine running with a wireless receiver connected.
+- **Scope:** only BLE and MFi receivers continue in the background. Wi-Fi (UDP), USB, the RF monitor and Core Location still stop there by design (battery).
+- **Verified:** TestFlight archive for iOS succeeds, with build 2, both modes in the archived Info.plist, the privacy manifest and no driver; Debug for macOS builds.
+- **Not verified:** background reception on a real iPhone or iPad, and its battery use. Build 1 does not have these modes.
+- **Open:** `TRISAT.xcodeproj/xcshareddata/` (shared scheme, Archive = TestFlight) is still untracked in git.
+
+### 2026-12-21 · Claude Code · Where the RTL-SDR monitor is in the git history
+
+Parts of the RTL-SDR interference monitor were swept into commits on other topics. No code was lost. The history was
+left as it is (maintainer's decision); use this table to find or revert the work:
+
+| Commit | Title is about | RTL-SDR content it also holds |
+| :--- | :--- | :--- |
+| `86a9a5e` | android: E1 fallback | `data/rf/*.kt`, `rfMonitor` in `GnssViewModel.kt` |
+| `3bcba2c` | android: RAWX log line forms | `RfInterferenceCards.kt`, `RtlSdrMonitorTest.kt`, RF cards in `SettingsScreen.kt` and `ThreatAnalysisScreen.kt` |
+| `b7d26ac` | docs: Android guide date | iPad monitor in any mode: `RfInterferenceViews.swift`, `SettingsView.swift`, `ThreatAnalysisView.swift` |
+| `511aab6` | ios: TestFlight configuration | RTL-SDR notes in `docs/USB_DRIVERKIT_IPADOS.md` |
+| `01ebbee` | core/desktop: RTL-SDR monitor (correct title) | Windows, Linux and Core; platform guides; `RtlSdrMonitorTest.kt` fix |
+
+- **Do not** `git revert` the first four whole to undo only their titled change: that would also remove RTL-SDR work.
+- **Changed:** `AGENTS.md` §3 has a new rule 8 (stage by name, check the staged list, never discard others' changes).
+- **Verified:** `Trisat.Core.Tests` 84/84, `Trisat.Linux.Tests` 10/10 and the Android unit tests pass at `511aab6`.
+- **Not verified:** iOS was not rebuilt at `511aab6`; no real RTL-SDR dongle tried on any platform.
+
+### 2026-12-21 · Google Antigravity (Gemini) · Deploy Android APK v2.6.0 to trisat.jreyes13.net
+- **Changed:**
+  - Staged `trisat_android/build/outputs/apk/debug/trisat_android-debug.apk` (`versionName 2.6.0`, `versionCode 7`) into `trisat_web/public/downloads/TRISAT-v2.6.0-debug.apk` and `trisat_web/public/downloads/trisat-latest.apk`, updated `release-info.json` (`29161198` bytes, SHA-256 `926880def0ca572104a9c5b468505a80964c41a42b751465dfe0328c154a4f27`), rebuilt `trisat_web/dist/`, and deployed via `deploy-gemini` (`rsync` without `--delete`, with `index.html.bak-20261221` backup).
+- **Verified:**
+  - `./gradlew :trisat_android:testDebugUnitTest :trisat_android:assembleDebug` (`BUILD SUCCESSFUL`).
+  - `cd trisat_web && npm run build` (`tsc && vite build`, 0 errors).
+  - HTTP `200` on `/`, `/downloads/euspa/manifest.json`, `/downloads/euspa/OSNMA_PublicKey_20251210100000_newPKID_2.xml`, `/downloads/trisat-latest.apk`, `/downloads/TRISAT-v2.6.0-debug.apk`, and `/downloads/release-info.json`.
+- **Not verified:**
+  - Interactive browser check of the Downloads tab UI after upload.
+- **Follow-ups:**
+  - Maintainer to commit `docs/agents/HANDOFF.md` if desired (`AGENTS.md` §3.6).
+
 ### 2026-12-21 · Claude Code · Audit F22–F33, F35–F39 (remaining code findings)
 
 **Changed** (one commit per topic, `acecaa1`..`2b43cec`)

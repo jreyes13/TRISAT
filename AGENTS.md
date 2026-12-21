@@ -50,3 +50,8 @@ Both agents may work on the same checkout. To avoid overwriting each other:
 5. **Plans.** Antigravity keeps its working plan in `.agent/plan.md` (tracked in git; it is Antigravity's scratch plan, not a shared contract). Decisions that matter to both agents go in `HANDOFF.md` or in this file, not only in a private plan.
 6. **Only the maintainer commits, pushes and deploys** unless they ask an agent to do it in that session.
 7. **Agent entry files must keep pointing here.** `CLAUDE.md` must keep its `@AGENTS.md` import line and `.agent/rules/trisat-shared.md` must keep its reference to this file. Agents may add project context to their entry file, but shared rules belong here.
+8. **Commit only your own files, and never discard someone else's.** When the maintainer asks for a commit:
+   - Stage files by name; never use `git add -A`, `git add .` or `git commit -a`. If a file also holds changes that are not yours, stage only your hunks, or ask the maintainer.
+   - Read `git diff --cached --stat` before committing: every file listed must belong to the topic in the commit message.
+   - Never run `git reset --hard`, `git checkout -- .`, `git restore .`, `git stash` or `git clean` while the tree holds changes you did not make.
+   - When both agents work for long at the same time, prefer one git worktree and branch per agent.
