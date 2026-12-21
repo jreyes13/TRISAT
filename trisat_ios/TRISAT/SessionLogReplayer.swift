@@ -26,7 +26,15 @@ nonisolated struct ParsedSessionLog: Sendable {
     var mixesSessions: Bool { sessionStarts > 1 }
 
     var start: Date? { entries.first?.time }
-    var end: Date? { entries.last?.time }
+    /// Last line with a valid UTC time, of any category: the replay's clock runs on to it, so the end state is the
+    /// state when the log ended, not when the last measurement arrived (audit F33).
+    var lastLineTime: Date?
+    var lastMeasurementTime: Date? { entries.last?.time }
+    var end: Date? { [lastMeasurementTime, lastLineTime].compactMap { $0 }.max() }
+    var trailingSilence: TimeInterval {
+        guard let e = end, let m = lastMeasurementTime else { return 0 }
+        return e.timeIntervalSince(m)
+    }
     var duration: TimeInterval {
         guard let s = start, let e = end else { return 0 }
         return e.timeIntervalSince(s)
@@ -61,6 +69,7 @@ nonisolated enum SessionLogParser {
             let category = rest[rest.index(after: rest.startIndex)..<close]
             let message = rest[rest.index(after: close)...].trimmingCharacters(in: .whitespaces)
             guard let time = iso.date(from: stamp) ?? isoNoFraction.date(from: stamp) else { continue }
+            if log.lastLineTime.map({ time > $0 }) ?? true { log.lastLineTime = time }
 
             switch category {
             case "RX":
@@ -237,7 +246,8 @@ final class SessionLogReplayer: ObservableObject {
         let wall = Date()
         let elapsed = wall.timeIntervalSince(lastTick ?? wall)
         lastTick = wall
-        let target = now.addingTimeInterval(elapsed * speed)
+        let end = log.end ?? now
+        let target = min(now.addingTimeInterval(elapsed * speed), max(end, now))
         while index < log.entries.count, log.entries[index].time <= target {
             let entry = log.entries[index]
             index += 1
@@ -250,9 +260,9 @@ final class SessionLogReplayer: ObservableObject {
                 viewModel.replayRawx(hex: hex, at: entry.time)
             }
         }
-        if index >= log.entries.count {
-            logTime = log.end
-            viewModel.advanceReplayClock(to: log.end ?? target)
+        if index >= log.entries.count, target >= end {
+            logTime = end
+            viewModel.advanceReplayClock(to: end)
             timer?.invalidate()
             timer = nil
             state = .finished

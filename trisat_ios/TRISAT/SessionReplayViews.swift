@@ -215,6 +215,9 @@ struct SessionReplayCard: View {
             } else if log.rawxEpochs == 0 {
                 warning("No RAWX epochs: the start lights and keys work, but no authenticated position can be computed.")
             }
+            if log.trailingSilence >= 1 {
+                warning("The last measurement is \(durationText(log.trailingSilence)) before the end of the log; the replay runs on to the end, so its final state is the state when the log ended.")
+            }
             if log.mixesSessions {
                 warning("This file holds \(log.sessionStarts) sessions (an older version appended runs started in the same second to one file). They are replayed as one session.")
             }
