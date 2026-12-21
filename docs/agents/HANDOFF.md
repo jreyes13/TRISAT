@@ -9,6 +9,20 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Audit F06/F21 (SDR sources), F08/F09 (PDOP), F12 (first authenticated fix)
+
+**Changed**
+- `trisat_sdr`: only driver `simulator` synthesizes IQ. `file` reads the IQ file in order and wraps at its end (F21: no skipped or repeated samples). `auto`, `hackrf`, `soapysdr` and `rtlsdr` raise `SdrUnavailableError` (live capture is not implemented); a missing file does too. The default config is now the explicit `simulator`. CLI: `--driver`, `--iq-file`, `--iq-file2`, `--iq-format`; the snapshot and banner show `iq_source`. README updated.
+- PDOP (F08): iOS and `Trisat.Core` now compute the geometric PDOP/HDOP/VDOP with unit weights, as Android already did. The weighted covariance is no longer used for DOP.
+- Log PDOP (F09): `PositionTrust.logPdop` / `LogPdop` rounds up to hundredths, so the logged value is on the same side of 10 as the computed one. HDOP/VDOP are logged with 2 decimals.
+- First fix (F12): `PositionTrust.isAdmissible` (green rule without age). The log now has `FIRST fix from authenticated navigation data` (first computed fix) and `FIRST authenticated Galileo fix of the session` (first green fix). Android and iOS cards show both times. Windows/Linux log both.
+
+**Verified**: SDR unittest 26 OK (5 new); Android 83 tests, 0 failures, plus `assembleDebug`; `Trisat.Core.Tests` 64/64; `Trisat.Linux.Tests` 9/9; web unittest 14 OK; iOS simulator build.
+
+**Not verified**: `Trisat.Win` (WPF) not built on macOS; no field log replayed with the new PDOP on iOS/Windows (expect higher values there to drop to Android's); the server certifier is not redeployed (only its test changed).
+
+**Open**: a third milestone, "first cross-checked fix" (PASSED, not NOT_TESTABLE), is not logged. F07 (300 s tag age on the server) and F10 (PDOP 20 cutoff in Kotlin only) remain.
+
 ### 2026-12-21 · Claude Code · Position trust: 4-satellite caveat and exclusion ambiguity (audit F04/F05, B4-01/B4-02)
 
 - **Decided by the maintainer:** a fix from 4 satellites stays green, with the caveat "No redundancy check (4 satellites)"; an ambiguity test turns a fix amber.
