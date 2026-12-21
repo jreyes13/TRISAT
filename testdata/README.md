@@ -38,6 +38,30 @@ statuses. When a verifier change moves one of them, update this table in the sam
   positions). Tests that read them, such as the Android `fieldLog_replaysToAnAuthenticatedFix`, skip when the file
   is absent.
 
+## Tests that need preparation: full disk and large replay (audit F31, F32)
+
+They are skipped, or say `NOT RUN`, unless these variables are set. The full-disk tests refuse a volume of 64 MB or
+more. On a Mac:
+
+```bash
+hdiutil create -size 8m -fs HFS+ -volname TRISATFULL /tmp/trisat-full.dmg && hdiutil attach /tmp/trisat-full.dmg
+export TRISAT_FULL_DISK=/Volumes/TRISATFULL
+./gradlew :trisat_android:testDebugUnitTest --tests "*ResourceLimitsTest"
+dotnet test trisat_linux/TrisatLinux.sln --filter FullDisk
+swift test --package-path trisat_ios --filter testFullDisk
+hdiutil detach /Volumes/TRISATFULL
+```
+
+`TRISAT_MEASURE_REPLAY=1` imports a 63 MiB log twice in a row and prints the memory (`ResourceLimitsTest`,
+`testLargestReplayMemory`). Results on a Mac, 2026-12-21, about 289,000 lines kept:
+
+| Code | Memory kept | Notes |
+| :--- | :--- | :--- |
+| Android classes on the JVM | about 75 MiB | Fits in heaps of 256 and 512 MiB, both imports. With 96 MiB the import is refused with a message and the app goes on |
+| Swift, release build | 200 to 256 MiB, not growing on the second import | 6 s for both imports; it was 40 s before the time parser of this version |
+
+These are not measurements on a phone or an iPad.
+
 ## Adding a capture
 
 1. Strip anything that locates a person: keep navigation pages only, no `[RX]` NMEA, `RAWX` or `AUTH-PVT` lines.

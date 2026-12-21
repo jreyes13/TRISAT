@@ -73,6 +73,30 @@ nonisolated struct ParsedSessionLog: Sendable {
 /// (`E25 GAL_E1 WT1 CRC OK <hex>`) and `[RAWX]` epochs in hex. Results (`[OSNMA]`, `[AUTH-PVT]`...) are not
 /// replayed: the app computes them again.
 nonisolated enum SessionLogParser {
+    /// `2026-12-18T17:42:25.123Z`, the form every TRISAT app writes, without a formatter: a 64 MiB log has half a million
+    /// lines, and the formatter alone took most of the 20 s it needed. Nil for any other form or an impossible date.
+    static func fastTime(_ stamp: Substring) -> Date? {
+        let b = Array(stamp.utf8)
+        guard b.count == 24, b[4] == 0x2D, b[7] == 0x2D, b[10] == 0x54, b[13] == 0x3A, b[16] == 0x3A, b[19] == 0x2E, b[23] == 0x5A else { return nil }
+        func n(_ from: Int, _ count: Int) -> Int? {
+            var v = 0
+            for i in from..<(from + count) {
+                guard (0x30...0x39).contains(b[i]) else { return nil }
+                v = v * 10 + Int(b[i] - 0x30)
+            }
+            return v
+        }
+        guard let y = n(0, 4), let mo = n(5, 2), let d = n(8, 2), let h = n(11, 2), let mi = n(14, 2), let s = n(17, 2), let ms = n(20, 3),
+              (1...12).contains(mo), h < 24, mi < 60, s < 60 else { return nil }
+        let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+        guard d >= 1, d <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1] else { return nil }
+        // Days since 1970-01-01, counting years from March so that the leap day comes last
+        let yy = mo > 2 ? y : y - 1, era = yy / 400, yoe = yy - era * 400
+        let doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1
+        let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+        return Date(timeIntervalSince1970: Double(days * 86_400 + h * 3_600 + mi * 60 + s) + Double(ms) / 1_000)
+    }
+
     static func parse(_ text: String) -> ParsedSessionLog {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -93,12 +117,12 @@ nonisolated enum SessionLogParser {
             }
             // "<timestamp> [<category>] <message>"
             guard let firstSpace = line.firstIndex(of: " ") else { continue }
-            let stamp = String(line[..<firstSpace])
+            let stamp = line[..<firstSpace]
             let rest = line[line.index(after: firstSpace)...]
             guard rest.hasPrefix("["), let close = rest.firstIndex(of: "]") else { continue }
             let category = rest[rest.index(after: rest.startIndex)..<close]
             let message = rest[rest.index(after: close)...].trimmingCharacters(in: .whitespaces)
-            guard let time = iso.date(from: stamp) ?? isoNoFraction.date(from: stamp) else { continue }
+            guard let time = fastTime(stamp) ?? iso.date(from: String(stamp)) ?? isoNoFraction.date(from: String(stamp)) else { continue }
             if log.lastLineTime.map({ time > $0 }) ?? true { log.lastLineTime = time }
 
             switch category {

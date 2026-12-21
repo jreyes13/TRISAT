@@ -297,6 +297,13 @@ class SessionLogReplayer(private val live: LiveOsnmaSession, private val scope: 
                     errorText = "Could not read $fileName: ${e.message}"
                 )
                 return@launch
+            } catch (_: OutOfMemoryError) {
+                // Phones with a small heap: the partly read log is already released, the live session goes on (audit F32)
+                _state.value = ReplayUiState(
+                    errorText = "$fileName is too large for this phone's memory. Open it in the web Log Analyzer instead.",
+                    speed = _state.value.speed
+                )
+                return@launch
             }
             _state.value = if (parsed.galileoPages == 0 && parsed.rawxEpochs == 0) {
                 ReplayUiState(
