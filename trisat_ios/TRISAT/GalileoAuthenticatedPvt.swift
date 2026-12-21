@@ -468,6 +468,10 @@ final class GalileoPvtSolver {
         let x = sol.position
         let llh = Geodesy.ecefToLlh(x)
         let dops = Self.dops(sol.used, x, llh.lat, llh.lon)
+        if dops.pdop > Self.maxUsablePdop {
+            // Same cut-off as Android's WeakSignalPvtSolver (audit F10): no coordinates rather than amber ones
+            return (nil, "the satellites are too close together in the sky (PDOP above \(Int(Self.maxUsablePdop)))")
+        }
 
         var hOff: Double? = nil
         var vOff: Double? = nil
@@ -496,6 +500,10 @@ final class GalileoPvtSolver {
             alternativeSeparationM: separation)
         return (fix, "")
     }
+
+    /// Beyond this geometric PDOP the position can be kilometres off, so no fix is returned. Same value on Android
+    /// (WeakSignalPvtSolver.MAX_USABLE_PDOP) and Windows/Linux. Between PositionTrust.maxPdop (10) and this the fix is amber.
+    static let maxUsablePdop = 20.0
 
     /// Two solutions that both pass the residual test but lie further apart than this (3D) make the exclusion
     /// ambiguous. A screening value, not a validated error bound. Same values on Android and Windows/Linux.
