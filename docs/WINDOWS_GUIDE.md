@@ -53,7 +53,9 @@ Or open `trisat_win\TrisatWin.sln` in Visual Studio and press F5.
    Android on the same network.
 
 Other sources: a Geneq SXblue (COM, 19200 bps, **SXblue Wake-up ($JBIN)**; NMEA only, no OSNMA), the ESP32 bridge over
-BLE (**Connect Selected BLE**; paced, so OSNMA is incomplete) or over Wi-Fi (UDP `:9090`).
+BLE (**Connect Selected BLE**; paced, so OSNMA is incomplete) or over Wi-Fi (UDP `:9090`). On the bridge's network the app sends
+`TRISAT_PING` to `192.168.4.1` every 5 s, so an iPhone or phone registering with the bridge no longer cuts this PC
+off (builds from 2026-12-21, audit F23; not yet tried with the ESP32).
 
 ## 4. Load the public key
 

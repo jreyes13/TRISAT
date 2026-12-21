@@ -58,7 +58,9 @@ Install as a desktop app (`~/.local/bin/trisat` and an Application Menu entry):
 4. Optional: **Relay TTY Stream to Wi-Fi UDP :9090** for phones and tablets on the same network.
 
 Other sources: Geneq SXblue (`/dev/ttyUSB*`, 19200 bps; NMEA only), the ESP32 bridge over BlueZ BLE (paced, OSNMA
-incomplete) or over Wi-Fi (UDP `:9090`).
+incomplete) or over Wi-Fi (UDP `:9090`). On the bridge's network the app sends
+`TRISAT_PING` to `192.168.4.1` every 5 s, so an iPhone or phone registering with the bridge no longer cuts this PC
+off (builds from 2026-12-21, audit F23; not yet tried with the ESP32).
 
 ## 5. Load the public key
 

@@ -9,6 +9,28 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-21 · Claude Code · Audit F22–F33, F35–F39 (remaining code findings)
+
+**Changed** (one commit per topic, `acecaa1`..`2b43cec`)
+- F29 web: `/verify` time limits, retry, and `GET /api/v1/certificates/by-log/{sha}` so an upload whose answer was lost is looked up before issuing again.
+- F30/F31 Android, Core, iOS: one exclusive log file per run (`_2_TRISAT.log` in the same second) with a session id; visible recording state, the reason a log stopped, and *Start a new log file*; replay warns when a file mixes sessions.
+- F33 Android, iOS: replay runs to the last dated line. F24 Android: USB link and data age shown apart; Wi-Fi only after 5 s of USB silence.
+- F27 Android, Core, iOS: E1 fix when the iono-free set is too small. F28 Android, iOS: RAWX log lines classified (frame, payload, phone, summary) and replayed; iOS summary lines start with `SUMMARY`.
+- F25 Core, iOS, docs: every transport line and UDP datagram checked before use (`TransportIntake`; table in `MULTIPLATFORM_USB_ARCHITECTURE.md` §6).
+- F32 Android, iOS, web: session log 64 MiB per part with a bounded writer queue (`[LOG-DROPPED]`); replay and certifier refuse logs over 64 MiB before reading.
+- F35 one set of Gradle/AGP versions for the root and standalone Android builds (CI compares them). F36 `requirements.txt` for the bridges; SDR tests also run without numpy/scipy.
+- F37 Core: `DesktopSessionRecorder` (the Windows session log lines, shareable). **Not wired** into Windows or Linux: their `MainViewModel.cs` were claimed by the RTL-SDR session. The wiring is ready to apply once the claim is released (Linux then writes `~/TRISAT/Logs` like Windows).
+- F38 shared captures moved to `testdata/osnma` with `testdata/README.md` (origin, format, expected results) and `SHA256SUMS` checked in CI.
+- F39 `docs/REPOSITORY_INVENTORY.md`: maintained, legacy and third-party files; nothing removed, questions for the maintainer at the end.
+- F26 hw: `sxblue_stream.py` drops FTDI status bytes per packet and frames `$BIN` by length; used by the three SXblue scripts; tests in CI.
+- F22/F23 Android: `$PTRSRAWX` and `RAW:` UBX over Wi-Fi feed the authenticated position through the USB path; Android, Windows and Linux register with the ESP32 (`TRISAT_PING` every 5 s) and ignore other clients' pings.
+
+**Verified**: Android `testDebugUnitTest` (all classes) and `assembleDebug`; `Trisat.Core.Tests` 84; Linux solution 84 + 9; web unittest; zed_f9p 18, SXblue 12, SDR with and without its requirements; iOS simulator build after each iOS change. `.NET`, Android capture tests and web also from a clean clone after the `testdata/` move.
+
+**Not verified**: Trisat.Win was not built here (WPF needs Windows; CI builds it). iOS has no unit test target: its changes are build-checked only. Nothing was tried on a device or with hardware: ESP32 over Wi-Fi (F22, F23), SXblue (F26, its `$BIN` layout is assumed), USB silence on the S22 (F24), full disk (F31), memory under a large import (F32). CI has not run these commits. The web changes (F29, F32) are not deployed.
+
+**Open**: wire F37 into Windows/Linux after the RTL-SDR claim; F39 decisions (`trisat_mac/`, Geneq installers/SDK/PDFs, `trisat_linux/.idea/`); field tests for F22–F24, F26, F31, F32; F18 and F20 need external evidence.
+
 ### 2026-12-21 · Claude Code · Audit F16 (public location detail)
 
 **Changed**: chosen by the maintainer: reduced public view. `GET /api/v1/verify/{code}` and `/verify` round the location to 2 decimals and the altitude to 100 m (`location_detail: reduced`), drop `session_id`, and for trajectories return `track_summary` instead of `fixes` and `receiver_track`. The map loads OpenStreetMap tiles only when the visitor asks for it and draws a ~1 km area. The certifier no longer requests map tiles for PDFs unless `TRISAT_MAP_TILES=osm` (new PDFs get a grid map). `?v=20261221e`. README §4.
