@@ -8,6 +8,8 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 > - **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden and the app never contacts an
 >   Assisted OSNMA server, so `BITWISE_VERIFIED` cannot appear. OSNMA verification on the phone is unchanged. To turn
 >   it back on, set `AssistedOsnmaFeature.ENABLED` in `AssistedOsnmaClient.kt`.
+> - **Session files (unit tests only):** Each start gets a unique filename. Earlier logs remain available.
+>   Replay rejects files containing multiple TRISAT session headers to keep their measurements separate.
 > - **Samsung Galaxy S22 (Exynos) + u-blox ZED-F9P on USB-C:** OSNMA verified on the phone and Galileo-only
 >   authenticated fixes. On 2026-12-17 (log `field_logs/S22/20261217_202113_TRISAT.log`, git-ignored): DSM-KROOT
 >   verified 3.5 min after the receiver was connected, first authenticated fix 1 s later, 256 fixes with 4–6 SVs, median
@@ -127,7 +129,9 @@ the firmware strips the field. The Exynos S22 works; the Snapdragon S22 does not
 ## 6. Session logs
 
 Every run writes `YYYYMMDD_HHMMSS_TRISAT.log` (local start time in the name, UTC in each line) in the app's private
-storage (`no_backup/Logs/`). **Settings → Session Logs → Save a session log…** saves a copy where you choose; the
+storage (`no_backup/Logs/`) in older builds. New builds insert milliseconds and a unique identifier before
+the suffix, giving `YYYYMMDD_HHMMSS_mmm_UUID_TRISAT.log`. Both formats appear in the list.
+**Settings → Session Logs → Save a session log…** saves a copy where you choose; the
 website's **Logs** tab analyses it in the browser without uploading it. Logs contain your position.
 
 To list them over USB debugging (debug builds only):

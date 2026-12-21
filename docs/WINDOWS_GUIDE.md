@@ -5,6 +5,8 @@ u-blox ZED-F9P, load the public key and reach a **Galileo-only, OSNMA-authentica
 the Assisted OSNMA API are in [`trisat_win/README.md`](../trisat_win/README.md) and [`USER_MANUAL.md`](USER_MANUAL.md) §6.
 
 > **Status:**
+> - **Session files (unit tests only):** The writer creates a new file even when two runs start at the same instant.
+>   Existing files keep their original names.
 > - **Assisted OSNMA switched off (2026-12-21):** the reference server and client controls are hidden in Threats and
 >   the app never starts the server on `:8095` or contacts one. Live OSNMA verification with the public key files and
 >   the GST clock are unchanged. Switch: `AssistedOsnmaFeature.Enabled` in `Trisat.Core/Services/TrisatAssistClient.cs`.
@@ -79,7 +81,7 @@ local public key. See [`OSNMA_KEYS_GUIDE.md`](OSNMA_KEYS_GUIDE.md).
 
 ## 6. Session logs
 
-Every run writes `Documents\TRISAT\Logs\YYYYMMDD_HHMMSS_TRISAT.log` (local start time in the name, UTC in each line).
+Every run writes `Documents\TRISAT\Logs\YYYYMMDD_HHMMSS_mmm_UUID_TRISAT.log` (local start time in the name, UTC in each line).
 The website's **Logs** tab analyses it in the browser. Look for `[OSNMA] KrootVerified`, `[AUTH-PVT] FIRST
 authenticated Galileo fix of the session` and `[AUTH-PVT] NO FIX · …`.
 
