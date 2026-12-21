@@ -78,8 +78,12 @@ position is authenticated right now and, if not, why.
 
 ## 7. Logs
 
-The Linux app does **not** write a session log yet. To keep a record, use the Windows, Android or Apple apps, or
-record the receiver with `f9p_bridge.py`.
+Builds from 2026-12-21 write the same session log as Windows (shared `DesktopSessionRecorder`, audit F37): every run
+writes `TRISAT/Logs/YYYYMMDD_HHMMSS_TRISAT.log` under the folder .NET reports as Documents (`~/Documents` on most
+desktops, otherwise the home folder); the System log shows the path at start-up. Local start time in the name, UTC in
+each line. The website's **Logs** tab analyses it in the browser. Look for `[OSNMA] KrootVerified`, `[AUTH-PVT] FIRST
+authenticated Galileo fix of the session` and `[AUTH-PVT] NO FIX · …`. Checked by a unit test, not yet on a Linux
+desktop.
 
 ## 8. Troubleshooting
 
@@ -92,6 +96,6 @@ record the receiver with `f9p_bridge.py`.
 
 ## 9. Known limitations
 
-- No session log, no automatic key reload, no built-in Merkle root, no published Linux build.
+- No automatic key reload, no built-in Merkle root, no published Linux build.
 - Fixed 35 dB-Hz floor for the authenticated position.
 - Everything after 2026-12-08 is untested on Linux (see the status box).

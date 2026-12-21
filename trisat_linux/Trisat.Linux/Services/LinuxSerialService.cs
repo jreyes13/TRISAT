@@ -37,7 +37,8 @@ public sealed class LinuxSerialService : IDisposable
     public event Action<string>? NmeaLineReceived;
     public event Action<GalileoINavMessage>? InavFrameReceived;
     /// <summary>UBX-RXM-RAWX epoch (pseudoranges for the OSNMA-authenticated position).</summary>
-    public event Action<RawxEpoch>? RawxReceived;
+    /// <summary>A RAWX epoch and its whole UBX frame, for the session log (audit F37).</summary>
+    public event Action<RawxEpoch, byte[]>? RawxReceived;
     public event Action<string>? LogMessage;
     public event Action<bool, string>? ConnectionChanged;
 
@@ -405,7 +406,7 @@ public sealed class LinuxSerialService : IDisposable
                         if (frame.RawBytes[2] == UbxRawxParser.MsgClass && frame.RawBytes[3] == UbxRawxParser.MsgId)
                         {
                             if (UbxRawxParser.TryParse(frame.RawBytes, DateTimeOffset.UtcNow) is { } epoch)
-                                RawxReceived?.Invoke(epoch);
+                                RawxReceived?.Invoke(epoch, frame.RawBytes);
                             // Galileo pseudoranges for Wi-Fi clients computing the authenticated position
                             if (RelayToUdp9090 && UbxRawxParser.BuildGalileoRelaySentence(frame.RawBytes) is { } rawxSentence)
                                 RelayLineIfEnabled(rawxSentence);

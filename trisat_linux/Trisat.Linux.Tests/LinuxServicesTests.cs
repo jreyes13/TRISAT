@@ -116,7 +116,8 @@ public sealed class LinuxServicesTests
     [Fact]
     public void MainViewModel_IngestsNmeaAndRunsAnnexASelfTestOnLinux()
     {
-        using var vm = new MainViewModel(desktopHost: null, autoStartNetwork: false, useUiDispatcher: false);
+        var logDir = Path.Combine(Path.GetTempPath(), $"trisat-linux-log-{Guid.NewGuid():N}");
+        using var vm = new MainViewModel(desktopHost: null, autoStartNetwork: false, useUiDispatcher: false, sessionLogDirectory: logDir);
 
         Assert.Contains("python3", vm.PythonExecutable);
 
@@ -138,5 +139,27 @@ public sealed class LinuxServicesTests
 
         vm.SelectedMode = ReceiverMode.TleSimulation;
         Assert.True(vm.IsSimulationMode);
+    }
+
+    [Fact]
+    public void MainViewModel_WritesTheSameSessionLogAsWindows()
+    {
+        // Audit F37: Linux records through the shared Core DesktopSessionRecorder, like Windows
+        var logDir = Path.Combine(Path.GetTempPath(), $"trisat-linux-log-{Guid.NewGuid():N}");
+        var vm = new MainViewModel(desktopHost: null, autoStartNetwork: false, useUiDispatcher: false, sessionLogDirectory: logDir);
+        vm.IngestTelemetryLine("$GNGGA,123519,4138.268,N,00352.134,W,1,08,0.9,837.0,M,46.9,M,,*45", "UnitTest");
+        vm.Dispose();
+        try
+        {
+            var text = File.ReadAllText(Directory.GetFiles(logDir, "*_TRISAT.log").Single());
+            Assert.Contains("TRISAT Linux", text);
+            Assert.Contains("[RX] $GNGGA,123519", text);
+            Assert.Contains("[SYS] [TRISAT] Native Linux GNSS Cockpit initialized", text);
+            Assert.Contains("[SYS] [LOG] Session log: ", text);
+        }
+        finally
+        {
+            Directory.Delete(logDir, recursive: true);
+        }
     }
 }

@@ -30,6 +30,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly OsnmaEngine _osnmaEngine = new();
     private readonly GstClockService _gstClock = new();
     private readonly OsnmaLiveVerifier _liveOsnma;
+    // Audit F37: the same session log as Windows (Core DesktopSessionRecorder), in ~/TRISAT/Logs by default
+    private readonly DesktopSessionRecorder _session;
     private readonly TrisatAssistStore _assistStore = new(retentionSeconds: 60);
     private readonly TrisatAssistServer _assistServer;
     private readonly TrisatAssistClient _assistClient = new();
@@ -62,9 +64,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private int _bitwiseNoRef;
     private BitwiseCheckResult? _lastBitwiseResult;
 
-    public MainViewModel(IDesktopInteractionHost? desktopHost = null, bool autoStartNetwork = true, bool useUiDispatcher = true)
+    public MainViewModel(IDesktopInteractionHost? desktopHost = null, bool autoStartNetwork = true, bool useUiDispatcher = true,
+        string? sessionLogDirectory = null)
     {
         _desktopHost = desktopHost;
+        _session = new DesktopSessionRecorder(new SessionLogWriter(sessionLogDirectory, appLabel: "TRISAT Linux"));
         _useUiDispatcher = useUiDispatcher;
         _liveOsnma = new OsnmaLiveVerifier(_gstClock);
         _assistServer = new TrisatAssistServer(_assistStore, _gstClock, _liveOsnma);
@@ -83,7 +87,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DownloadTleCommand = new AsyncRelayCommand(DownloadTlesAsync);
         ClearNmeaCommand = new RelayCommand(() => NmeaLines.Clear());
         ExportNmeaCommand = new AsyncRelayCommand(ExportNmeaLogAsync, () => NmeaLines.Count > 0);
-        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _hadAdmissibleFix = false; _lastAuthPvtReason = null; ResetBitwiseStats(); RefreshThreats(); });
+        ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _hadAdmissibleFix = false; _lastAuthPvtReason = null; _session.ResetDeduplication(); ResetBitwiseStats(); RefreshThreats(); });
         RunAnnexASelfTestCommand = new RelayCommand(RunAnnexASelfTest);
         ResetThreatSimulationCommand = new RelayCommand(ResetThreatSimulation);
         SyncGstClockCommand = new AsyncRelayCommand(SyncGstClockAsync);
@@ -720,7 +724,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 if (IsSerialConnected) return; // the serial receiver already supplies RAWX; never mix two receivers
                 var epoch = UbxRawxParser.TryParse(bytes, DateTimeOffset.UtcNow);
-                if (epoch is not null) HandleRawxEpoch(epoch);
+                if (epoch is not null) HandleRawxEpoch(epoch, bytes);
                 return;
             }
             var decoded = UbxF9pStream.TryDecodeGalileoSfrbx(bytes);
@@ -752,7 +756,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _serialService.LogMessage += msg => RunOnUi(() => AppendSystemLog(msg));
         _serialService.NmeaLineReceived += line => RunOnUi(() => IngestTelemetryLine(line, _serialService.ConnectedPortName));
         _serialService.InavFrameReceived += msg => RunOnUi(() => AddInavMessage(msg));
-        _serialService.RawxReceived += epoch => RunOnUi(() => HandleRawxEpoch(epoch));
+        _serialService.RawxReceived += (epoch, raw) => RunOnUi(() => HandleRawxEpoch(epoch, raw));
 
         _bleService.DevicesUpdated += devices => RunOnUi(() =>
         {
@@ -819,6 +823,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _udpService.Start(UdpPort);
         RefreshAllTelemetryViews();
         AppendSystemLog("[TRISAT] Native Linux GNSS Cockpit initialized (Ubuntu / X11 & Wayland).");
+        AppendSystemLog(_session.StartupLine);
     }
 
     // =========================================================================
@@ -855,7 +860,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (forceSimulated || IsSerialConnected) return; // never mix two receivers
             var relayEpoch = TransportIntake.TryParseRawxRelay(line, DateTimeOffset.UtcNow, out var relayPayload);
             if (relayEpoch is null) NoteRejectedTransport(sourceName, TransportVerdict.Partial, "$PTRSRAWX payload");
-            else HandleRawxEpoch(relayEpoch);
+            else HandleRawxEpoch(relayEpoch, relayPayload!);
             return;
         }
 
@@ -1097,29 +1102,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Solves the Galileo-only position from OSNMA-authenticated ephemerides for one UBX-RXM-RAWX epoch.</summary>
-    private void HandleRawxEpoch(RawxEpoch epoch)
+    private void HandleRawxEpoch(RawxEpoch epoch, byte[] rawFrameOrPayload)
     {
+        _session.Rawx(rawFrameOrPayload, epoch.ReceivedUtc);
         (double, double, double)? reference = _livePosition is { IsSimulated: false, EllipsoidalHeightMeters: { } h } p
             ? (p.Latitude, p.Longitude, h)
             : null;
-        var fix = _pvtSolver.Solve(epoch, _liveOsnma.GetAuthenticatedEphemerides(), reference, out var reason);
+        var ephemerides = _liveOsnma.GetAuthenticatedEphemerides();
+        var fix = _pvtSolver.Solve(epoch, ephemerides, reference, out var reason);
         AuthenticatedFix = fix;
         if (fix is null)
         {
             _lastAuthPvtReason = reason;
+            _session.NoFix(reason, ephemerides.Count, epoch.ReceivedUtc);
             AuthPvtLocationText = "--";
             AuthPvtDetailText = $"No authenticated fix: {reason}.";
         }
         else
         {
             _lastAuthPvtReason = null;
-            if (_authFixCount++ == 0)
-                AppendSystemLog("[AUTH-PVT] First fix from authenticated navigation data");
-            if (!_hadAdmissibleFix && PositionTrust.IsAdmissible(fix))
-            {
-                _hadAdmissibleFix = true;
-                AppendSystemLog("[AUTH-PVT] First OSNMA-authenticated Galileo position of the session");
-            }
+            bool firstFix = _authFixCount++ == 0;
+            bool firstAdmissible = !_hadAdmissibleFix && PositionTrust.IsAdmissible(fix);
+            if (firstAdmissible) _hadAdmissibleFix = true;
+            _session.Fix(fix, firstFix, firstAdmissible, epoch.ReceivedUtc);
+            if (firstFix) AppendSystemLog("[AUTH-PVT] First fix from authenticated navigation data");
+            if (firstAdmissible) AppendSystemLog("[AUTH-PVT] First OSNMA-authenticated Galileo position of the session");
             AuthPvtLocationText = FormattableString.Invariant($"{fix.LatitudeDeg:F6}°, {fix.LongitudeDeg:F6}°, h {fix.HeightM:F1} m");
             AuthPvtDetailText = FormattableString.Invariant(
                 $"{string.Join(",", fix.UsedSvids.Select(s => $"E{s:D2}"))} · {fix.ModeLabel} · PDOP {fix.Pdop:F1} · RMS {fix.ResidualRmsM:F1} m · {fix.ConsistencyLabel}. OSNMA authenticates the navigation data; the ranges are receiver measurements.");
@@ -1158,6 +1165,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             liveSummary,
             gstStatus,
             bwStats);
+        _session.OsnmaStatus(ThreatAssessment.OsnmaStatusText, ThreatAssessment.OsnmaDetails);
     }
 
     private void UpdateActiveSourceHeader()
@@ -1556,6 +1564,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void AppendNmeaLine(string line)
     {
+        _session.Rx(line); // the session log keeps everything, even while the terminal view is paused
         if (PauseNmeaLog) return;
         NmeaLines.Add(line);
         while (NmeaLines.Count > 200)
@@ -1568,6 +1577,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         InavMessages.Insert(0, msg);
         while (InavMessages.Count > 150)
             InavMessages.RemoveAt(InavMessages.Count - 1);
+
+        _session.Inav(msg);
 
         if (msg.IsSimulated)
             return;
@@ -1582,13 +1593,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         else if (msg.Data.Length == 30)
             parsed = GalileoINavParser.TryParseFull240BitPage(msg.Svid, msg.Data);
 
-        GstTime epochGst = parsed?.DecodedGst
+        // Same as Windows (audit F37): the verifier places each page in GST from in-band time words and the arrival
+        // time; the network clock is only a fallback for display before the first time word.
+        GstTime? pageGst = parsed is not null ? _liveOsnma.IngestPage(parsed, nowUtcOverride: msg.Timestamp) : null;
+        _session.OsnmaEvents(_liveOsnma.DrainEvents());
+        GstTime epochGst = pageGst
             ?? (msg.GstWeek.HasValue && msg.GstTow.HasValue
                 ? new GstTime(msg.GstWeek.Value, msg.GstTow.Value)
                 : _gstClock.GetCurrentNetworkGst());
-
-        if (parsed is not null)
-            _liveOsnma.IngestPage(parsed, epochGst);
 
         string? osnma40Hex = parsed is { CrcValid: true, HasNonZeroOsnma: true }
             ? parsed.Osnma40Hex
@@ -1636,6 +1648,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void AppendSystemLog(string line)
     {
+        _session.Sys(line);
         var stamped = $"[{DateTime.Now:HH:mm:ss}] {line}";
         SystemLogs.Insert(0, stamped);
         while (SystemLogs.Count > 150)
@@ -1670,5 +1683,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _locationService.Dispose();
         _sdrProcess.Dispose();
         _sbfProcess.Dispose();
+        _session.Dispose();
     }
 }
