@@ -63,8 +63,9 @@ class RtlSdrMonitorTest {
 
     @Test
     fun narrowbandToneRaisesPeakToMedian() {
-        val clean = measure(iq(200_000, noise = 0.2))
-        val jammed = measure(iq(200_000, noise = 0.2, tone = 0.3))
+        // Fed in 16 kB reads like the socket stream, so about 50 spectra are averaged per second.
+        val clean = measure(iq(400_000, noise = 0.2), chunk = 16_384)
+        val jammed = measure(iq(400_000, noise = 0.2, tone = 0.3), chunk = 16_384)
         assertTrue("clean peak ${clean.peakToMedianDb}", clean.peakToMedianDb < 6.0)
         assertTrue("jammed peak ${jammed.peakToMedianDb}", jammed.peakToMedianDb - clean.peakToMedianDb > 12.0)
         assertTrue(jammed.powerDb > clean.powerDb)

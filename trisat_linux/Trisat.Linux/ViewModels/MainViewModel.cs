@@ -22,7 +22,7 @@ public interface IDesktopInteractionHost
     Task<string?> PickFolderAsync(string title);
 }
 
-public sealed class MainViewModel : ObservableObject, IDisposable
+public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly IDesktopInteractionHost? _desktopHost;
     private readonly bool _useUiDispatcher;
@@ -89,6 +89,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ExportNmeaCommand = new AsyncRelayCommand(ExportNmeaLogAsync, () => NmeaLines.Count > 0);
         ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _hadAdmissibleFix = false; _lastAuthPvtReason = null; _session.ResetDeduplication(); ResetBitwiseStats(); RefreshThreats(); });
         RunAnnexASelfTestCommand = new RelayCommand(RunAnnexASelfTest);
+        InitRfMonitor();
         ResetThreatSimulationCommand = new RelayCommand(ResetThreatSimulation);
         SyncGstClockCommand = new AsyncRelayCommand(SyncGstClockAsync);
         LoadEuspaXmlKeysCommand = new AsyncRelayCommand(LoadEuspaXmlKeysAsync);
@@ -1155,7 +1156,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 : "Bitwise Cross-Check: Standby (connect Assisted OSNMA client)")
             : $"Bitwise 40-bit OSNMA: {bwStats.MatchedCount} matched · {bwStats.MismatchCount} mismatch · {bwStats.NoReferenceCount} no-ref";
 
-        ThreatAssessment = _threatAnalyzer.Evaluate(
+        ThreatAssessment = WithRfVerdict(_threatAnalyzer.Evaluate(
             DisplayedSatellites,
             InavMessages,
             GstRmsError,
@@ -1164,7 +1165,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             flags,
             liveSummary,
             gstStatus,
-            bwStats);
+            bwStats));
         _session.OsnmaStatus(ThreatAssessment.OsnmaStatusText, ThreatAssessment.OsnmaDetails);
     }
 
@@ -1683,6 +1684,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _locationService.Dispose();
         _sdrProcess.Dispose();
         _sbfProcess.Dispose();
+        _rfMonitor.Dispose();
         _session.Dispose();
     }
 }

@@ -5,6 +5,9 @@ GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticate
 described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
 
 > **Status (verified on hardware):**
+> - **RTL-SDR interference monitor (2026-12-21, not yet tried with a real dongle):** Settings › *RTL-SDR
+>   Interference Monitor*, in every receiver mode. Unit tests cover the spectrum analysis, the levels and the
+>   rtl_tcp protocol against a fake server; no RTL-SDR has been plugged into a phone yet. See §3.
 > - **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden and the app never contacts an
 >   Assisted OSNMA server, so `BITWISE_VERIFIED` cannot appear. OSNMA verification on the phone is unchanged. To turn
 >   it back on, set `AssistedOsnmaFeature.ENABLED` in `AssistedOsnmaClient.kt`.
@@ -97,6 +100,29 @@ when its data returns; each change of source resets the signal state, so the two
 from 2026-12-21, audit F24). While listening, TRISAT sends `TRISAT_PING` to `192.168.4.1` every 5 s: the bridge sends
 to registered clients only and broadcasts while none is registered, so without it an iPhone or PC joining the network
 cut the phone off (audit F23). The bridge holds 4 clients at most. Details and limits: [`USER_MANUAL.md`](USER_MANUAL.md) §5, "ESP32 bridge over Wi-Fi (Android)".
+
+### RTL-SDR interference monitor (optional)
+
+An RTL-SDR (RTL-SDR Blog V3/V4, R820T2 or R828D tuner) watches the Galileo E1 / GPS L1 band (1575.42 MHz) for
+jamming. It works in **any** receiver mode: alone on the USB-C port while the phone's own GNSS chip gives the
+position (Galaxy S22, Pixel), or next to a u-blox through a **powered** USB-C hub. It never authenticates anything
+and never feeds the position or the OSNMA status.
+
+1. Install the free **SDR driver** app (rtl_tcp_andro) from Google Play. TRISAT does not include a USB driver for
+   the RTL-SDR.
+2. Antenna: the RTL-SDR needs its own active GNSS antenna (turn on *Bias tee* to power it; the SDR driver app may
+   ignore that command), or a splitter with DC pass on one port only, powered from the u-blox side.
+3. Settings › *RTL-SDR Interference Monitor* › **Start USB RTL-SDR**. The SDR driver asks for USB access and
+   starts rtl_tcp on `127.0.0.1:1234`; TRISAT then connects (1575.42 MHz, 2.048 MS/s, fixed gain 40 dB, AGC off).
+   **Connect to rtl_tcp** instead connects to the host and port typed in the card, for example a PC running
+   `rtl_tcp -a 0.0.0.0`.
+4. Keep the band clean for the first 20 s while TRISAT learns the baseline; *Re-learn baseline* after moving the
+   antenna. Levels: ELEVATED at ≥ 3 dB wideband rise, ≥ 6 dB narrowband peak or ≥ 0.5 % clipping; INTERFERENCE at
+   ≥ 6 dB, ≥ 12 dB or ≥ 2 %. The dB values are relative and uncalibrated.
+5. *Threats* shows the RF card (level, spectrum, values). With no GNSS satellites the standby screen stays and the
+   RF card appears above it. State changes go to the session log as `[RF]` lines.
+
+Not done yet on Android: an INTERFERENCE level does not raise the jamming threat card or change the trust score.
 
 ## 4. Load the public key
 

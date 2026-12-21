@@ -648,8 +648,9 @@
                             </Grid>
                         </Border>
 
-                        <!-- 2x2 Threat Cards (stretch proportionally) -->
-                        <UniformGrid Grid.Row="2" Columns="2" Rows="2">
+                        <!-- 2x2 Threat Cards (stretch proportionally), then the RTL-SDR card while the monitor is connected -->
+                        <StackPanel Grid.Row="2">
+                        <UniformGrid Columns="2" Rows="2">
                             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,6,6">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
@@ -698,6 +699,22 @@
                                 </StackPanel>
                             </Border>
                         </UniformGrid>
+
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0" Visibility="{Binding IsRfConnected, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <DockPanel LastChildFill="False" Margin="0,0,0,8">
+                                    <TextBlock DockPanel.Dock="Left" Text="RTL-SDR RF MONITOR · 1575.42 MHz" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center" />
+                                    <Border DockPanel.Dock="Right" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource WarnBrush}" BorderThickness="1" CornerRadius="6" Padding="8,2">
+                                        <TextBlock Text="{Binding RfLevelText}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    </Border>
+                                </DockPanel>
+                                <controls:RfSpectrumControl Spectrum="{Binding RfSpectrum}" Level="{Binding RfLevel}" Height="120" Margin="0,0,0,8" />
+                                <TextBlock Text="{Binding RfDetailText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding RfValuesText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Text="RF warning only: an INTERFERENCE verdict raises the jamming card, but never authenticates or rejects navigation data." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+                        </StackPanel>
 
                         <!-- Open-Source TRISAT-Assist, Independent GST Clock & Live OSNMA Controls -->
                         <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}">
@@ -1034,6 +1051,46 @@
                                             <ComboBox ItemsSource="{Binding SitePresets}" SelectedItem="{Binding SelectedSitePreset}" DisplayMemberPath="Name" />
                                         </StackPanel>
                                     </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- RTL-SDR interference monitor (rtl_tcp), available in every mode -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Left" Text="RTL-SDR INTERFERENCE MONITOR (rtl_tcp)" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource WarnBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding RfLevelText}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource WarnBrush}" />
+                                    </DockPanel>
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                               Text="Works in any mode, with or without the u-blox. Install the RTL-SDR WinUSB driver (Zadig), run rtl_tcp.exe -a 127.0.0.1 from the rtl-sdr release, then Connect. It watches 1575.42 MHz with a fixed gain for power rise, narrowband peaks and clipping. Relative dB, uncalibrated: it never authenticates anything, and the position comes from the GNSS receiver." />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="80" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="80" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Host:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                            <TextBox Text="{Binding RfHost, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Port:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                            <TextBox Text="{Binding RfPort, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="Gain (dB):" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                                            <TextBox Text="{Binding RfGainDb, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <CheckBox Content="Bias tee (power an active antenna through the RTL-SDR)" IsChecked="{Binding RfBiasTee}" Margin="0,0,0,8" />
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <Button Content="Connect to rtl_tcp" Command="{Binding RfConnectCommand}" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,4" />
+                                        <Button Content="Disconnect" Command="{Binding RfDisconnectCommand}" Style="{StaticResource DangerButtonStyle}" Margin="0,0,8,4" />
+                                        <Button Content="Re-learn baseline" Command="{Binding RfResetBaselineCommand}" Style="{StaticResource SubtleButtonStyle}" Margin="0,0,0,4" />
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding RfStatusText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
 

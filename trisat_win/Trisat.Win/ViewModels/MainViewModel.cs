@@ -14,7 +14,7 @@ using Trisat.Win.Services;
 
 namespace Trisat.Win.ViewModels;
 
-public sealed class MainViewModel : ObservableObject, IDisposable
+public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly TleService _tleService = new();
@@ -70,6 +70,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ExportNmeaCommand = new RelayCommand(ExportNmeaLog, () => NmeaLines.Count > 0);
         ClearInavCommand = new RelayCommand(() => { InavMessages.Clear(); _liveOsnma.Reset(); AuthenticatedFix = null; _authFixCount = 0; _hadAdmissibleFix = false; _lastAuthPvtReason = null; _session.ResetDeduplication(); ResetBitwiseStats(); RefreshThreats(); });
         RunAnnexASelfTestCommand = new RelayCommand(RunAnnexASelfTest);
+        InitRfMonitor();
         ResetThreatSimulationCommand = new RelayCommand(ResetThreatSimulation);
         SyncGstClockCommand = new AsyncRelayCommand(SyncGstClockAsync);
         LoadEuspaXmlKeysCommand = new RelayCommand(LoadEuspaXmlKeys);
@@ -1110,7 +1111,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 : "Bitwise Cross-Check: Standby (connect TRISAT-Assist client)")
             : $"Bitwise 40-bit OSNMA: {bwStats.MatchedCount} matched · {bwStats.MismatchCount} mismatch · {bwStats.NoReferenceCount} no-ref";
 
-        ThreatAssessment = _threatAnalyzer.Evaluate(
+        ThreatAssessment = WithRfVerdict(_threatAnalyzer.Evaluate(
             DisplayedSatellites,
             InavMessages,
             GstRmsError,
@@ -1119,7 +1120,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             flags,
             liveSummary,
             gstStatus,
-            bwStats);
+            bwStats));
         OsnmaBadge = OsnmaBadgePalette.For(ThreatAssessment.OsnmaStatus, SimMacTamper);
 
         _session.OsnmaStatus(ThreatAssessment.OsnmaStatusText, ThreatAssessment.OsnmaDetails);
@@ -1709,6 +1710,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _locationService.Dispose();
         _sdrProcess.Dispose();
         _sbfProcess.Dispose();
+        _rfMonitor.Dispose();
         _session.Dispose();
     }
 }

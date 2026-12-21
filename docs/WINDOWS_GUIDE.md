@@ -18,6 +18,9 @@ the Assisted OSNMA API are in [`trisat_win/README.md`](../trisat_win/README.md) 
 >   button cycles Auto (follows Windows) · Day · Dark · Night (red). The C# compiled on a Mac against the WPF reference
 >   assemblies; the XAML was **not** compiled and the app was **not** run on Windows yet.
 > - No Windows build is published on the website yet (`release-info.json` has `"windows": null`): build from source.
+> - **RTL-SDR interference monitor (2026-12-21):** optional rtl_tcp client in Settings and an RF card in Threats, in any
+>   mode. Core logic and a fake rtl_tcp server are unit-tested; the C# compiled against the WPF reference assemblies on a
+>   Mac, the XAML was **not** compiled, and no real dongle was tried on Windows.
 
 ## 1. Requirements
 
@@ -56,6 +59,26 @@ Other sources: a Geneq SXblue (COM, 19200 bps, **SXblue Wake-up ($JBIN)**; NMEA 
 BLE (**Connect Selected BLE**; paced, so OSNMA is incomplete) or over Wi-Fi (UDP `:9090`). On the bridge's network the app sends
 `TRISAT_PING` to `192.168.4.1` every 5 s, so an iPhone or phone registering with the bridge no longer cuts this PC
 off (builds from 2026-12-21, audit F23; not yet tried with the ESP32).
+
+### RTL-SDR interference monitor (optional)
+
+An RTL-SDR dongle can watch the 1575.42 MHz band for interference, in any mode and with or without the u-blox. It
+does not decode Galileo: it is an independent RF watchdog, the same as on iPad and Android.
+
+1. Install the WinUSB driver for the dongle once with Zadig, and get `rtl_tcp.exe` from an rtl-sdr release for Windows.
+2. Plug in the RTL-SDR with a GNSS antenna. If the antenna is active and nothing else powers it, tick **Bias tee**.
+3. Start the server: `rtl_tcp.exe -a 127.0.0.1`.
+4. In **Settings › RTL-SDR Interference Monitor (rtl_tcp)**, keep `127.0.0.1:1234` (or enter another rtl_tcp host on
+   the LAN), set the gain (40 dB by default) and press **Connect to rtl_tcp**.
+5. Keep known interference sources off for the first 20 s while the clean-band baseline is learned.
+
+The monitor tunes 1575.42 MHz at 2.048 MS/s with a fixed gain (AGC off) and compares, once per second, the wideband
+power, the narrowband peak-to-median ratio and the share of clipped ADC samples with that baseline. **ELEVATED** means a
+3 dB rise, a 6 dB narrowband peak or 0.5 % clipping; **INTERFERENCE** means 6 dB, 12 dB or 2 %. While it is connected,
+**Threats** shows an RTL-SDR card with the spectrum and the figures, and an INTERFERENCE verdict raises the jamming card
+(`RF INTERFERENCE (RTL-SDR)`). Level changes go to the system log as `[RF]` lines and in the session log. The figures are relative,
+uncalibrated dB; the monitor never authenticates anything and never feeds the position or the OSNMA status. Use
+**Re-learn baseline** only while the band is known to be clean.
 
 ## 4. Load the public key
 
