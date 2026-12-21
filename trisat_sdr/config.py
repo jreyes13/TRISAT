@@ -122,6 +122,7 @@ class SdrChannelConfig:
     use_external_clkin: bool = False  # Expect 10 MHz reference input (Slave HackRF #1)
     iq_file_path: Optional[str] = None
     iq_format: str = "int8"       # "int8" (HackRF native), "uint8" (RTL-SDR), "int16", "float32"
+    iq_repeat: bool = False       # Driver "file": start again at the end of the file instead of stopping
 
 
 @dataclass

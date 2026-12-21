@@ -40,7 +40,7 @@ The current SDR pipeline produces simulated navigation frames and positioning re
 IQ samples come from one of two sources, chosen with `--driver`:
 
 - `simulator` (default): synthetic baseband IQ. The dashboard and banner show `IQ: simulated`.
-- `file`: a recorded IQ file per channel (`--iq-file`, `--iq-file2`, `--iq-format int8|uint8|int16|float32`), read in order and restarted at its end.
+- `file`: a recorded IQ file per channel (`--iq-file`, `--iq-file2`, `--iq-format int8|uint8|int16|float32`), read in order. At its end the program stops; `--iq-repeat` starts the file again instead, which joins its last sample to the first (a jump in time that a tracking loop sees). A last block that is too short is not used.
 
 Live capture from HackRF, SoapySDR or RTL-SDR (`--driver auto|hackrf|soapysdr|rtlsdr`) is not implemented yet. Those drivers, and a missing IQ file, stop the receiver with an error; they never fall back to synthetic samples. The `hackrf_transfer` command shown for each channel is only a suggestion for recording a file.
 

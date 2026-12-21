@@ -19,7 +19,7 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from trisat_sdr.config import GNSS_BANDS, ReceiverConfig  # noqa: E402
-from trisat_sdr.drivers.sdr_driver import SdrUnavailableError  # noqa: E402
+from trisat_sdr.drivers.sdr_driver import IqFileEnd, SdrUnavailableError  # noqa: E402
 from trisat_sdr.receiver import TrisatSdrReceiver  # noqa: E402
 from trisat_sdr.ui.web_dashboard import TrisatWebDashboardServer  # noqa: E402
 
@@ -59,6 +59,11 @@ def parse_args() -> argparse.Namespace:
         default="int8",
         choices=["int8", "uint8", "int16", "float32"],
         help="Sample format of the IQ files (default: int8, HackRF native)",
+    )
+    parser.add_argument(
+        "--iq-repeat",
+        action="store_true",
+        help="Start the IQ files again at their end (default: stop there). The join is a jump in time",
     )
     parser.add_argument(
         "--udp-host",
@@ -136,6 +141,7 @@ def main() -> int:
         sdr.driver = args.driver
         sdr.iq_file_path = path
         sdr.iq_format = args.iq_format
+        sdr.iq_repeat = args.iq_repeat
     cfg.primary_sdr.band_id = args.band1
     cfg.primary_sdr.sample_rate_hz = GNSS_BANDS[args.band1].recommended_sample_rate_hz
     cfg.secondary_sdr.band_id = args.band2
@@ -153,6 +159,9 @@ def main() -> int:
     except SdrUnavailableError as exc:
         print(f"[TRISAT-SDR] No IQ samples: {exc}", file=sys.stderr)
         return 2
+    except IqFileEnd as exc:
+        print(f"[TRISAT-SDR] The IQ file is too short: {exc}", file=sys.stderr)
+        return 2
     receiver.streamer.start()
 
     web_server = None
@@ -161,10 +170,9 @@ def main() -> int:
         web_server = TrisatWebDashboardServer(receiver, host=cfg.web_ui_host, port=cfg.web_ui_port)
         web_url = web_server.start(background=True)
 
-    snap = receiver.step_epoch()
-    print_banner(snap, web_url=web_url)
-
     try:
+        snap = receiver.step_epoch()
+        print_banner(snap, web_url=web_url)
         target_epochs = args.epochs
         while True:
             snap = receiver.step_epoch()
@@ -184,6 +192,8 @@ def main() -> int:
             if target_epochs > 0 and snap["epoch"] >= target_epochs:
                 break
             time.sleep(0.5)
+    except IqFileEnd as exc:
+        print(f"[TRISAT-SDR] Finished: {exc}")
     except KeyboardInterrupt:
         print("\n[TRISAT-SDR] Stopping receiver and closing SDR & Bridge streams...")
     finally:

@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from .bridge.telemetry_streamer import TelemetryStreamer
 from .config import GNSS_BANDS, ReceiverConfig
-from .drivers.sdr_driver import SIMULATED_SATELLITES, SdrStreamSource, discover_sdr_devices
+from .drivers.sdr_driver import SIMULATED_SATELLITES, IqFileEnd, SdrStreamSource, discover_sdr_devices
 from .dsp.acquisition import AcquisitionResult, PcpsAcquisitionEngine
 from .dsp.tracking import GnssTrackingChannel, TrackingTelemetry
 from .nav.frame_decoder import DecodedGnssFrame, GnssFrameDecoder
@@ -280,6 +280,9 @@ class TrisatSdrReceiver:
             while self._running:
                 try:
                     self.step_epoch()
+                except IqFileEnd:
+                    self._running = False
+                    return
                 except Exception:
                     pass
                 time.sleep(interval_sec)

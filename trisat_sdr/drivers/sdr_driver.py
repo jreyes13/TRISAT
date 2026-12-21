@@ -32,6 +32,10 @@ class SdrUnavailableError(RuntimeError):
     """The selected SDR source cannot deliver samples. Never answered with synthetic data."""
 
 
+class IqFileEnd(Exception):
+    """The recorded IQ file has no complete block left, and repeating it was not asked for (audit F21)."""
+
+
 @dataclass
 class DetectedSdrDevice:
     """Information about a discovered physical or virtual SDR device."""
@@ -201,6 +205,7 @@ class SdrStreamSource:
         self._replica_cache: Dict[Tuple[str, int, int], List[float]] = {}
         self._block_count = 0
         self._file_pair_pos = 0
+        self.file_repeats = 0
 
     def get_hackrf_cli_command(self) -> List[str]:
         """
@@ -229,7 +234,7 @@ class SdrStreamSource:
         Reads a block of complex baseband IQ samples from the configured source.
 
         Only driver "simulator" synthesizes samples. Driver "file" reads the IQ file
-        sequentially and wraps at its end. Live capture (auto, hackrf, soapysdr, rtlsdr)
+        sequentially and raises IqFileEnd at its end, or starts it again with iq_repeat. Live capture (auto, hackrf, soapysdr, rtlsdr)
         is not implemented: those drivers raise SdrUnavailableError instead of quietly
         handing out synthetic samples.
         """
@@ -262,7 +267,11 @@ class SdrStreamSource:
     _BYTES_PER_IQ = {"int8": 2, "uint8": 2, "int16": 4, "float32": 8}
 
     def _read_from_iq_file(self, num_samples: int) -> List[complex]:
-        """Reads the next num_samples IQ pairs in file order, wrapping to the start at the end."""
+        """
+        Reads the next num_samples IQ pairs in file order. At the end it starts again only with iq_repeat: joining the
+        last sample to the first is a jump in time, so it must be asked for. A last block that is too short is not
+        padded or handed out: IqFileEnd says how many samples were left.
+        """
         fmt = self.config.iq_format.lower()
         if fmt not in self._BYTES_PER_IQ:
             raise SdrUnavailableError(f"Unsupported IQ format: {self.config.iq_format}")
@@ -272,6 +281,10 @@ class SdrStreamSource:
         if file_pairs == 0:
             raise SdrUnavailableError(f"IQ file holds no complete sample: {path}")
 
+        left = file_pairs - self._file_pair_pos
+        if left < num_samples and not self.config.iq_repeat:
+            raise IqFileEnd(f"end of IQ file: {path} ({self._file_pair_pos} samples read, {left} left, less than one block)")
+
         raw = bytearray()
         wanted = num_samples
         with open(path, "rb") as f:
@@ -280,8 +293,10 @@ class SdrStreamSource:
                 take = min(wanted, file_pairs - pos)
                 f.seek(pos * bytes_per_iq)
                 raw += f.read(take * bytes_per_iq)
-                self._file_pair_pos = (pos + take) % file_pairs
+                self._file_pair_pos = pos + take
                 wanted -= take
+                if wanted > 0:
+                    self.file_repeats += 1
 
         samples: List[complex] = []
         if fmt == "int8":
