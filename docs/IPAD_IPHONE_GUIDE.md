@@ -168,9 +168,8 @@ and the authenticated position work over this path too.
 
 ### Mac (Apple Silicon M-series or Intel)
 
-The macOS build of `trisat_ios` reads the receiver directly (`/dev/cu.usbmodem*`), with live OSNMA and the
-authenticated position. No driver is needed. See [MAC_GUIDE.md](MAC_GUIDE.md); use `trisat_ios`, not the older
-`trisat_mac/` copy.
+The Mac app (`trisat_mac`) reads the receiver directly (`/dev/cu.usbmodem*`), with live OSNMA and the
+authenticated position. No driver is needed. See [MAC_GUIDE.md](MAC_GUIDE.md).
 
 ### iPad with an M-series chip (M1, M2, M4 or later)
 

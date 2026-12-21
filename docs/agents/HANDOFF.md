@@ -9,6 +9,21 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-22 · Claude Code · Mac app rebuilt on the shared sources, with desktop features
+- **Changed:**
+  - `trisat_mac/` no longer has copies: its Xcode project takes `trisat_ios/TRISAT/` as a synchronized group (new shared files join by themselves) and keeps only desktop files. Own bundle ID `com.jreyes13.TRISAT.Mac`, macOS only. `trisat_ios/TRISAT.xcodeproj` was not touched. The old files are in git history.
+  - New: receivers side by side, analysis of many logs (`--session-report`), engine page inside the SDR tab, `trisat_mac/Package.swift` with 7 tests, CI job `mac`. `sxblue_reader.py` accepts `--udp-port`.
+  - Fixed in the shared macOS code: RAWX over the Mac's USB is logged as a whole frame (it was only a summary, so F34 could not pass); a port was closed twice; every sentence switched to mode 1 (invariant 1); Settings replaced the line handler with one without a mode guard; stopping the simulator killed any `trisat_sdr/main.py`; serial input is now raw (no CR/LF or XON/XOFF changes).
+- **Verified:** Mac tests 7 and iOS tests 22 (2 skipped) pass; both macOS builds and the iOS Simulator build. Three real iPad sessions give the same fixes, tags and times in the report as in the app's replay. In the window: two UDP receivers with test positions 3.70 m apart, analysis of the saved logs, SDR engine started, its page loaded, and closed with the app.
+- **Not verified:** any receiver, HackRF or RTL-SDR attached to TRISAT Mac; the SBF panel with a recording; the SDR page as drawn on screen (macOS does not draw it while the window is behind others); the CI job (needs a push).
+- **Follow-ups (maintainer):** F34 in the new app with a new recording; when TRISAT Mac has been used with real receivers, decide whether `trisat_ios` keeps its macOS destination.
+
+### 2026-12-22 · Claude Code · Certifier deployed, EUSPA authorities, CI fixes
+- **Changed:** the certifier of commit `bcb593d` is live (F16, F29, F32). Backup on the server, database included: `backup_2026-12-22_before_bcb593d/`. `euspa_material.py` reads the files of `pki.euspa.europa.eu`, which wrap the PEM in a tag. CI: the Apple job runs on `xcode-27` (`macos-latest` has Xcode 26 and failed), a failed Android run names its tests, and the shortest wait in `SessionLogReplayTest` went from 2 to 8 s.
+- **Verified:** rehearsal on the server with a copy of the data, then the live site (installed files match the commit, 9 certificates kept, a real certificate's PDF answers 403 without its token, demos open, `/certify` 403, by-log lookup). EUSPA root and SCA: chain and revocation lists. Web 46 and Android 118 (2 skipped) tests pass. On GitHub the Windows, .NET, Python and web jobs pass.
+- **Not verified:** the new CI settings (they need a push); the cause of the one Android failure on GitHub (`dac34ed`): the same code passed in the runs before and after, and the timing tests passed 5 times here with the processor saturated. Opening a real certificate with its token was tested in the rehearsal only.
+- **Follow-ups (maintainer):** access links for the 5 real certificates (`admin.py link`); nginx upload limit below 64 MiB; GSC files for PKID 2 and `OSNMA ICA-001`; revocation lists for F15; field tests F22, F23, F24, F26; F34; F39.
+
 ### 2026-12-21 · Claude Code · Functional audit, phase 2 (local commits, not pushed)
 
 **Changed**

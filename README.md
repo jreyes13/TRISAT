@@ -17,7 +17,7 @@ TRISAT is built as a cross-ecosystem solution with native, high-performance impl
 | Platform / Module | Directory | Tech Stack | Key Capabilities |
 | :--- | :--- | :--- | :--- |
 | **iOS / iPadOS** | `trisat_ios/` | Swift, SwiftUI, CoreLocation, CoreBluetooth, MapKit, CryptoKit | 3-mode operation (Internal TLE, BLE Nordic UART, UDP Simulator), Galileo I/NAV bit-exact CRC-24Q/OSNMA parser, **Assisted OSNMA** client (GST sync & 2s bitwise check), CelesTrak 24h orbit propagator |
-| **macOS** | `trisat_ios/` (macOS destination; `trisat_mac/` is an older copy) | Swift, SwiftUI, Network.framework, POSIX Serial, CryptoKit, PyUSB | Native macOS desktop app, **Assisted OSNMA** client (GST sync & 2s bitwise anti-spoofing), integrated **TRISAT-SDR (E1 OSNMA + E6 HAS-UA)** launcher, POSIX direct USB serial for u-blox & SXblue |
+| **macOS** | `trisat_mac/` (shared sources in `trisat_ios/TRISAT/`) | Swift, SwiftUI, Network.framework, POSIX Serial, CryptoKit, PyUSB | Native macOS desktop app with on-device OSNMA verification, several receivers at once with position comparison, analysis of many session logs, integrated **TRISAT-SDR (E1 OSNMA + E6 HAS-UA)** launcher, POSIX direct USB serial for u-blox & SXblue |
 | **Linux (Ubuntu)** | `trisat_linux/` | C# (.NET 8), Avalonia UI 11 (X11/Wayland), BlueZ D-Bus, `gpsd`/GeoClue2, `System.IO.Ports` | Native Linux desktop cockpit sharing `Trisat.Core`, direct `/dev/ttyACM*`/`/dev/ttyUSB*` (`sysfs` VID/PID detection for u-blox ZED-F9P `UBX-RXM-SFRBX` & SXblue), BlueZ BLE NUS/GATT, `gpsd`/GeoClue2 location, live EUSPA XML OSNMA verifier, **Assisted OSNMA** Reference Server (`:8095`) & Client, EUSPA Annex A self-test, TRISAT-SDR & SBF Replay launcher, `.desktop` installer & `udev` rules |
 | **Windows** | `trisat_win/` | C# (.NET 8), WPF, WinRT BLE & Geolocation, `System.IO.Ports` | Native Windows 10/11 cockpit, direct USB `COM*` (u-blox ZED-F9P `UBX-RXM-SFRBX` + SXblue), bit-exact Galileo I/NAV (`CRC-24Q`, 40-bit OSNMA, `GST`), independent SNTP/GST clock, live EUSPA XML OSNMA verifier, **Assisted OSNMA** HTTP JSON Reference Server (`:8095`) & Client, WinRT BLE, UDP/TCP bridges, EUSPA Annex A self-test, TRISAT-SDR & SBF Replay launcher |
 | **Hardware Bridges** | `trisat_hw/` | Arduino / C++, Python 3, PyUSB, libusb | SparkFun u-blox ZED-F9P + ESP32 hybrid bridge (BLE NUS + WiFi UDP), Geneq SXblue USB daemon, u-blox USB-CDC bridge |
@@ -88,11 +88,12 @@ Located in [`trisat_hw/sxblue/`](trisat_hw/sxblue/):
 ./gradlew assembleDebug
 ```
 
-### macOS App (built from `trisat_ios`)
-The Mac app is the macOS destination of the shared `trisat_ios` project (see `docs/MAC_GUIDE.md`). `trisat_mac/` is an
-older separate project that is no longer maintained; do not build releases from it.
+### macOS App (`trisat_mac`)
+Same engine and screens as iPhone and iPad (the sources in `trisat_ios/TRISAT/`), plus the desktop features described in
+`docs/MAC_GUIDE.md`.
 ```bash
-xcodebuild -project trisat_ios/TRISAT.xcodeproj -scheme TRISAT -destination 'platform=macOS' build
+xcodebuild -project trisat_mac/TRISAT.xcodeproj -scheme TRISAT -destination 'platform=macOS' build
+swift test --package-path trisat_mac
 ```
 
 ### iOS App (`trisat_ios`)

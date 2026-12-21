@@ -17,14 +17,13 @@ removal is the maintainer's decision, and the open questions are at the end.
 | `trisat_hw/esp32/` | ESP32 bridge firmware | Arduino build only (no automated test) |
 | `trisat_hw/zed_f9p/` | ZED-F9P USB-to-UDP bridge and factory reset | `python -m unittest discover -s trisat_hw/zed_f9p/tests` |
 | `trisat_hw/sxblue/*.py`, `run_bridge.sh` | Geneq SXblue USB-to-UDP bridge | No automated test |
+| `trisat_mac/` | Mac app: desktop features on top of the sources in `trisat_ios/TRISAT/` (`Shared` is a link to them) | Build and `swift test --package-path trisat_mac`, in CI |
 | `testdata/` | Shared captures and EUSPA files for the tests ([`testdata/README.md`](../testdata/README.md)) | `SHA256SUMS`, checked in CI |
 | `docs/` | Manuals and guides; `docs/EUSPA/` holds the public EUSPA specifications | Not tested |
 
 ## 2. Legacy code (kept, not maintained)
 
-| Path | Status |
-| :--- | :--- |
-| `trisat_mac/` | Older macOS Xcode project with no live OSNMA verifier, authenticated position or session log. The Mac app is built from `trisat_ios/` ([`MAC_GUIDE.md`](MAC_GUIDE.md)). It holds two `GnssTelemetryBridge.swift` files: the project builds `trisat_mac/TRISAT/GnssTelemetryBridge.swift`; `trisat_mac/TRISAT/Services/GnssTelemetryBridge.swift` is not referenced by the project. Nothing in CI builds this folder. |
+None. `trisat_mac/` was listed here until 2026-12-22; it is now the Mac app, built from the sources of `trisat_ios/`.
 
 ## 3. Third-party material (not TRISAT code)
 
@@ -48,9 +47,8 @@ removal is the maintainer's decision, and the open questions are at the end.
 
 ## 5. Open questions for the maintainer
 
-1. **`trisat_mac/`**: remove it, or keep it as a frozen reference? Every guide already points to `trisat_ios/`.
-2. **Geneq files** (`.msi`, the two `.zip` files, `SDK/`, `PDFs/`, about 24 MB): their licence for redistribution in a
+1. **Geneq files** (`.msi`, the two `.zip` files, `SDK/`, `PDFs/`, about 24 MB): their licence for redistribution in a
    public repository is not recorded. Keep them, replace them with links to Geneq's site, or move them out of the
    repository.
-3. **`trisat_linux/.idea/`**: keep the shared Rider settings, or ignore the folder like the root `.gitignore` does for
+2. **`trisat_linux/.idea/`**: keep the shared Rider settings, or ignore the folder like the root `.gitignore` does for
    other `.idea` content.

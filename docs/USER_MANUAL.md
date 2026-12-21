@@ -10,7 +10,7 @@ TRISAT is a **multiplatform GNSS intelligence solution** designed for **Galileo 
 
 ### Repository Layout:
 * 📂 **`trisat_ios/`**: Native iOS & iPadOS Application (Swift, SwiftUI, CoreLocation, CoreBluetooth, MapKit, CryptoKit).
-* 📂 **`trisat_mac/`**: Older macOS project without live OSNMA. Build the Mac app from `trisat_ios/` (macOS destination).
+* 📂 **`trisat_mac/`**: Mac app: the sources of `trisat_ios/` plus several receivers at once, log analysis and the SDR panel ([MAC_GUIDE.md](MAC_GUIDE.md)).
 * 📂 **`trisat_android/`**: Native Android Application (Kotlin, Jetpack Compose, Android GNSS HAL Location APIs).
 * 📂 **`trisat_hw/`**: Hardware firmwares, drivers, and telemetry bridges for physical GNSS receivers:
   * `esp32/esp32_hybrid_bridge/`: ESP32 DevKit firmware bridging u-blox ZED-F9P via Bluetooth Low Energy (Nordic UART NUS) and Wi-Fi UDP (`:9090`).
@@ -304,7 +304,7 @@ The same external mode also listens to the ESP32 hybrid bridge on UDP port `9090
 * **Status:** confirmed live on a Galaxy S22 with a ZED-F9P over USB-C (2026-12-15): 5 satellites, dual frequency, about 5 m from the receiver's own position horizontally. The S22's own chip delivers OSNMA data and raw measurements, but has not completed a DSM-KROOT yet.
 
 ### iOS / iPadOS / macOS (`trisat_ios`):
-Use `trisat_ios/TRISAT.xcodeproj` for iPhone, iPad and Mac (`trisat_mac/` is an older copy without live OSNMA). See [MAC_GUIDE.md](MAC_GUIDE.md), [IPAD_IPHONE_GUIDE.md](IPAD_IPHONE_GUIDE.md) and [USB_DRIVERKIT_IPADOS.md](USB_DRIVERKIT_IPADOS.md).
+Use `trisat_ios/TRISAT.xcodeproj` for iPhone and iPad, and `trisat_mac/TRISAT.xcodeproj` for the Mac. See [MAC_GUIDE.md](MAC_GUIDE.md), [IPAD_IPHONE_GUIDE.md](IPAD_IPHONE_GUIDE.md) and [USB_DRIVERKIT_IPADOS.md](USB_DRIVERKIT_IPADOS.md).
 
 ---
 

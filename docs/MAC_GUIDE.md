@@ -5,10 +5,18 @@ a u-blox receiver, and how to reach a **Galileo-only, OSNMA-authenticated positi
 [`IPAD_IPHONE_GUIDE.md`](IPAD_IPHONE_GUIDE.md) and [`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md).
 
 > **Status:**
+> - **TRISAT Mac (2026-12-22):** `trisat_mac/` is again the Mac app. It is built from the same source files as iPhone and
+>   iPad and adds the desktop features of §8. Three real iPad sessions give the same positions, tags and times in its log
+>   analysis as in the app's replay (the one of 2026-12-11: 75 fixes, 74 reliable enough to count).
+> - **Not verified with hardware:** several receivers were tested with pseudo-terminals and UDP test data, not with a
+>   ZED-F9P and an SXblue attached. The SDR engine starts and its page loads without a HackRF; the SBF panel was not
+>   tested with a recording.
+> - **Fixed 2026-12-22:** session logs of a receiver on the Mac's USB kept only a summary of the pseudoranges, so they
+>   could not be replayed to a position. Logs recorded before that date stay that way.
 > - **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden in Threats and the app never
 >   contacts an Assisted OSNMA server. On-device OSNMA verification is unchanged. Switch: `AssistedOsnmaFeature.enabled`
 >   in `trisat_ios/TRISAT/OsnmaEngine.swift`.
-> - The macOS build of `trisat_ios` compiles after every change (Apple Silicon). It contains the live OSNMA verifier,
+> - Both macOS builds compile (Apple Silicon). They contain the live OSNMA verifier,
 >   the authenticated position and the session log, the same code that reached an authenticated fix on the iPad
 >   (2026-12-11).
 > - **Unit tests (2026-12-21):** the app's sources have a test package that runs on the Mac
@@ -23,8 +31,11 @@ a u-blox receiver, and how to reach a **Galileo-only, OSNMA-authenticated positi
 
 | Project | Use it? | What it has |
 | :--- | :--- | :--- |
-| **`trisat_ios/TRISAT.xcodeproj`**, destination **My Mac** | **Yes** | One SwiftUI target for iPhone, iPad and Mac: live OSNMA (`OsnmaLiveVerifier.swift`), authenticated position (`GalileoAuthenticatedPvt.swift`), session log, direct USB serial (`MacSerialPortManager.swift`). |
-| `trisat_mac/TRISAT.xcodeproj` | No, older copy | Shares the early SwiftUI code but has **no** live verifier, authenticated position or session log, and did not get the changes since 2026-12-15. |
+| **`trisat_mac/TRISAT.xcodeproj`** | **Yes** | **TRISAT Mac**: live OSNMA, authenticated position, session log and direct USB from the shared sources, plus the desktop features of §8. |
+| `trisat_ios/TRISAT.xcodeproj`, destination **My Mac** | Also works | The iPhone and iPad app on the Mac: the same engine and screens without the desktop features. |
+
+They are two apps for macOS (different bundle identifiers) and share the session logs and the EUSPA keys. Open only one
+at a time: a serial port and UDP `:9090` accept one program.
 
 ## 2. Requirements
 
@@ -34,11 +45,11 @@ a u-blox receiver, and how to reach a **Galileo-only, OSNMA-authenticated positi
 
 ## 3. Build and run
 
-In Xcode: open `trisat_ios/TRISAT.xcodeproj`, pick the **TRISAT** scheme and the **My Mac** destination, then Run
+In Xcode: open `trisat_mac/TRISAT.xcodeproj`, pick the **TRISAT** scheme and the **My Mac** destination, then Run
 (Cmd+R). From the terminal:
 
 ```bash
-xcodebuild -project trisat_ios/TRISAT.xcodeproj -scheme TRISAT -destination 'platform=macOS' build
+xcodebuild -project trisat_mac/TRISAT.xcodeproj -scheme TRISAT -destination 'platform=macOS' build
 ```
 
 The Mac app is not sandboxed (`ENABLE_APP_SANDBOX = NO`), so it can open `/dev/cu.*` serial ports. Allow
@@ -96,7 +107,25 @@ With 4 or 5 satellites the green text
 adds that the pseudoranges were not checked, or only partly (an error of 100 m can go unnoticed, F05). If Galileo
 broadcasts "Don't use", earlier authentications are discarded (F19).
 
-## 8. Troubleshooting
+## 8. Only in TRISAT Mac
+
+- **Receivers:** add serial ports (type of receiver and speed) or UDP ports next to the main receiver. Each one has its
+  own OSNMA verifier, so one receiver never authenticates another's data. The distances to the reference receiver use
+  only positions of the same instant and include the real distance between the antennas. Two receivers that agree do not
+  prove that the position is genuine. A u-blox added here gets its messages switched on in RAM only.
+- **SXblue next to a ZED-F9P:** the SXblue's USB has no serial port on the Mac. Run
+  `trisat_hw/sxblue/run_bridge.sh --udp-port 9091` (it asks for the administrator password) and press **Listen** on 9091.
+- **Tools for the main receiver:** restore the ZED-F9P's factory settings, or switch on the SXblue's messages. Both are
+  saved in the receiver and ask for confirmation first.
+- **SDR & SBF:** starts and stops the dual-HackRF engine and the Septentrio SBF replay, shows their web page in the
+  window, and has the RTL-SDR interference monitor beside them. The Python packages of `trisat_sdr/requirements.txt` are
+  needed.
+- **Logs:** analyzes many session logs at once, each in its own process (up to 512 MB each; the replay on screen reads
+  less). From Terminal: `"TRISAT Mac.app/Contents/MacOS/TRISAT Mac" --session-report FILE` prints the same result as JSON.
+- **Predicted sky from another place:** in UDP mode, while the sky is predicted, a menu in the header moves the
+  observer. The place is never shown as a position.
+
+## 9. Troubleshooting
 
 | Symptom | Likely cause and fix |
 | :--- | :--- |
@@ -104,11 +133,11 @@ broadcasts "Don't use", earlier authentications are discarded (F19).
 | Port opens but counters stay at 0 | Another program (u-center, `f9p_bridge.py`, a terminal) holds the port; close it. |
 | NMEA but no Galileo pages | No sky view, or the receiver does not track Galileo; `trisat_hw/zed_f9p/f9p_factory_reset.py` resets it. |
 | Tags verified but `NO FIX … weak, below 35 dB-Hz` | Signal quality: improve the sky view, or use the 30 dB-Hz mode. |
-| Using `trisat_mac/` and no OSNMA card | Wrong project: build `trisat_ios` for **My Mac** (§1). |
+| *Receivers* says a port is in use | It is the main receiver, or it is already in the list. |
 
-## 9. Known limitations
+## 10. Known limitations
 
 - No live field test of the Mac build yet (see the status box).
-- `trisat_mac/` is an outdated copy; keep it only until the maintainer decides to remove it.
+- Receivers added in *Receivers* are not written to the session log; only the main receiver is.
 - The RTL-SDR interference monitor needs an rtl_tcp server (for example `rtl_tcp` from librtlsdr on the Mac); it has
   only been tested against a simulated server.
