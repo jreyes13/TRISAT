@@ -17,6 +17,45 @@ public partial class MainWindow : Window, IDesktopInteractionHost
         _viewModel = new MainViewModel(desktopHost: this);
         DataContext = _viewModel;
         KeyDown += OnWindowKeyDown;
+        ThemeButton.Content = $"Theme: {TrisatThemes.Current}";
+        Opened += OnOpenedForSnapshot;
+    }
+
+    /// <summary>
+    /// Development aid: with TRISAT_SNAPSHOT=/path/file.png the window saves a PNG of itself after a few
+    /// seconds and closes. TRISAT_SNAPSHOT_TAB picks the tab (0-based), TRISAT_SNAPSHOT_SIZE sets "WxH",
+    /// TRISAT_SNAPSHOT_THEME a theme (not saved), TRISAT_SNAPSHOT_MODE the receiver mode index and TRISAT_SNAPSHOT_TEST=1 starts the simulated test stream.
+    /// Used to check layouts without screen-recording permission.
+    /// </summary>
+    private async void OnOpenedForSnapshot(object? sender, EventArgs e)
+    {
+        var path = Environment.GetEnvironmentVariable("TRISAT_SNAPSHOT");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        var size = Environment.GetEnvironmentVariable("TRISAT_SNAPSHOT_SIZE");
+        if (size?.Split('x') is [var w, var h] && double.TryParse(w, out var width) && double.TryParse(h, out var height))
+        {
+            WindowState = WindowState.Normal;
+            Width = width;
+            Height = height;
+        }
+        if (int.TryParse(Environment.GetEnvironmentVariable("TRISAT_SNAPSHOT_TAB"), out var tab))
+            MainTabs.SelectedIndex = tab;
+        if (Enum.TryParse<ThemeMode>(Environment.GetEnvironmentVariable("TRISAT_SNAPSHOT_THEME"), out var theme))
+        {
+            TrisatThemes.Apply(theme, save: false);
+            ThemeButton.Content = $"Theme: {TrisatThemes.Current}";
+        }
+        if (int.TryParse(Environment.GetEnvironmentVariable("TRISAT_SNAPSHOT_MODE"), out var mode))
+            _viewModel.SelectedModeIndex = mode;
+        if (Environment.GetEnvironmentVariable("TRISAT_SNAPSHOT_TEST") == "1")
+            _viewModel.ToggleTestStreamCommand.Execute(null);
+        await Task.Delay(8000);
+        var pixelSize = new Avalonia.PixelSize((int)Bounds.Width, (int)Bounds.Height);
+        using var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(pixelSize);
+        UpdateLayout();
+        bitmap.Render(this);
+        bitmap.Save(path);
+        Close();
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -31,6 +70,12 @@ public partial class MainWindow : Window, IDesktopInteractionHost
             ToggleFullscreen();
             e.Handled = true;
         }
+    }
+
+    private void OnThemeClick(object? sender, RoutedEventArgs e)
+    {
+        TrisatThemes.Apply(TrisatThemes.Next(TrisatThemes.Current));
+        ThemeButton.Content = $"Theme: {TrisatThemes.Current}";
     }
 
     private void OnToggleFullscreenClick(object? sender, RoutedEventArgs e)

@@ -1,49 +1,161 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Trisat.Linux">
 
     <Styles.Resources>
-        <!-- Core TRISAT Aerospace Palette -->
-        <Color x:Key="BgDeepColor">#020617</Color>
-        <Color x:Key="BgSurfaceColor">#0B1222</Color>
-        <Color x:Key="BgCardColor">#0F172A</Color>
-        <Color x:Key="BgInputColor">#111C33</Color>
-        <Color x:Key="BorderSubtleColor">#1E293B</Color>
-        <Color x:Key="TextPrimaryColor">#F1F5F9</Color>
-        <Color x:Key="TextSecondaryColor">#94A3B8</Color>
-        <Color x:Key="CyanAccentColor">#22D3EE</Color>
-        <Color x:Key="CyanDarkColor">#0891B2</Color>
-        <Color x:Key="AmberAccentColor">#F59E0B</Color>
-        <Color x:Key="RedAccentColor">#F43F5E</Color>
-        <Color x:Key="GreenAccentColor">#22C55E</Color>
-
-        <SolidColorBrush x:Key="BgDeepBrush" Color="{StaticResource BgDeepColor}" />
-        <SolidColorBrush x:Key="BgSurfaceBrush" Color="{StaticResource BgSurfaceColor}" />
-        <SolidColorBrush x:Key="BgCardBrush" Color="{StaticResource BgCardColor}" />
-        <SolidColorBrush x:Key="BgInputBrush" Color="{StaticResource BgInputColor}" />
-        <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" />
-        <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
-        <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
-        <SolidColorBrush x:Key="CyanAccentBrush" Color="{StaticResource CyanAccentColor}" />
-        <SolidColorBrush x:Key="CyanDarkBrush" Color="{StaticResource CyanDarkColor}" />
-        <SolidColorBrush x:Key="AmberAccentBrush" Color="{StaticResource AmberAccentColor}" />
-        <SolidColorBrush x:Key="RedAccentBrush" Color="{StaticResource RedAccentColor}" />
-        <SolidColorBrush x:Key="GreenAccentBrush" Color="{StaticResource GreenAccentColor}" />
-
-        <FontFamily x:Key="MonoFont">Ubuntu Mono, DejaVu Sans Mono, Liberation Mono, monospace</FontFamily>
+        <!-- TRISAT palettes, one per theme (Day = Light, Dark, Night = red on black). Colours carry a meaning,
+             as on iOS (TrisatPalette) and Android: Good = authenticated, CyanAccent = GNSS, Warn = caution,
+             Alert = failure, Info = position, Computed = derived values. Use them with DynamicResource. -->
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+            <ResourceDictionary x:Key="Dark">
+                <SolidColorBrush x:Key="BgDeepBrush" Color="#020617" />
+                <SolidColorBrush x:Key="BgSurfaceBrush" Color="#0B1222" />
+                <SolidColorBrush x:Key="BgCardBrush" Color="#0F172A" />
+                <SolidColorBrush x:Key="BgInputBrush" Color="#111C33" />
+                <SolidColorBrush x:Key="BorderSubtleBrush" Color="#1E293B" />
+                <SolidColorBrush x:Key="BorderStrongBrush" Color="#334155" />
+                <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F1F5F9" />
+                <SolidColorBrush x:Key="TextSecondaryBrush" Color="#94A3B8" />
+                <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
+                <SolidColorBrush x:Key="CyanAccentBrush" Color="#22D3EE" />
+                <SolidColorBrush x:Key="CyanDarkBrush" Color="#0891B2" />
+                <SolidColorBrush x:Key="GoodBrush" Color="#4ADE80" />
+                <SolidColorBrush x:Key="WarnBrush" Color="#FBBF24" />
+                <SolidColorBrush x:Key="AlertBrush" Color="#FB7185" />
+                <SolidColorBrush x:Key="InfoBrush" Color="#93C5FD" />
+                <SolidColorBrush x:Key="ComputedBrush" Color="#A5B4FC" />
+                <SolidColorBrush x:Key="GoodBgBrush" Color="#052E16" />
+                <SolidColorBrush x:Key="WarnBgBrush" Color="#451A03" />
+                <SolidColorBrush x:Key="AlertBgBrush" Color="#4C0519" />
+                <SolidColorBrush x:Key="InfoBgBrush" Color="#172554" />
+                <SolidColorBrush x:Key="AccentBgBrush" Color="#0C4A6E" />
+                <SolidColorBrush x:Key="AccentButtonBrush" Color="#0E7490" />
+                <SolidColorBrush x:Key="AccentButtonHoverBrush" Color="#0891B2" />
+                <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="RingTrackBrush" Color="#1E293B" />
+                <SolidColorBrush x:Key="RingWeakBrush" Color="#475569" />
+                <SolidColorBrush x:Key="AuthenticatedBrush" Color="#22C55E" />
+                <Color x:Key="SystemAccentColor">#22D3EE</Color>
+                <SolidColorBrush x:Key="AccentButtonBackground" Color="#0E7490" />
+                <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#0891B2" />
+                <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#155E75" />
+                <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFFFF" />
+                <!-- Laid over the map tiles: Night darkens them to keep night vision -->
+                <SolidColorBrush x:Key="MapDimBrush" Color="Transparent" />
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="Light">
+                <SolidColorBrush x:Key="BgDeepBrush" Color="#EEF2F6" />
+                <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="BgCardBrush" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="BgInputBrush" Color="#F6F8FA" />
+                <SolidColorBrush x:Key="BorderSubtleBrush" Color="#D5DCE4" />
+                <SolidColorBrush x:Key="BorderStrongBrush" Color="#AEB9C5" />
+                <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A" />
+                <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569" />
+                <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
+                <SolidColorBrush x:Key="CyanAccentBrush" Color="#0A6B9C" />
+                <SolidColorBrush x:Key="CyanDarkBrush" Color="#075985" />
+                <SolidColorBrush x:Key="GoodBrush" Color="#12703F" />
+                <SolidColorBrush x:Key="WarnBrush" Color="#9A4A05" />
+                <SolidColorBrush x:Key="AlertBrush" Color="#BA1C1C" />
+                <SolidColorBrush x:Key="InfoBrush" Color="#1D4ED8" />
+                <SolidColorBrush x:Key="ComputedBrush" Color="#5B21B6" />
+                <SolidColorBrush x:Key="GoodBgBrush" Color="#DCFCE7" />
+                <SolidColorBrush x:Key="WarnBgBrush" Color="#FEF3C7" />
+                <SolidColorBrush x:Key="AlertBgBrush" Color="#FEE2E2" />
+                <SolidColorBrush x:Key="InfoBgBrush" Color="#DBEAFE" />
+                <SolidColorBrush x:Key="AccentBgBrush" Color="#E0F2FE" />
+                <SolidColorBrush x:Key="AccentButtonBrush" Color="#0A6B9C" />
+                <SolidColorBrush x:Key="AccentButtonHoverBrush" Color="#075985" />
+                <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="RingTrackBrush" Color="#E3E8EE" />
+                <SolidColorBrush x:Key="RingWeakBrush" Color="#B5BFC9" />
+                <SolidColorBrush x:Key="AuthenticatedBrush" Color="#12703F" />
+                <Color x:Key="SystemAccentColor">#0A6B9C</Color>
+                <SolidColorBrush x:Key="AccentButtonBackground" Color="#0A6B9C" />
+                <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#075985" />
+                <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#0C4A6E" />
+                <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFFFF" />
+                <!-- Laid over the map tiles: Night darkens them to keep night vision -->
+                <SolidColorBrush x:Key="MapDimBrush" Color="Transparent" />
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="{x:Static local:TrisatThemes.Night}">
+                <SolidColorBrush x:Key="BgDeepBrush" Color="#000000" />
+                <SolidColorBrush x:Key="BgSurfaceBrush" Color="#080000" />
+                <SolidColorBrush x:Key="BgCardBrush" Color="#100202" />
+                <SolidColorBrush x:Key="BgInputBrush" Color="#180404" />
+                <SolidColorBrush x:Key="BorderSubtleBrush" Color="#2E0806" />
+                <SolidColorBrush x:Key="BorderStrongBrush" Color="#4A0E0A" />
+                <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF5A48" />
+                <SolidColorBrush x:Key="TextSecondaryBrush" Color="#B83A2E" />
+                <SolidColorBrush x:Key="TextMutedBrush" Color="#842A22" />
+                <SolidColorBrush x:Key="CyanAccentBrush" Color="#FF4A38" />
+                <SolidColorBrush x:Key="CyanDarkBrush" Color="#9E2A20" />
+                <SolidColorBrush x:Key="GoodBrush" Color="#FF8466" />
+                <SolidColorBrush x:Key="WarnBrush" Color="#FF7038" />
+                <SolidColorBrush x:Key="AlertBrush" Color="#FF2A1A" />
+                <SolidColorBrush x:Key="InfoBrush" Color="#D8483A" />
+                <SolidColorBrush x:Key="ComputedBrush" Color="#C8483C" />
+                <SolidColorBrush x:Key="GoodBgBrush" Color="#1C0603" />
+                <SolidColorBrush x:Key="WarnBgBrush" Color="#220803" />
+                <SolidColorBrush x:Key="AlertBgBrush" Color="#2A0404" />
+                <SolidColorBrush x:Key="InfoBgBrush" Color="#180404" />
+                <SolidColorBrush x:Key="AccentBgBrush" Color="#1E0504" />
+                <SolidColorBrush x:Key="AccentButtonBrush" Color="#5A140E" />
+                <SolidColorBrush x:Key="AccentButtonHoverBrush" Color="#74180F" />
+                <SolidColorBrush x:Key="OnAccentBrush" Color="#FF6A55" />
+                <SolidColorBrush x:Key="RingTrackBrush" Color="#2A0606" />
+                <SolidColorBrush x:Key="RingWeakBrush" Color="#5A1A14" />
+                <SolidColorBrush x:Key="AuthenticatedBrush" Color="#FF8466" />
+                <Color x:Key="SystemAccentColor">#FF4A38</Color>
+                <SolidColorBrush x:Key="AccentButtonBackground" Color="#5A140E" />
+                <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#74180F" />
+                <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#3E0C08" />
+                <SolidColorBrush x:Key="AccentButtonForeground" Color="#FF6A55" />
+                <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FF6A55" />
+                <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FF6A55" />
+                <!-- Laid over the map tiles: Night darkens them to keep night vision -->
+                <SolidColorBrush x:Key="MapDimBrush" Color="#A6300000" />
+            </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <FontFamily x:Key="MonoFont">Ubuntu Mono, DejaVu Sans Mono, Liberation Mono, monospace</FontFamily>
+        </ResourceDictionary>
     </Styles.Resources>
 
     <!-- Card Container Style -->
     <Style Selector="Border.card">
-        <Setter Property="Background" Value="{StaticResource BgCardBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+        <Setter Property="Background" Value="{DynamicResource BgCardBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="12" />
         <Setter Property="Padding" Value="14" />
     </Style>
 
+    <Style Selector="TextBlock.tileLabel">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tileValue">
+        <Setter Property="FontSize" Value="26" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+        <Setter Property="Margin" Value="0,4,0,2" />
+    </Style>
+    <Style Selector="TextBlock.tileUnit">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+
     <Style Selector="Border.tile">
-        <Setter Property="Background" Value="{StaticResource BgDeepBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+        <Setter Property="Background" Value="{DynamicResource BgDeepBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="10,8" />
@@ -51,9 +163,9 @@
 
     <!-- Primary Accent Button -->
     <Style Selector="Button.accent">
-        <Setter Property="Background" Value="#0E7490" />
-        <Setter Property="Foreground" Value="White" />
-        <Setter Property="BorderBrush" Value="#22D3EE" />
+        <Setter Property="Background" Value="{DynamicResource AccentButtonBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CyanAccentBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="7" />
         <Setter Property="Padding" Value="14,7" />
@@ -64,19 +176,19 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#0891B2" />
-        <Setter Property="BorderBrush" Value="#22D3EE" />
-        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Background" Value="{DynamicResource AccentButtonHoverBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CyanAccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
     </Style>
     <Style Selector="Button.accent:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#155E75" />
+        <Setter Property="Background" Value="{DynamicResource CyanDarkBrush}" />
     </Style>
 
     <!-- Secondary Subtle Button -->
     <Style Selector="Button.subtle">
-        <Setter Property="Background" Value="#1E293B" />
-        <Setter Property="Foreground" Value="#E2E8F0" />
-        <Setter Property="BorderBrush" Value="#334155" />
+        <Setter Property="Background" Value="{DynamicResource BgInputBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="7" />
         <Setter Property="Padding" Value="12,6" />
@@ -87,20 +199,20 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.subtle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#334155" />
-        <Setter Property="BorderBrush" Value="#475569" />
-        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Background" Value="{DynamicResource BorderStrongBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
     <Style Selector="Button.subtle:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#0F172A" />
+        <Setter Property="Background" Value="{DynamicResource BgCardBrush}" />
     </Style>
 
     <!-- Danger / Warning Button -->
     <Style Selector="Button.danger">
-        <Setter Property="Background" Value="#4C0519" />
-        <Setter Property="BorderBrush" Value="#F43F5E" />
+        <Setter Property="Background" Value="{DynamicResource AlertBgBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AlertBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Foreground" Value="#FDA4AF" />
+        <Setter Property="Foreground" Value="{DynamicResource AlertBrush}" />
         <Setter Property="CornerRadius" Value="7" />
         <Setter Property="Padding" Value="12,6" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -110,16 +222,16 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#881337" />
-        <Setter Property="BorderBrush" Value="#FB7185" />
-        <Setter Property="Foreground" Value="White" />
+        <Setter Property="Background" Value="{DynamicResource AlertBgBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AlertBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
 
     <!-- Constellation Filter ToggleButton -->
     <Style Selector="ToggleButton.chip">
-        <Setter Property="Background" Value="#020617" />
-        <Setter Property="Foreground" Value="#94A3B8" />
-        <Setter Property="BorderBrush" Value="#334155" />
+        <Setter Property="Background" Value="{DynamicResource BgDeepBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="7" />
         <Setter Property="Padding" Value="12,5" />
@@ -128,12 +240,12 @@
         <Setter Property="Cursor" Value="Hand" />
     </Style>
     <Style Selector="ToggleButton.chip:checked /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="#164E63" />
-        <Setter Property="BorderBrush" Value="#22D3EE" />
-        <Setter Property="Foreground" Value="#67E8F9" />
+        <Setter Property="Background" Value="{DynamicResource AccentBgBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CyanAccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CyanAccentBrush}" />
     </Style>
     <Style Selector="ToggleButton.chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="BorderBrush" Value="#38BDF8" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CyanAccentBrush}" />
     </Style>
 
     <!-- Subtle Aerospace GridSplitter -->
@@ -147,14 +259,14 @@
 
     <!-- Dark TextBox -->
     <Style Selector="TextBox">
-        <Setter Property="Background" Value="{StaticResource BgInputBrush}" />
-        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="#334155" />
+        <Setter Property="Background" Value="{DynamicResource BgInputBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding" Value="8,6" />
-        <Setter Property="CaretBrush" Value="{StaticResource CyanAccentBrush}" />
-        <Setter Property="SelectionBrush" Value="#0891B2" />
+        <Setter Property="CaretBrush" Value="{DynamicResource CyanAccentBrush}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource CyanAccentBrush}" />
         <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="MinHeight" Value="30" />
@@ -162,9 +274,9 @@
 
     <!-- Dark ComboBox -->
     <Style Selector="ComboBox">
-        <Setter Property="Background" Value="{StaticResource BgInputBrush}" />
-        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="#334155" />
+        <Setter Property="Background" Value="{DynamicResource BgInputBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding" Value="10,6" />
@@ -174,16 +286,16 @@
 
     <!-- Dark CheckBox -->
     <Style Selector="CheckBox">
-        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Cursor" Value="Hand" />
     </Style>
 
     <!-- Dark ListBox -->
     <Style Selector="ListBox">
-        <Setter Property="Background" Value="#020617" />
-        <Setter Property="Foreground" Value="#E2E8F0" />
-        <Setter Property="BorderBrush" Value="#1E293B" />
+        <Setter Property="Background" Value="{DynamicResource BgDeepBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding" Value="4" />
@@ -195,7 +307,7 @@
 
     <!-- Dark TabControl & TabItem -->
     <Style Selector="TabControl">
-        <Setter Property="Background" Value="{StaticResource BgDeepBrush}" />
+        <Setter Property="Background" Value="{DynamicResource BgDeepBrush}" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Template">
             <ControlTemplate>
@@ -204,8 +316,8 @@
                         BorderThickness="{TemplateBinding BorderThickness}">
                     <Grid RowDefinitions="Auto,*">
                         <Border Grid.Row="0"
-                                Background="{StaticResource BgSurfaceBrush}"
-                                BorderBrush="{StaticResource BorderSubtleBrush}"
+                                Background="{DynamicResource BgSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
                                 BorderThickness="0,0,0,1"
                                 Padding="12,0">
                             <ItemsPresenter Name="PART_ItemsPresenter"
@@ -224,7 +336,7 @@
         </Setter>
     </Style>
     <Style Selector="TabItem">
-        <Setter Property="Foreground" Value="#94A3B8" />
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="18,10" />
@@ -232,15 +344,15 @@
         <Setter Property="Cursor" Value="Hand" />
     </Style>
     <Style Selector="TabItem:selected">
-        <Setter Property="Foreground" Value="#22D3EE" />
-        <Setter Property="Background" Value="#0F172A" />
+        <Setter Property="Foreground" Value="{DynamicResource CyanAccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource BgCardBrush}" />
     </Style>
     <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
-        <Setter Property="Background" Value="#22D3EE" />
+        <Setter Property="Background" Value="{DynamicResource CyanAccentBrush}" />
         <Setter Property="Height" Value="2.5" />
     </Style>
     <Style Selector="TabItem:pointerover">
-        <Setter Property="Foreground" Value="#F1F5F9" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
 
 </Styles>

@@ -51,15 +51,20 @@ public sealed class SnrBarChartControl : Border
         Child = _scrollViewer;
         Background = Brushes.Transparent;
         AttachedToVisualTree += (_, _) => Redraw();
+        ActualThemeVariantChanged += (_, _) => Redraw();
         SizeChanged += (_, _) => Redraw();
     }
 
-    private static Color GetSnrColor(int cno)
+    // Strong / medium / weak, from the active theme palette (shades of red in Night)
+    private Color GetSnrColor(int cno)
     {
-        if (cno >= 35) return Color.FromRgb(0x22, 0xC5, 0x5E); // Green
-        if (cno >= 25) return Color.FromRgb(0xF5, 0x9E, 0x0B); // Amber
-        return Color.FromRgb(0xEF, 0x44, 0x44);                // Red
+        if (cno >= 35) return ThemeColor("GoodBrush", Color.FromRgb(0x22, 0xC5, 0x5E));
+        if (cno >= 25) return ThemeColor("WarnBrush", Color.FromRgb(0xF5, 0x9E, 0x0B));
+        return ThemeColor("AlertBrush", Color.FromRgb(0xEF, 0x44, 0x44));
     }
+
+    private Color ThemeColor(string key, Color fallback) =>
+        this.TryFindResource(key, ActualThemeVariant, out var v) && v is ISolidColorBrush b ? b.Color : fallback;
 
     private void Redraw()
     {
@@ -72,7 +77,7 @@ public sealed class SnrBarChartControl : Border
             _barsPanel.Children.Add(new TextBlock
             {
                 Text = "Awaiting Satellite C/N0 Telemetry...",
-                Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B)),
+                Foreground = new SolidColorBrush(ThemeColor("TextMutedBrush", Color.FromRgb(0x64, 0x74, 0x8B))),
                 FontFamily = MonoFont,
                 FontSize = 12,
                 Margin = new Thickness(16, 12, 16, 12),
@@ -88,7 +93,7 @@ public sealed class SnrBarChartControl : Border
         foreach (var sat in sats)
         {
             var snrColor = GetSnrColor(sat.Cno);
-            var constColor = SkyPlotControl.GetConstellationColor(sat.Constellation);
+            var constColor = SkyPlotControl.ConstellationColorFor(sat.Constellation, ActualThemeVariant == TrisatThemes.Night);
             double clamped = Math.Clamp(sat.Cno, 0, 55);
             double barHeight = (clamped / 55.0) * maxBarHeight;
 
