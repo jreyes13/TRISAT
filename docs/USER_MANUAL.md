@@ -10,7 +10,7 @@ TRISAT is a **multiplatform GNSS intelligence solution** designed for **Galileo 
 
 ### Repository Layout:
 * 📂 **`trisat_ios/`**: Native iOS & iPadOS Application (Swift, SwiftUI, CoreLocation, CoreBluetooth, MapKit, CryptoKit).
-* 📂 **`trisat_mac/`**: Native macOS Application (Swift, SwiftUI, Network.framework, POSIX serial port).
+* 📂 **`trisat_mac/`**: Older macOS project without live OSNMA. Build the Mac app from `trisat_ios/` (macOS destination).
 * 📂 **`trisat_android/`**: Native Android Application (Kotlin, Jetpack Compose, Android GNSS HAL Location APIs).
 * 📂 **`trisat_hw/`**: Hardware firmwares, drivers, and telemetry bridges for physical GNSS receivers:
   * `esp32/esp32_hybrid_bridge/`: ESP32 DevKit firmware bridging u-blox ZED-F9P via Bluetooth Low Energy (Nordic UART NUS) and Wi-Fi UDP (`:9090`).
