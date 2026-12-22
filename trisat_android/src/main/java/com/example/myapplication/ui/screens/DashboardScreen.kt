@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -90,6 +91,9 @@ fun DashboardScreen(
 ) {
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
     val timeOffsetHours by gnssViewModel.timeOffsetHours.collectAsState()
+    val tleCount by gnssViewModel.tleDownloader.totalTleCount.collectAsState()
+    val tleStatusText by gnssViewModel.tleDownloader.downloadStatusText.collectAsState()
+    val isTleDownloading by gnssViewModel.tleDownloader.isDownloading.collectAsState()
     val trustReport by gnssViewModel.trustReportState.collectAsState()
     val gnssStatus by gnssViewModel.gnssStatusState.collectAsState()
     val locationData by gnssViewModel.locationState.collectAsState()
@@ -191,6 +195,17 @@ fun DashboardScreen(
                             steps = 47,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                         )
+                        Text(
+                            text = if (tleCount == 0) tleStatusText
+                            else "Predicted sky, not reception: C/N0 is estimated from the elevation. $tleStatusText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (tleCount == 0) {
+                            TextButton(onClick = { gnssViewModel.fetchTleOrbits() }, enabled = !isTleDownloading) {
+                                Text("Download TLEs")
+                            }
+                        }
                     }
                 }
             }

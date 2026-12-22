@@ -81,7 +81,7 @@ class LocationGnssManager(private val context: Context) {
     private val osnmaEngine = OsnmaVerificationEngine()
     private val assistedOsnmaClient = AssistedOsnmaClient()
     private var networkClockOffsetMillis: Long = 0L
-    val tleDownloader = TleDownloader()
+    val tleDownloader = TleDownloader(java.io.File(context.filesDir, "tle_cache.txt"))
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     private val preferences = context.getSharedPreferences("trisat_settings", Context.MODE_PRIVATE)
@@ -524,7 +524,7 @@ class LocationGnssManager(private val context: Context) {
         val lon = if (_locationData.value.hasFix && _locationData.value.longitude != 0.0) _locationData.value.longitude else -3.8689
         var sats = Sgp4OrbitPropagator.propagateToSkyplot(
             tles = tleDownloader.parsedTles.value,
-            timeOffsetHours = _timeOffsetHours.value.toDouble(),
+            utcMillis = System.currentTimeMillis() + (_timeOffsetHours.value * 3_600_000.0).toLong(),
             observerLat = lat,
             observerLon = lon
         )
