@@ -85,6 +85,20 @@ class TrisatSdrReceiver:
         self._worker_thread: Optional[threading.Thread] = None
         self.epoch_count = 0
 
+    def search_e1b_capture(self) -> List[AcquisitionResult]:
+        """Search the first two E1-B code periods without advancing or seeding playback."""
+        from .dsp.codes import GALILEO_E1_SVIDS
+        from .dsp.e1b_window import read_window
+
+        source = self.config.primary_sdr
+        if source.driver != "file" or source.band_id != "GAL_E1":
+            raise ValueError("Select a GAL_E1 capture file for the primary SDR.")
+        window = read_window(source.iq_file_path, source.iq_format, self.acq_primary.e1b_window_samples)
+        return [
+            self.acq_primary.acquire_satellite(window, "GAL_E1", "GALILEO", svid, 4092)
+            for svid in GALILEO_E1_SVIDS
+        ]
+
     def initialize_acquisition(self) -> List[AcquisitionResult]:
         """
         Runs initial PCPS FFT acquisition on both SDR #0 (Galileo E1 + GPS L1)

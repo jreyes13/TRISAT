@@ -726,6 +726,9 @@ Agreed with the maintainer on 2026-12-19 for the trajectory certificate (`trajec
   - Maintainer to commit/push local changes when ready (per `AGENTS.md` §3.6).
 
 
+### 2026-12-20 · Codex · sdr: Separate offline E1-B capture search from sequential playback
+- Use search_e1b_capture() for a bounded, independent search starting at sample zero. This explicit API does not advance playback or create tracking locks. All 27 SDR tests passed on Windows. Live RF and tracking accuracy remain unverified.
+
 ### 2026-12-09 (night) · Google Antigravity (Gemini) · Hardware & OSNMA Keys pages on trisat_web, trisat_sdr and docs
 - **Changed:**
   - `trisat_web/src/components/HardwareAndKeys.tsx`, `Navbar.tsx`, `App.tsx`: added the **Hardware & Keys** tab (`hardware` in `ActiveTab`) covering macOS, Windows, GNU/Linux, Android (HAL + USB-C OTG + GPSTest links, `BITWISE_VERIFIED`), iPad M-series (`USBDriverKit` `.dext`), iPhone (no generic USB serial), **Septentrio mosaic-H** Dev Kit, **u-blox ZED-F9P** + ESP32/Arduino bridge, BLE bandwidth/pacing limitations (`1 frame / 1200 ms`, no `RAWX` over BLE), pending hardware (**Raspberry Pi 4 + Uputronics ZED-F9P HAT Rev 1.3**, **RTL-SDR Blog V4**, **ADALM-Pluto**, **HackRF One + PortaPack H2M**, and completing RF accessories), plus the public **Galileo OSNMA Keys & EUSPA** guide linked to the **Downloads** tab.
