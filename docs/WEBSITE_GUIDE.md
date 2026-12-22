@@ -4,8 +4,8 @@ This guide is for whoever maintains the public website: the maintainer, Claude C
 (Gemini). It is not the local SDR dashboard on port 8085; that one is in
 [`WEB_SERVER_GUIDE.md`](WEB_SERVER_GUIDE.md).
 
-> **State on 2026-12-19:** the live site matches `trisat_web/` at commit `9e1b026` plus the corrected Android texts, the ADKD 12 texts (APK 2.5.2) and the log analyzer session playback.
-> It was last deployed by Claude Code on 2026-12-19; the open items are in §7.
+> **State on 2026-12-22:** the live site matches `trisat_web/` at commit `e86c19d` plus APK 2.6.1 and the Downloads page without the Google Drive mirror.
+> It was last deployed by Claude Code on 2026-12-22; the open items are in §7.
 
 ## 1. What the site is
 
@@ -34,7 +34,7 @@ Everything under `trisat_web/public/` is copied unchanged into `dist/` by the bu
 
 | Path on the site | Source in the repo | Used by |
 | :--- | :--- | :--- |
-| `/downloads/TRISAT-v2.5.2-debug.apk`, `/downloads/trisat-latest.apk` | `public/downloads/` | Android users |
+| `/downloads/TRISAT-v2.6.1-debug.apk`, `/downloads/trisat-latest.apk` | `public/downloads/` | Android users |
 | `/downloads/release-info.json` | written by `scripts/stage-downloads.ps1` | Downloads page (sizes, SHA-256). On the server since 2026-12-17, Android only (§7) |
 | `/downloads/euspa/manifest.json` | `public/downloads/euspa/manifest.json` | the **"Download from trisat.jreyes13.net"** button on iPad/iPhone/Mac (`EuspaKeyDownloader.swift`) and the Downloads page |
 | `/downloads/euspa/OSNMA_PublicKey_20251210100000_newPKID_2.xml` | same folder | same |
@@ -136,4 +136,4 @@ These are the same rules as the rest of the repository (AGENTS.md §1):
 6. Trajectory certificate: the certifier (`certifier.py`, `/api/v1/certify`) issues single-position certificates only. A trajectory certificate (map with the coloured track, skyplot with satellite tracks, share of the time with an authenticated position, SHA-256 of the log) is proposed; it touches Antigravity's certifier, so agree on it in `docs/agents/HANDOFF.md` first.
 5. Decide what to do with `trisat_web/portada/` (legacy landing page): keep it, deploy it, or remove it.
 7. Certifier (external audit of 2026-12-20, P0): since 2026-12-21 the code disables `POST /api/v1/certify` unless `TRISAT_CERTIFY_API_KEY` is set, labels demos `DEMO` (never signed), labels single positions as declared by the client, escapes every value on `/verify` and ignores stale lookups. Deployed to production on 2026-12-21 (commit `1ba5b72`; `/api/v1/certify` answers 403 there). Do not set `TRISAT_CERTIFY_API_KEY` on the production server unless a trusted client needs it. Details: `trisat_web/README.md` §3.
-8. Certifier, deployed on 2026-12-22 (commit `bcb593d`): access token in the QR, date and reason of a revocation, `document_state`, lookup by log (F29), 64 MiB log limit (F32), OSNMA "Don't use" and chain changes. Certificates issued before have no token in their QR: until `python admin.py link CODE` makes a link, their PDF answers 403 and `/verify` shows the reduced view. **Open:** nginx refuses uploads somewhere between 30 and 60 MiB (`413`), below the certifier's own 64 MiB; to use the full limit, the server administrator has to set `client_max_body_size 65m`.
+8. Certifier, deployed on 2026-12-22 (commit `bcb593d`, then `83e0524`): access token in the QR, date and reason of a revocation, `document_state`, lookup by log (F29), 64 MiB log limit (F32), OSNMA "Don't use" and chain changes. Certificates issued before have no token in their QR: until `python admin.py link CODE` makes a link, their PDF answers 403 and `/verify` shows the reduced view. **Open:** nginx refuses uploads somewhere between 30 and 60 MiB (`413`), below the certifier's own 64 MiB; to use the full limit, the server administrator has to set `client_max_body_size 65m`.

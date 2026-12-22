@@ -33,8 +33,8 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 >   measurements (and `RAW:` UBX frames from `f9p_bridge.py`) for the authenticated position, and register with the
 >   bridge so an iPhone or PC on the same network no longer stops the stream (audits F22, F23). Unit tests only: not
 >   yet tried with the ESP32.
-> - Published APK: v2.5.2 (2026-12-18), debug-signed. v2.5.3 (C/N0 slider, session log replay) is installed on the
->   test S22 but not published yet.
+> - Published APK: v2.6.1 (2026-12-22), debug-signed with the same key as before. It adds the renewed TLEs, the computed
+>   DOP and one result per threat check. Unit tests and emulator only: v2.6.1 has not been on a phone yet.
 > - **v2.6.0 (not on a phone yet, checked on the Pixel 9 emulator only, 2026-12-20):** tabs renamed *Cockpit · Signal ·
 >   Threats · Settings*; the Cockpit shows the map (Maps, Record, Go to POI), a double ring (speed on an auto-ranging
 >   scale, one segment per satellite: green authenticated, blue used, grey weak), compass and horizon, then tiles.
@@ -55,7 +55,7 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 ### From the website (no build)
 
 1. On the phone, open <https://trisat.jreyes13.net>, tab **Downloads**, and download `trisat-latest.apk` (the same file
-   as `TRISAT-v2.5.2-debug.apk`). The page shows its SHA-256.
+   as `TRISAT-v2.6.1-debug.apk`). The page shows its SHA-256.
 2. Allow your browser to install unknown apps when Android asks, and install it. It is a debug build, so Google Play
    Protect may warn; the website build is signed with the same key for every version, so it updates in place.
 

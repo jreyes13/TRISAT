@@ -9,6 +9,11 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-22 · Claude Code · Android APK v2.6.1 on trisat.jreyes13.net
+- **Changed:** `versionCode 8` / `versionName 2.6.1`; `Downloads.tsx` no longer links to the old APK on Google Drive; guides name the new APK. Deployed with `deploy-claude` (no `--delete`; backups `index.html.bak-20261222` and `downloads/release-info.json.bak-20261222`). The upload also published the renewed TLEs of the mission planner. Certifier updated to `83e0524` the same day: only `euspa_material.py` differed (backup with the database in `backup_2026-12-22_before_83e0524/`).
+- **Verified:** Android unit tests and `assembleDebug`; same signing certificate as v2.6.0; `npm run build`; HTTP 200 on the site, the EUSPA mirror and both APK paths; the live APK has the SHA-256 of `release-info.json` (`862389c6…757a4b`, 28994493 bytes). Certifier: 46 Python and 8 page tests, file hash on the server, service active, a DEMO document issued and shown by `/verify`.
+- **Not verified:** v2.6.1 has not been installed on a phone.
+
 ### 2026-12-22 · Claude Code · Threats on Android and Windows/Linux name only the checks made
 - **Changed:**
   - **Android:** `TrustLevel`, `TrustSubScores` and the gauge are gone. `TrustScoringEngine` returns `ThreatFinding`s (jamming, spoofing, clock); the header shows the most serious one. A failed OSNMA check used to give "HIGH TRUST · Cryptographically authenticated". Signs with innocent causes (levels, AGC, drift) are cautions; a single constellation is no longer a threat. The RTL-SDR verdict now counts.
