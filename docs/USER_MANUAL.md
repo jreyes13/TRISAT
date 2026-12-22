@@ -126,11 +126,12 @@ The **Signal Processing** tab provides a clean, desktop-fitted 2×2 view of all 
 All hardware, telemetry, and constellation orbital controls are centralized in the **Settings** tab via three mutually exclusive operating modes:
 
 1. **Operating Mode Selector:**
-   * **`🛰️ Internal + TLE` (Mode 0):** Internal iPhone / Mac GPS (CoreLocation) coordinates combined with the 116-satellite CelesTrak SGP4 24-hour orbital propagator. Signal Processing and Threat Analysis views enter a clean Standby mode.
+   * **`🛰️ Internal + TLE` (Mode 0):** Internal iPhone / Mac GPS (CoreLocation) coordinates combined with the sky predicted from CelesTrak element sets (SGP4). Signal Processing and Threat Analysis views enter a clean Standby mode.
    * **`📡 Bluetooth` (Mode 1):** Connects to the external physical **TRISAT ESP32 Hybrid Bridge** via BLE Nordic UART Service (`TRISAT-GNSS-BLE`) or MFi receivers. Automatically activates when Bluetooth connects and streams real-time `$GNGGA`, `$GAGSV`, `$GPGSV`, and paced `$GALINAV` subframes.
    * **`🌐 UDP` (Mode 2):** Connects to localhost/Wi-Fi UDP port `9090` or launches the internal Swift telemetry simulator (`Start Simulator`) with multi-frequency Galileo E1/E6 + GPS L1/L5 dynamic carrier streams.
 2. **CelesTrak 4-Constellation TLE Orbits & Live Skyplot Preview:**
-   * Built-in 116-satellite 4-constellation Keplerian Walker catalog (`30 Galileo`, `31 GPS`, `24 GLONASS`, `31 BeiDou`) with live CelesTrak cloud refresh, interactive constellation filter chips, and a $\pm 12\text{h}$ Keplerian orbit time-offset slider.
+   * Predicted sky of Galileo, GPS, GLONASS and BeiDou, with constellation filter chips and a $\pm 12\text{h}$ time slider. It needs the CelesTrak element sets: press *Refresh TLEs* once with a connection. They are kept for the next runs, and the age of the orbits is shown (refresh them after two weeks). Without them the app says *NO TLE DATA* and draws no satellites.
+   * It is a prediction, not reception: the C/N0 values ("est.") are estimated from the elevation. Spare GLONASS satellites without a slot are not drawn.
 3. **Bluetooth GNSS Receivers & Hardware USB Serial Ports:**
    * Dedicated BLE scanner listing discovered devices with RSSI metrics and single-tap connection.
    * On macOS: Direct POSIX `/dev/cu.usbserial*` (CH340 ESP32 bridge) and `/dev/cu.usbmodem*` (u-blox CDC) port selectors.

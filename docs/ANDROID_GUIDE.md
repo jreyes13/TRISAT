@@ -5,6 +5,10 @@ GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticate
 described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
 
 > **Status (verified on hardware):**
+> - **Predicted sky corrected (2026-12-22):** builds before this date drew the satellites in wrong places (typically 60 to
+>   90 degrees off) and with wrong numbers, and fell back to a made-up catalogue. It is now real SGP4 with the numbers
+>   receivers use: the median is 0.4 to 0.6 degrees from the angles a ZED-F9P reported in 8 logs. Checked with the shared cases in the tests; not yet looked at on a phone. OSNMA, the authenticated
+>   position and the sky sent by a receiver were never affected.
 > - **RTL-SDR interference monitor (2026-12-21, not yet tried with a real dongle):** Settings › *RTL-SDR
 >   Interference Monitor*, in every receiver mode. Unit tests cover the spectrum analysis, the levels and the
 >   rtl_tcp protocol against a fake server; no RTL-SDR has been plugged into a phone yet. See §3.

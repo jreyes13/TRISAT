@@ -9,6 +9,17 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-22 · Claude Code · Real SGP4 and satellite numbers for the predicted sky
+- **Changed:**
+  - The iOS/Mac, Android and Windows/Linux apps called "SGP4" a formula that ignored the epoch of the TLE, moved the node with the slider, had no parallax, and used wrong satellite numbers. It is replaced by the deep-space SGP4 of satellite.js in Swift, Kotlin and C# (`Sgp4DeepSpace`), with number tables from the GSC (Galileo) and the orbital slots (GLONASS). Orbits outside GNSS and lines with a bad checksum are refused.
+  - The made-up catalogue of iOS and Android is gone: without a download there is no predicted sky and the app says so. A constellation that fails to download keeps its previous orbits. Android now keeps the download between runs. The age of the orbits is shown. All satellites above 10 degrees are drawn (it was 6 per constellation). C/N0 averages of the predicted sky are marked as estimates.
+  - Web: `tleCache.json` renewed (it was 6 weeks old) and the same number tables in `orbitMath.ts`. Not deployed.
+  - `testdata/tle/`: 126 satellites and 378 answers from satellite.js, read by the three suites.
+  - `PvtCasesTest.anAmberFixIsNotTheFirstAuthenticatedPosition` (Android) read the log before the writer thread had closed it, and failed under load: it now waits.
+- **Verified:** Swift 27 (2 skipped), Mac 7, Android 123 (2 skipped), .NET 95 + 10, web 46 and the web build pass; iOS Simulator, both macOS targets and the Windows app compile. Against the angles a ZED-F9P reported in 8 logs (5839 samples): median 0.43 degrees Galileo, 0.51 GPS, 0.60 GLONASS, 0.46 BeiDou. Seen in the iPhone simulator, without and with a download.
+- **Not verified:** the new screens on a phone, iPad, Windows or Linux, or in the Mac app's window. GLONASS slots 1 and 13 are about 4 degrees off for an unknown reason, and the satellite the receiver hears in slot 23 is not in CelesTrak's `glo-ops` group.
+- **Follow-ups:** the DOP and position error shown in mode 0 on iOS are made-up values that depend on the satellite count; the website's list of OSNMA satellites (`OSNMA_PRNS`) is out of date. `trisat_ios/TRISAT.xcodeproj` lists its files one by one (only `trisat_mac` takes new shared files by itself), so the new Swift code went into existing files.
+
 ### 2026-12-22 · Claude Code · Mac app rebuilt on the shared sources, with desktop features
 - **Changed:**
   - `trisat_mac/` no longer has copies: its Xcode project takes `trisat_ios/TRISAT/` as a synchronized group (new shared files join by themselves) and keeps only desktop files. Own bundle ID `com.jreyes13.TRISAT.Mac`, macOS only. `trisat_ios/TRISAT.xcodeproj` was not touched. The old files are in git history.

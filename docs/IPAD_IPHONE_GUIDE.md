@@ -14,6 +14,11 @@ Be clear about this before a field test (AGENTS.md rule 2):
 > contacts an Assisted OSNMA server, so the bitwise cross-check row below is unavailable for now. On-device OSNMA
 > verification is unchanged. Switch: `AssistedOsnmaFeature.enabled` in `trisat_ios/TRISAT/OsnmaEngine.swift`.
 
+> **Predicted sky corrected (2026-12-22):** builds before this date drew the satellites in wrong places (typically 60 to
+> 90 degrees off) and with wrong numbers, and fell back to a made-up catalogue. It is now real SGP4 with the numbers
+> receivers use: the median is 0.4 to 0.6 degrees from the angles a ZED-F9P reported in 8 logs. Checked in the iPhone simulator; not yet looked at on a device. OSNMA, the authenticated
+> position and the sky sent by a receiver were never affected.
+
 > **TestFlight builds (2026-12-21):** the TestFlight build configuration ships without the USB-C driver until Apple
 > grants the DriverKit entitlement (request `98BRG9AG33`). In those builds the iPad connects to the receiver through
 > the ESP32 over Bluetooth or Wi-Fi; the USB section says the driver is not included. Builds installed from Xcode
@@ -162,7 +167,7 @@ and the authenticated position work over this path too.
   the TESLA keys to be accepted; a phone whose clock was synchronised by the network
   recently is fine.
 - **Bitwise cross-check** (iOS today): yes, it compares against the Assisted OSNMA server.
-- **TLE orbits** in *Internal + TLE* mode: yes, from CelesTrak.
+- **TLE orbits** in *Internal + TLE* mode: yes, from CelesTrak, once; the last download is kept.
 
 ## 4. Direct USB
 

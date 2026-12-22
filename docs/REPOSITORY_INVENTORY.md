@@ -33,6 +33,7 @@ None. `trisat_mac/` was listed here until 2026-12-22; it is now the Mac app, bui
 | `trisat_hw/sxblue/SDK_141126.zip` and `trisat_hw/sxblue/SDK/` | Geneq's iOS SDK sample (Objective-C, prebuilt static libraries); `SDK/` is the unpacked zip | No |
 | `trisat_hw/sxblue/PDFs/` | Geneq brochures and manuals (16 MB) | No (reference) |
 | `trisat_hw/docs/` | Espressif ESP32 and u-blox ZED-F9P datasheets, plus TRISAT's own `ZED-F9P_Interface_Guide.md` | No (reference) |
+| `Sgp4DeepSpace` in `trisat_ios/TRISAT/Sgp4OrbitPropagator.swift`, `Sgp4DeepSpace.kt` and `Sgp4DeepSpace.cs` | Port of the SGP4 of satellite.js 5.0.0 (MIT licence, © 2013 Shashwat Kandadai and UCSC) | Yes, the predicted sky |
 | `gradle/wrapper/gradle-wrapper.jar` (and the identical copy in `trisat_android/`) | Gradle wrapper | Yes, the Android build. CI checks the two copies match |
 
 ## 4. Agent and IDE files

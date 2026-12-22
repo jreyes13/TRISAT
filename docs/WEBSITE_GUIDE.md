@@ -21,7 +21,7 @@ The site has six tabs (`ActiveTab` in `src/components/Navbar.tsx`):
 
 | Tab | Component | Content |
 | :--- | :--- | :--- |
-| `planner` | `App.tsx`, `MissionPlanner.tsx`, `Skyplot.tsx` | Mission planner: SGP4 skyplot from `src/core/tleCache.json` |
+| `planner` | `App.tsx`, `MissionPlanner.tsx`, `Skyplot.tsx` | Mission planner: SGP4 skyplot from `src/core/tleCache.json` (CelesTrak element sets of 2026-12-22; renew them every few weeks, and the number tables in `src/core/orbitMath.ts` when satellites change) |
 | `cockpit` | `SignalSpectrum.tsx`, `InavTerminal.tsx` | Signal and I/NAV demonstration views (simulated data, labelled as such) |
 | `threats` | `ThreatAnalysis.tsx` | Threat-analysis explainer |
 | `architecture` | `App.tsx` | Suite architecture |
