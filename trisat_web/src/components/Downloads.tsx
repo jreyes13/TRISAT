@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Smartphone, ShieldCheck, CheckCircle2, Monitor, KeyRound, Cloud, FileCode, ExternalLink, Apple } from 'lucide-react';
+import { Download, Smartphone, ShieldCheck, CheckCircle2, Monitor, KeyRound, FileCode, Apple } from 'lucide-react';
 
 // Binaries are not tracked in git. trisat_web/scripts/stage-downloads.ps1 builds them, copies them into
 // public/downloads/ and writes release-info.json (size and SHA-256), which this page reads at runtime.
@@ -16,8 +16,6 @@ interface ReleaseInfo {
   android: ReleaseEntry | null;
   windows: ReleaseEntry | null;
 }
-
-const ANDROID_MIRROR = 'https://drive.google.com/file/d/1jjjgb-XtwdVf9qXxyHrRuI1HG-qJ_dW9/view?usp=drivesdk';
 
 const formatSize = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
@@ -55,8 +53,6 @@ const Step: React.FC<{ n: number; title: string; children: React.ReactNode }> = 
 
 const primaryButton =
   'flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-cyan-500/25';
-const secondaryButton =
-  'flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm border border-slate-700 transition';
 
 export const Downloads: React.FC = () => {
   const { euspa } = RELEASES;
@@ -112,11 +108,6 @@ export const Downloads: React.FC = () => {
             <a href={android.url} download={android.fileName} className={primaryButton}>
               <Download className="w-4 h-4" />
               <span>Download APK</span>
-            </a>
-            <a href={ANDROID_MIRROR} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
-              <Cloud className="w-4 h-4 text-cyan-400" />
-              <span>Google Drive mirror (older build)</span>
-              <ExternalLink className="w-3 h-3 text-slate-400" />
             </a>
           </div>
           <Checksum value={android.sha256} />
