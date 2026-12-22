@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using Trisat.Core.Engines;
 using Trisat.Core.Models;
+using Trisat.Core.Parsers;
 using Trisat.Core.Services;
 using Xunit;
 
@@ -110,25 +111,98 @@ public sealed class UdpAndThreatTests
         Assert.Equal(14, afterExpiry[0].Svid);
     }
 
-    [Fact]
-    public void ThreatAnalyzer_FlagsJammingAndSimulatedDrillsAccurately()
-    {
-        var analyzer = new ThreatAnalyzer();
-        var healthySats = new List<SatelliteInfo>
+    private static readonly SatelliteInfo[] HealthySky =
+    [
+        new("E02", 2, 60, 90, 45, GnssConstellation.Galileo, true, true),
+        new("E11", 11, 50, 180, 43, GnssConstellation.Galileo, true, true)
+    ];
+
+    private static OsnmaLiveSummary Osnma(OsnmaReceptionStatus status) =>
+        new OsnmaLiveVerifier().GetSummary(false) with { Status = status };
+
+    private static GstClockStatus Clock(double drift, bool networkSynced = true) =>
+        new GstClockService().GetStatus() with
         {
-            new("E02", 2, 60, 90, 45, GnssConstellation.Galileo, true, true),
-            new("E11", 11, 50, 180, 43, GnssConstellation.Galileo, true, true)
+            DriftSeconds = drift,
+            IsNetworkSynced = networkSynced,
+            IsTimeSpoofingSuspected = Math.Abs(drift) > GstClockService.StrictSpoofingDriftThresholdSeconds
         };
 
-        var nominal = analyzer.Evaluate(healthySats, Array.Empty<GalileoINavMessage>(), "±0.40 m", "0123", "2.0s", new ThreatSimulationFlags());
-        Assert.Equal(5, nominal.ThreatScore);
-        Assert.False(nominal.IsJammingRisk);
-        Assert.True(nominal.IsDgpsActive);
+    private static ThreatAssessment Assess(
+        SatelliteInfo[]? sky = null, OsnmaLiveSummary? osnma = null, GstClockStatus? clock = null,
+        ThreatSimulationFlags? simulation = null, SkySource source = SkySource.Received, string station = "N/A") =>
+        new ThreatAnalyzer().Evaluate(sky ?? HealthySky, [], "N/A", station, "2.0s", simulation ?? new(), osnma, clock, null, source);
 
-        var drill = analyzer.Evaluate(healthySats, Array.Empty<GalileoINavMessage>(), "±0.40 m", "N/A", "N/A", new ThreatSimulationFlags(Jamming: true, MacTamper: true));
-        Assert.True(drill.ThreatScore >= 80);
-        Assert.True(drill.IsJammingRisk);
-        Assert.True(drill.HasActiveSimulation);
-        Assert.Contains("SIMULATED", drill.OsnmaStatusText);
+    [Fact]
+    public void ThreatAnalyzer_MissingDataIsNotCheckedNeverGood()
+    {
+        var levelsOnly = Assess(station: "0123");
+        Assert.Equal((ThreatTone.Clear, "NORMAL LEVELS"), (levelsOnly.JammingTone, levelsOnly.JammingStatusText));
+        Assert.Equal((ThreatTone.NotChecked, "NOT CHECKED"), (levelsOnly.SpoofingTone, levelsOnly.SpoofingStatusText));
+        Assert.Equal((ThreatTone.NotChecked, "NO ALERTS, NOT ALL CHECKED"), (levelsOnly.OverallTone, levelsOnly.OverallText));
+        Assert.True(levelsOnly.IsDgpsActive);
+
+        var nothing = Assess([]);
+        Assert.Equal("NOT CHECKED", nothing.JammingStatusText);
+        Assert.Equal((ThreatTone.NotChecked, "NOT CHECKED"), (nothing.OverallTone, nothing.OverallText));
+
+        // Estimated levels of a predicted sky are no reception
+        Assert.Equal(ThreatTone.NotChecked, Assess(source: SkySource.Predicted).JammingTone);
+
+        var all = Assess(osnma: Osnma(OsnmaReceptionStatus.Authenticated), clock: Clock(0.3));
+        Assert.Equal("NO SIGN FOUND", all.SpoofingStatusText);
+        Assert.Equal((ThreatTone.Clear, "NO ALERTS"), (all.OverallTone, all.OverallText));
+        Assert.Equal(ThreatTone.NotChecked, Assess(osnma: Osnma(OsnmaReceptionStatus.BitwiseVerified)).SpoofingTone);
+    }
+
+    [Fact]
+    public void ThreatAnalyzer_RealFailureIsNeverHidden()
+    {
+        var every = new ThreatSimulationFlags(true, true, true, true);
+        foreach (var source in Enum.GetValues<SkySource>())
+        {
+            var failed = Assess(osnma: Osnma(OsnmaReceptionStatus.TamperDetected), clock: Clock(0.3), simulation: every, source: source);
+            Assert.Equal((ThreatTone.Alert, "OSNMA CHECK FAILED"), (failed.OverallTone, failed.OverallText));
+            Assert.Equal("OSNMA TAMPER DETECTED", failed.OsnmaStatusText);
+        }
+    }
+
+    [Fact]
+    public void ThreatAnalyzer_ClockMismatchDependsOnTheReference()
+    {
+        var synced = Assess(clock: Clock(-30));
+        Assert.Equal((ThreatTone.Alert, "TIME MISMATCH"), (synced.OverallTone, synced.OverallText));
+        Assert.Contains("-30.0 s", synced.SpoofingDetails);
+        // Against the clock of the computer alone, that clock may be the wrong one
+        var unsynced = Assess(clock: Clock(30, networkSynced: false));
+        Assert.Equal((ThreatTone.Caution, "CLOCK MISMATCH"), (unsynced.OverallTone, unsynced.OverallText));
+    }
+
+    [Fact]
+    public void ThreatAnalyzer_WeakSignalsAndDrills()
+    {
+        var weak = Assess(HealthySky.Select(s => s with { Cno = 20 }).ToArray());
+        Assert.Equal((ThreatTone.Caution, "WEAK SIGNALS"), (weak.OverallTone, weak.OverallText));
+
+        foreach (var drill in new ThreatSimulationFlags[] { new(Jamming: true), new(Spoofing: true), new(Meaconing: true), new(MacTamper: true) })
+        {
+            var result = Assess(simulation: drill);
+            Assert.Equal(ThreatTone.Simulated, result.OverallTone);
+            Assert.Contains("SIMULATED", result.OverallText);
+        }
+        var stream = Assess(source: SkySource.Simulated);
+        Assert.Equal((ThreatTone.Simulated, ThreatTone.Simulated), (stream.JammingTone, stream.SpoofingTone));
+    }
+
+    [Fact]
+    public void Gst_ReadsTheRmsAndTheHorizontalError()
+    {
+        // RMS 12.0, ellipse 3.4 x 2.5, latitude 3.0, longitude 4.0, altitude 9.0
+        var gst = NmeaParser.TryParseGst(NmeaParser.FormatSentence("GNGST,120000.00,12.0,3.4,2.5,14.2,3.0,4.0,9.0"));
+        Assert.NotNull(gst);
+        Assert.Equal("±12.00 m", gst.RmsError);
+        Assert.Equal("Lat ±3.00m, Lon ±4.00m", gst.LatLonError);
+        Assert.Equal(5.0, gst.HorizontalErrorMeters!.Value, 9);
+        Assert.Null(NmeaParser.TryParseGst(NmeaParser.FormatSentence("GNGST,120000.00,,,,,,,"))!.HorizontalErrorMeters);
     }
 }

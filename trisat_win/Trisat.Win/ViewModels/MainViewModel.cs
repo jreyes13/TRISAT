@@ -44,7 +44,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private IReadOnlyList<SatelliteInfo> _externalSatellites = Array.Empty<SatelliteInfo>();
     private GnssPosition? _livePosition;
     private DateTimeOffset? _lastReceiverFixUtc;
-    private double? _gstRmsMeters;
+    private double? _gstHorizontalErrorMeters;
     private DopMetrics? _gsaDop;
     private int _bitwiseTotalChecked;
     private int _bitwiseMatched;
@@ -56,7 +56,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _dispatcher = dispatcher;
         _session = new DesktopSessionRecorder(new SessionLogWriter(appLabel: "TRISAT Windows"), _gstClock);
-        _positionTrustTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => RefreshPositionTrust(), dispatcher);
+        _positionTrustTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => { DropSilentReceiver(); RefreshPositionTrust(); }, dispatcher);
         _liveOsnma = new OsnmaLiveVerifier(_gstClock);
         _assistServer = new TrisatAssistServer(_assistStore, _gstClock, _liveOsnma);
         RepoRootPath = ProcessBridgeService.DiscoverRepositoryRoot() ?? Directory.GetCurrentDirectory();
@@ -890,9 +890,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (gst is not null)
         {
             GstRmsError = gst.RmsError;
-            _gstRmsMeters = double.TryParse(gst.RmsError.Trim('±', ' ', 'm'), NumberStyles.Float, CultureInfo.InvariantCulture, out var rms)
-                ? rms
-                : null;
+            _gstHorizontalErrorMeters = gst.HorizontalErrorMeters;
             return;
         }
 
@@ -929,22 +927,45 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // View Refresh & Derived Calculations
     // =========================================================================
 
+    /// <summary>A receiver silent for the retention time of the store no longer counts as reception.</summary>
+    private void DropSilentReceiver()
+    {
+        if (_externalSatellites.Count == 0 || _satelliteStore.GetActive().Count > 0) return;
+        ForgetReceivedSatellites();
+        RefreshAllTelemetryViews();
+    }
+
+    private void ForgetReceivedSatellites()
+    {
+        _satelliteStore.Clear();
+        _externalSatellites = Array.Empty<SatelliteInfo>();
+        _gsaDop = null;
+        _gstHorizontalErrorMeters = null;
+        GstRmsError = "N/A";
+    }
+
+    /// <summary>Origin of <see cref="DisplayedSatellites"/>: a predicted or simulated sky is never judged as reception.</summary>
+    private SkySource _skySource = SkySource.Received;
+
     private void RefreshAllTelemetryViews()
     {
         IReadOnlyList<SatelliteInfo> rawSats;
         if (SelectedMode == ReceiverMode.ExternalHardware && _externalSatellites.Count > 0)
         {
             rawSats = _externalSatellites;
+            _skySource = IsTestStreamRunning ? SkySource.Simulated : SkySource.Received;
         }
         else if (_cachedTles.Count > 0 && EffectivePosition is not null)
         {
             double offset = SelectedMode == ReceiverMode.TleSimulation ? TimeOffsetHours : 0.0;
             rawSats = OrbitPropagator.PropagateToSkyplot(
                 _cachedTles, offset, EffectivePosition.Latitude, EffectivePosition.Longitude);
+            _skySource = SkySource.Predicted;
         }
         else
         {
             rawSats = Array.Empty<SatelliteInfo>();
+            _skySource = SkySource.Received;
         }
 
         var filtered = rawSats.Where(s => s.Constellation switch
@@ -1083,7 +1104,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             };
 
         RingAltitudeText = EffectivePosition is { } p ? FormattableString.Invariant($"{p.AltitudeMeters:F0}") : "---";
-        RingAccuracyText = !tleSky && _gstRmsMeters is { } rms ? FormattableString.Invariant($"{rms:F1}") : "---";
+        RingAccuracyText = !tleSky && _gstHorizontalErrorMeters is { } error ? FormattableString.Invariant($"{error:F1}") : "---";
     }
 
     /// <summary>Re-reads the theme colours of the status badges right after the user changes theme.</summary>
@@ -1124,7 +1145,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             flags,
             liveSummary,
             gstStatus,
-            bwStats));
+            bwStats,
+            _skySource));
         OsnmaBadge = OsnmaBadgePalette.For(ThreatAssessment.OsnmaStatus, SimMacTamper);
 
         _session.OsnmaStatus(ThreatAssessment.OsnmaStatusText, ThreatAssessment.OsnmaDetails);
@@ -1454,6 +1476,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _testGenerator.Start();
             IsTestStreamRunning = true;
         }
+        ForgetReceivedSatellites(); // simulated and received satellites are never mixed
         UpdateActiveSourceHeader();
         RefreshAllTelemetryViews();
     }

@@ -270,7 +270,7 @@ public sealed class OsnmaLiveAndAssistTests
             refClock.GetStatus(),
             new BitwiseSessionStats(1, 1, 0, 0, match));
         Assert.Equal(OsnmaReceptionStatus.BitwiseVerified, safeEval.OsnmaStatus);
-        Assert.False(safeEval.IsSpoofingRisk);
+        Assert.Equal(ThreatTone.NotChecked, safeEval.SpoofingTone);
 
         // 4. Bitwise 40-bit cross-check with 1 spoofed bit -> instant TamperDetected + Spoofing alert!
         var tampered = await client.CheckBitwiseAsync(baseUrl, 2, refGst.TotalSeconds, "827BB238C9");
@@ -291,9 +291,8 @@ public sealed class OsnmaLiveAndAssistTests
             refClock.GetStatus(),
             new BitwiseSessionStats(2, 1, 1, 0, tampered));
         Assert.Equal(OsnmaReceptionStatus.TamperDetected, spoofEval.OsnmaStatus);
-        Assert.True(spoofEval.IsSpoofingRisk);
+        Assert.Equal(ThreatTone.Alert, spoofEval.OverallTone);
         Assert.Contains("MISMATCH", spoofEval.OsnmaStatusText);
-        Assert.True(spoofEval.ThreatScore >= 45);
     }
 
     private static OsnmaLiveVerifier NewVerifierWithLocalAnnexAKeys()

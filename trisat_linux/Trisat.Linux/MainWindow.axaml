@@ -592,7 +592,7 @@
                             <RowDefinition Height="*" MinHeight="190" />
                         </Grid.RowDefinitions>
 
-                        <!-- Overall Threat Gauge Banner -->
+                        <!-- Overall result -->
                         <Border Grid.Row="0" Classes="card">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -602,18 +602,11 @@
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                     <TextBlock Text="THREAT ANALYSIS &amp; ANTI-SPOOFING ENGINE"
                                                FontWeight="Bold" FontSize="16" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                    <TextBlock Text="Real-time automated evaluation of C/N0 noise floor, $GPGST pseudorange residuals, DGPS/RTK base station consistency, and Galileo OSNMA reception provenance."
+                                    <TextBlock Text="Most serious result of the checks below: signal levels, OSNMA and Galileo time. It does not say whether the position is authenticated: see the Cockpit."
                                                FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="20,0,0,0">
-                                    <TextBlock Text="{Binding ThreatAssessment.ThreatScore, StringFormat='{}{0}%'}"
-                                               FontFamily="{StaticResource MonoFont}" FontSize="34" FontWeight="Bold"
-                                               Foreground="{DynamicResource CyanAccentBrush}" HorizontalAlignment="Center" />
-                                    <Border Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource CyanAccentBrush}" BorderThickness="1"
-                                            CornerRadius="6" Padding="10,3">
-                                        <TextBlock Text="{Binding ThreatAssessment.ThreatLevelText}"
-                                                   FontFamily="{StaticResource MonoFont}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                    </Border>
+                                    <controls:ThreatBadge Text="{Binding ThreatAssessment.OverallText}" Tone="{Binding ThreatAssessment.OverallTone}" TextSize="14" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -624,10 +617,8 @@
                             <Border Classes="card" Margin="0,0,6,6">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="GALILEO OSNMA PROVENANCE" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" VerticalAlignment="Center" />
-                                        <Border DockPanel.Dock="Right" Background="{DynamicResource WarnBgBrush}" BorderBrush="{DynamicResource WarnBrush}" BorderThickness="1" CornerRadius="6" Padding="8,2">
-                                            <TextBlock Text="{Binding ThreatAssessment.OsnmaStatusText}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource WarnBrush}" />
-                                        </Border>
+                                        <TextBlock DockPanel.Dock="Left" Text="GALILEO OSNMA" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" VerticalAlignment="Center" />
+                                        <controls:ThreatBadge DockPanel.Dock="Right" Text="{Binding ThreatAssessment.OsnmaStatusText}" Tone="{Binding ThreatAssessment.OsnmaTone}" />
                                     </DockPanel>
                                     <TextBlock Text="{Binding ThreatAssessment.OsnmaDetails}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -636,10 +627,8 @@
                             <Border Classes="card" Margin="6,0,0,6">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="JAMMING &amp; RF INTERFERENCE" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource GoodBrush}" VerticalAlignment="Center" />
-                                        <Border DockPanel.Dock="Right" Background="{DynamicResource GoodBgBrush}" BorderBrush="{DynamicResource GoodBrush}" BorderThickness="1" CornerRadius="6" Padding="8,2">
-                                            <TextBlock Text="{Binding ThreatAssessment.JammingStatusText}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource GoodBrush}" />
-                                        </Border>
+                                        <TextBlock DockPanel.Dock="Left" Text="JAMMING &amp; RF INTERFERENCE" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" VerticalAlignment="Center" />
+                                        <controls:ThreatBadge DockPanel.Dock="Right" Text="{Binding ThreatAssessment.JammingStatusText}" Tone="{Binding ThreatAssessment.JammingTone}" />
                                     </DockPanel>
                                     <TextBlock Text="{Binding ThreatAssessment.JammingDetails}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -648,10 +637,8 @@
                             <Border Classes="card" Margin="0,6,6,0">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="SPOOFING / MEACONING DETECTION" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center" />
-                                        <Border DockPanel.Dock="Right" Background="{DynamicResource InfoBgBrush}" BorderBrush="{DynamicResource CyanAccentBrush}" BorderThickness="1" CornerRadius="6" Padding="8,2">
-                                            <TextBlock Text="{Binding ThreatAssessment.SpoofingStatusText}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource CyanAccentBrush}" />
-                                        </Border>
+                                        <TextBlock DockPanel.Dock="Left" Text="SPOOFING / MEACONING" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource CyanAccentBrush}" VerticalAlignment="Center" />
+                                        <controls:ThreatBadge DockPanel.Dock="Right" Text="{Binding ThreatAssessment.SpoofingStatusText}" Tone="{Binding ThreatAssessment.SpoofingTone}" />
                                     </DockPanel>
                                     <TextBlock Text="{Binding ThreatAssessment.SpoofingDetails}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -660,7 +647,7 @@
                             <Border Classes="card" Margin="6,6,0,0">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                                        <TextBlock DockPanel.Dock="Left" Text="DIFFERENTIAL DGPS / RTK INTEGRITY" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource ComputedBrush}" VerticalAlignment="Center" />
+                                        <TextBlock DockPanel.Dock="Left" Text="DIFFERENTIAL CORRECTIONS (DGPS / RTK)" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource ComputedBrush}" VerticalAlignment="Center" />
                                         <Border DockPanel.Dock="Right" Background="{DynamicResource InfoBgBrush}" BorderBrush="{DynamicResource ComputedBrush}" BorderThickness="1" CornerRadius="6" Padding="8,2">
                                             <TextBlock Text="{Binding ThreatAssessment.DgpsStatusText}" FontFamily="{StaticResource MonoFont}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ComputedBrush}" />
                                         </Border>
@@ -1250,9 +1237,8 @@
             <DockPanel LastChildFill="False">
                 <TextBlock DockPanel.Dock="Left" Text="TRISAT v2.4 · Linux Native (.NET 8 Avalonia · X11 / Wayland · BlueZ / TTY / gpsd)"
                            FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <TextBlock DockPanel.Dock="Right"
-                           Text="{Binding ThreatAssessment.OsnmaStatusText, StringFormat='OSNMA: {0}'}"
-                           FontFamily="{StaticResource MonoFont}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource WarnBrush}" />
+                <controls:ThreatBadge DockPanel.Dock="Right" TextSize="11"
+                                      Text="{Binding ThreatAssessment.OsnmaStatusText, StringFormat='OSNMA: {0}'}" Tone="{Binding ThreatAssessment.OsnmaTone}" />
             </DockPanel>
         </Border>
     </Grid>

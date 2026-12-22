@@ -114,26 +114,26 @@ public class RfMonitorTests
         Assert.Null(RtlTcpInterferenceMonitor.ParseHeader(new byte[12]));
     }
 
-    private static ThreatAssessment Assessment(string jamming = "NOMINAL") => new(
-        10, "LOW", "low", OsnmaReceptionStatus.NotAvailable, "", "", jamming, false, "Average C/N0 SNR: 40 dB-Hz.",
-        "LOW RISK", false, "", "", false, "", false);
+    private static ThreatAssessment Assessment(ThreatTone jamming = ThreatTone.Clear) => new(
+        OsnmaReceptionStatus.NotAvailable, ThreatTone.NotChecked, "", "", jamming, "NORMAL LEVELS", "Mean C/N0 of 40 dB-Hz.",
+        ThreatTone.NotChecked, "NOT CHECKED", "", false, "", "");
 
     [Fact]
     public void Overlay_RaisesJammingOnlyOnInterference()
     {
         var rf = RfMonitorSnapshot.Disconnected() with { IsConnected = true, Level = RfLevel.Interference, LevelDetail = "Wideband +7.0 dB" };
         var raised = RfThreatOverlay.Apply(Assessment(), rf);
-        Assert.True(raised.IsJammingRisk);
+        Assert.Equal(ThreatTone.Alert, raised.OverallTone);
+        Assert.Equal(ThreatTone.Alert, RfThreatOverlay.Apply(Assessment(ThreatTone.Simulated), rf).OverallTone);
         Assert.Equal("RF INTERFERENCE (RTL-SDR)", raised.JammingStatusText);
         Assert.Contains("RTL-SDR monitor: INTERFERENCE", raised.JammingDetails);
 
         var elevated = RfThreatOverlay.Apply(Assessment(), rf with { Level = RfLevel.Elevated });
-        Assert.False(elevated.IsJammingRisk);
+        Assert.Equal(ThreatTone.Caution, elevated.JammingTone);
         Assert.Contains("ELEVATED", elevated.JammingDetails);
 
         var plain = Assessment();
         Assert.Same(plain, RfThreatOverlay.Apply(plain, rf with { Level = RfLevel.Learning }));
-        Assert.Equal("JAMMING (SIMULATED)", RfThreatOverlay.Apply(Assessment("JAMMING (SIMULATED)"), rf).JammingStatusText);
     }
 
     /// <summary>End to end against a fake rtl_tcp server on localhost: header, configuration, streaming, log lines.</summary>

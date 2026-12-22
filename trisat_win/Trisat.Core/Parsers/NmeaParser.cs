@@ -3,7 +3,8 @@ using Trisat.Core.Models;
 
 namespace Trisat.Core.Parsers;
 
-public sealed record ParsedGst(string RmsError, string LatLonError);
+/// <summary>Error statistics (GST): RMS of the range residuals, and the standard deviation of latitude and longitude.</summary>
+public sealed record ParsedGst(string RmsError, string LatLonError, double? HorizontalErrorMeters);
 
 public sealed record ParsedGsa(double? Pdop, double? Hdop, double? Vdop);
 
@@ -137,18 +138,21 @@ public static class NmeaParser
         if (parts.Length < 8)
             return null;
 
+        // Field 2 is the RMS of the range residuals; field 3 is the semi-major axis of the error ellipse
         var rmsText = "N/A";
-        if (double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var rmsVal))
+        if (double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var rmsVal))
             rmsText = FormattableString.Invariant($"±{rmsVal:F2} m");
 
         var latLonText = "N/A";
+        double? horizontal = null;
         if (double.TryParse(parts[6], NumberStyles.Float, CultureInfo.InvariantCulture, out var latErr) &&
             double.TryParse(parts[7], NumberStyles.Float, CultureInfo.InvariantCulture, out var lonErr))
         {
             latLonText = FormattableString.Invariant($"Lat ±{latErr:F2}m, Lon ±{lonErr:F2}m");
+            horizontal = Math.Sqrt(latErr * latErr + lonErr * lonErr);
         }
 
-        return new ParsedGst(rmsText, latLonText);
+        return new ParsedGst(rmsText, latLonText, horizontal);
     }
 
     /// <summary>Parses $xxRMC. Speed is given in knots and returned in m/s; course is degrees true.</summary>

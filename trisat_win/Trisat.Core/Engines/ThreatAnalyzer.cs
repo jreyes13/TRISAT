@@ -5,9 +5,8 @@ using Trisat.Core.Services;
 namespace Trisat.Core.Engines;
 
 /// <summary>
-/// Evaluates real-time RF jamming, spoofing/meaconing risk, independent GST clock drift,
-/// DGPS integrity, and Galileo OSNMA live cryptographic / Bitwise verification status,
-/// with optional diagnostic threat simulation drills clearly labeled as simulated.
+/// Names the result of each check that the received data allows: signal levels, OSNMA and the Galileo time against the
+/// clock of this computer. Simulated attacks are labelled as simulated and never hide a real alert.
 /// </summary>
 public sealed class ThreatAnalyzer
 {
@@ -19,8 +18,9 @@ public sealed class ThreatAnalyzer
         string gstRmsError,
         string dgpsStationId,
         string dgpsAge,
-        ThreatSimulationFlags simulation)
-        => Evaluate(satellites, inavMessages, gstRmsError, dgpsStationId, dgpsAge, simulation, null, null, null);
+        ThreatSimulationFlags simulation,
+        SkySource sky = SkySource.Received)
+        => Evaluate(satellites, inavMessages, gstRmsError, dgpsStationId, dgpsAge, simulation, null, null, null, sky);
 
     public ThreatAssessment Evaluate(
         IReadOnlyList<SatelliteInfo> satellites,
@@ -31,74 +31,23 @@ public sealed class ThreatAnalyzer
         ThreatSimulationFlags simulation,
         OsnmaLiveSummary? liveOsnma,
         GstClockStatus? gstClock,
-        BitwiseSessionStats? bitwiseStats)
+        BitwiseSessionStats? bitwiseStats,
+        SkySource sky = SkySource.Received)
     {
-        int avgCno = satellites.Count == 0
-            ? 0
-            : (int)Math.Round(satellites.Average(s => s.Cno));
-
-        if (simulation.Jamming && avgCno > 0)
-            avgCno = Math.Max(12, avgCno - 22);
-
-        double baseScore;
-        if (satellites.Count == 0)
-            baseScore = 35.0;
-        else if (avgCno < 20)
-            baseScore = 85.0;
-        else if (avgCno < 30)
-            baseScore = 45.0;
-        else
-            baseScore = 5.0;
-
         bool realOsnmaTamper = liveOsnma?.Status == OsnmaReceptionStatus.TamperDetected
                                || bitwiseStats?.HasMismatch == true;
-        bool realTimeSpoof = gstClock?.IsTimeSpoofingSuspected == true;
-
-        if (realOsnmaTamper) baseScore += 40.0;
-        if (realTimeSpoof) baseScore += 35.0;
-
-        if (simulation.Jamming) baseScore = Math.Max(baseScore, 80.0);
-        if (simulation.Spoofing) baseScore += 30.0;
-        if (simulation.Meaconing) baseScore += 20.0;
-        if (simulation.MacTamper) baseScore += 35.0;
-
-        int score = (int)Math.Clamp(Math.Round(baseScore), 0, 100);
-        string levelText;
-        string severity;
-        if (score > 70)
-        {
-            levelText = simulation.AnyActive && !realOsnmaTamper && !realTimeSpoof
-                ? "CRITICAL THREAT (SIM)"
-                : "CRITICAL THREAT";
-            severity = "Critical";
-        }
-        else if (score > 30)
-        {
-            levelText = simulation.AnyActive && !realOsnmaTamper && !realTimeSpoof
-                ? "MODERATE RISK (SIM)"
-                : "MODERATE RISK";
-            severity = "Warning";
-        }
-        else
-        {
-            levelText = "NOMINAL / SAFE";
-            severity = "Nominal";
-        }
 
         // Card 1: OSNMA Live Provenance & Verification
         var osnmaStatus = liveOsnma?.Status ?? _osnmaEngine.GetReceptionStatus(inavMessages);
         if (bitwiseStats?.HasMismatch == true)
             osnmaStatus = OsnmaReceptionStatus.TamperDetected;
 
+        ThreatTone osnmaTone = ThreatTone.NotChecked;
         string osnmaStatusText;
         string osnmaDetails;
-        if (simulation.MacTamper)
+        if (osnmaStatus == OsnmaReceptionStatus.TamperDetected)
         {
-            osnmaStatusText = "SIMULATED MAC TAMPER";
-            osnmaDetails = "Simulated drill active: OSNMA HMAC-SHA-256 tag mismatch injected for diagnostic testing.";
-        }
-        else if (osnmaStatus == OsnmaReceptionStatus.TamperDetected)
-        {
+            osnmaTone = ThreatTone.Alert;
             osnmaStatusText = bitwiseStats?.HasMismatch == true
                 ? "BITWISE MISMATCH ALERT"
                 : "OSNMA TAMPER DETECTED";
@@ -106,8 +55,15 @@ public sealed class ThreatAnalyzer
                 ? mismatch.Reason
                 : (liveOsnma?.DetailText ?? "Cryptographic OSNMA tag or TESLA key verification failed.");
         }
+        else if (simulation.MacTamper)
+        {
+            osnmaTone = ThreatTone.Simulated;
+            osnmaStatusText = "SIMULATED MAC TAMPER";
+            osnmaDetails = "Simulated drill: a failed OSNMA tag is shown. The data received is not changed.";
+        }
         else if (osnmaStatus == OsnmaReceptionStatus.Authenticated && liveOsnma is not null)
         {
+            osnmaTone = ThreatTone.Clear;
             osnmaStatusText = liveOsnma.IsAssistedBootstrap
                 ? "AUTHENTICATED (ASSISTED)"
                 : "AUTHENTICATED (LIVE)";
@@ -132,76 +88,85 @@ public sealed class ThreatAnalyzer
                 : $"{inavMessages.Count} navigation frames captured. Load the public key files or connect Assisted OSNMA for live verification.";
         }
 
-        // Card 2: Jamming & RF Interference
-        bool isJamming = simulation.Jamming || (satellites.Count > 0 && avgCno < 25);
-        string jammingStatus = simulation.Jamming
-            ? "JAMMING (SIMULATED)"
-            : (isJamming ? "JAMMING RISK" : "NOMINAL");
-        string jammingDetails =
-            $"Average C/N0 SNR: {avgCno} dB-Hz across {satellites.Count} visible satellites. " +
-            (isJamming
-                ? "Elevated noise floor / depressed carrier-to-noise ratio detected."
-                : "Signal-to-noise levels within nominal operational margins.");
+        var (jammingTone, jammingStatus, jammingDetails) = Jamming(satellites, simulation, sky);
+        var (spoofingTone, spoofingStatus, spoofingDetails) = Spoofing(
+            realOsnmaTamper, osnmaTone == ThreatTone.Clear, simulation, sky, gstClock, bitwiseStats, gstRmsError);
 
-        // Card 3: Spoofing / Meaconing (now backed by real GST Time-Sync + Bitwise Cross-Check!)
-        bool isSpoofing = simulation.Spoofing || simulation.Meaconing || realTimeSpoof || realOsnmaTamper;
-        string spoofingStatus;
-        string spoofingDetails;
-        if (realOsnmaTamper)
-        {
-            spoofingStatus = "SPOOFING DETECTED (OSNMA)";
-            spoofingDetails = $"40-bit OSNMA mismatch or cryptographic failure detected. Pseudorange Residuals ($GPGST): {gstRmsError}.";
-        }
-        else if (realTimeSpoof && gstClock?.DriftSeconds is double drift)
-        {
-            spoofingStatus = "TIME-SPOOFING / MEACONING";
-            spoofingDetails = string.Create(
-                CultureInfo.InvariantCulture,
-                $"Receiver GST deviates by {drift:+0.0;-0.0;0.0}s from independent {gstClock.ClockSource} reference (threshold ±{GstClockService.StrictSpoofingDriftThresholdSeconds:F0}s). TESLA guard active.");
-        }
-        else if (simulation.Spoofing)
-        {
-            spoofingStatus = "SPOOFING (SIMULATED)";
-            spoofingDetails = $"Pseudorange Residuals ($GPGST): {gstRmsError}. Simulated coherent signal takeover anomaly active.";
-        }
-        else if (simulation.Meaconing)
-        {
-            spoofingStatus = "MEACONING (SIMULATED)";
-            spoofingDetails = $"Pseudorange Residuals ($GPGST): {gstRmsError}. Simulated replay delay anomaly active.";
-        }
-        else
-        {
-            spoofingStatus = "LOW RISK";
-            string gstInfo = gstClock is not null
-                ? $" | {gstClock.Summary}"
-                : string.Empty;
-            string bwInfo = bitwiseStats is { TotalChecked: > 0 }
-                ? $" | Bitwise OK: {bitwiseStats.MatchedCount}/{bitwiseStats.TotalChecked}"
-                : string.Empty;
-            spoofingDetails = $"Pseudorange Residuals ($GPGST): {gstRmsError}{gstInfo}{bwInfo}.";
-        }
-
-        // Card 4: Differential DGPS / RTK Integrity
+        // Differential corrections: what the receiver reports. It is not a check, so it does not count in the header.
         bool isDgps = !string.IsNullOrWhiteSpace(dgpsStationId) && dgpsStationId != "N/A";
-        string dgpsStatus = isDgps ? "CORRECTIONS ACTIVE" : "AUTONOMOUS";
-        string dgpsDetails = $"DGPS Station ID: {dgpsStationId} | Correction Age: {dgpsAge}.";
 
         return new ThreatAssessment(
-            ThreatScore: score,
-            ThreatLevelText: levelText,
-            ThreatSeverity: severity,
             OsnmaStatus: osnmaStatus,
+            OsnmaTone: osnmaTone,
             OsnmaStatusText: osnmaStatusText,
             OsnmaDetails: osnmaDetails,
+            JammingTone: jammingTone,
             JammingStatusText: jammingStatus,
-            IsJammingRisk: isJamming,
             JammingDetails: jammingDetails,
+            SpoofingTone: spoofingTone,
             SpoofingStatusText: spoofingStatus,
-            IsSpoofingRisk: isSpoofing,
             SpoofingDetails: spoofingDetails,
-            DgpsStatusText: dgpsStatus,
             IsDgpsActive: isDgps,
-            DgpsDetails: dgpsDetails,
-            HasActiveSimulation: simulation.AnyActive);
+            DgpsStatusText: isDgps ? "CORRECTIONS IN USE" : "NO CORRECTIONS",
+            DgpsDetails: $"As reported by the receiver. Station: {dgpsStationId} | Correction age: {dgpsAge}. The station is not checked.");
     }
+
+    /// <summary>Mean C/N0 (dB-Hz) of the satellites with signal below which the signals are called weak.</summary>
+    public const int WeakSignalCno = 25;
+
+    private static (ThreatTone, string, string) Jamming(
+        IReadOnlyList<SatelliteInfo> satellites, ThreatSimulationFlags simulation, SkySource sky)
+    {
+        var levels = satellites.Where(s => s.Cno > 0).Select(s => (double)s.Cno).ToList();
+        int mean = levels.Count == 0 ? 0 : (int)Math.Round(levels.Average());
+        if (simulation.Jamming)
+            return (ThreatTone.Simulated, "SIMULATED JAMMING", $"Simulation: the signal levels on screen are lowered by 22 dB, to a mean of {mean} dB-Hz.");
+        if (sky == SkySource.Simulated)
+            return (ThreatTone.Simulated, "SIMULATED", SimulatedData);
+        if (sky == SkySource.Predicted)
+            return (ThreatTone.NotChecked, "NOT CHECKED", "The sky shown is predicted from the orbits: these signal levels are estimates.");
+        if (levels.Count == 0)
+            return (ThreatTone.NotChecked, "NOT CHECKED", "No satellite signals received.");
+        string measured = $"Mean C/N0 of {mean} dB-Hz over {levels.Count} satellites with signal, as reported by the receiver.";
+        return mean < WeakSignalCno
+            ? (ThreatTone.Caution, "WEAK SIGNALS", $"{measured} Jamming does this, but so does being indoors or a covered antenna.")
+            : (ThreatTone.Clear, "NORMAL LEVELS", measured);
+    }
+
+    private static (ThreatTone, string, string) Spoofing(
+        bool osnmaFailed, bool osnmaAuthenticated, ThreatSimulationFlags simulation, SkySource sky,
+        GstClockStatus? clock, BitwiseSessionStats? bitwise, string gstRmsError)
+    {
+        string error = gstRmsError is "N/A" or "" ? string.Empty : $" Range error reported by the receiver (GST): {gstRmsError}.";
+        if (osnmaFailed)
+            return (ThreatTone.Alert, "OSNMA CHECK FAILED", $"The navigation data received did not pass the OSNMA check: do not trust the position.{error}");
+        if (clock is { IsTimeSpoofingSuspected: true, DriftSeconds: double drift })
+        {
+            string difference = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Galileo time from the receiver differs by {drift:+0.0;-0.0;0.0} s from the reference ({clock.ClockSource}); the limit is {GstClockService.StrictSpoofingDriftThresholdSeconds:F0} s.");
+            return clock.IsNetworkSynced
+                ? (ThreatTone.Alert, "TIME MISMATCH", $"{difference} The signals may be old or false.")
+                : (ThreatTone.Caution, "CLOCK MISMATCH", $"{difference} Either the clock of this computer is wrong or the signals are old or false: sync the clock to find out.");
+        }
+        if (simulation.Spoofing)
+            return (ThreatTone.Simulated, "SIMULATED SPOOFING", "Simulated drill: a spoofing alert is shown. The data received is not changed.");
+        if (simulation.Meaconing)
+            return (ThreatTone.Simulated, "SIMULATED MEACONING", "Simulated drill: a replay alert is shown. The data received is not changed.");
+        if (sky == SkySource.Simulated)
+            return (ThreatTone.Simulated, "SIMULATED", SimulatedData);
+
+        string time = clock?.DriftSeconds is double seconds
+            ? string.Create(CultureInfo.InvariantCulture, $" Galileo time agrees with the reference ({clock.ClockSource}) within {Math.Abs(seconds):F1} s; shorter delays than {GstClockService.StrictSpoofingDriftThresholdSeconds:F0} s would not be noticed.")
+            : " No Galileo time received to compare with the clock.";
+        string matches = bitwise is { TotalChecked: > 0 }
+            ? $" OSNMA fields equal to the reference server: {bitwise.MatchedCount} of {bitwise.TotalChecked}."
+            : string.Empty;
+        string rest = $"{time}{matches}{error} Signal levels, Doppler and satellite directions are not compared with the orbits.";
+        return osnmaAuthenticated
+            ? (ThreatTone.Clear, "NO SIGN FOUND", $"OSNMA verifies Galileo navigation data now. This protects those data, not the ranges or the other constellations.{rest}")
+            : (ThreatTone.NotChecked, "NOT CHECKED", $"No satellite is authenticated with OSNMA now, so false signals could go unnoticed.{rest}");
+    }
+
+    private const string SimulatedData = "The data comes from the simulated stream: no signal is being received.";
 }

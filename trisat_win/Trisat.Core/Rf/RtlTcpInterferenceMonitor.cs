@@ -229,10 +229,17 @@ public static class RfThreatOverlay
         {
             return assessment with
             {
-                IsJammingRisk = true,
-                JammingStatusText = assessment.JammingStatusText.Contains("SIMULATED", StringComparison.Ordinal)
-                    ? assessment.JammingStatusText
-                    : "RF INTERFERENCE (RTL-SDR)",
+                JammingTone = ThreatTone.Alert,
+                JammingStatusText = "RF INTERFERENCE (RTL-SDR)",
+                JammingDetails = assessment.JammingDetails + line
+            };
+        }
+        if (rf.Level == RfLevel.Elevated && assessment.JammingTone is (ThreatTone.Clear or ThreatTone.NotChecked))
+        {
+            return assessment with
+            {
+                JammingTone = ThreatTone.Caution,
+                JammingStatusText = "ELEVATED NOISE (RTL-SDR)",
                 JammingDetails = assessment.JammingDetails + line
             };
         }
