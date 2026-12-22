@@ -5,6 +5,11 @@ GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticate
 described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
 
 > **Status (verified on hardware):**
+> - **Threats tab corrected (2026-12-22):** earlier builds added unrelated checks into a "trust score". It could read
+>   *HIGH TRUST, cryptographically authenticated* with a failed OSNMA check or with nothing checked. There is no score
+>   now: each check gives its own result, *NOT CHECKED* without data, and a failed OSNMA check is always the main alert.
+>   The DOP was computed with a wrong formula (too optimistic), and clock values were made up when the phone gave none.
+>   Seen on the Pixel 9 emulator only. The strip that says whether the position is authenticated was never affected.
 > - **Predicted sky corrected (2026-12-22):** builds before this date drew the satellites in wrong places (typically 60 to
 >   90 degrees off) and with wrong numbers, and fell back to a made-up catalogue. It is now real SGP4 with the numbers
 >   receivers use: the median is 0.4 to 0.6 degrees from the angles a ZED-F9P reported in 8 logs. Checked with the shared cases in the tests; not yet looked at on a phone. OSNMA, the authenticated
@@ -126,7 +131,14 @@ and never feeds the position or the OSNMA status.
 5. *Threats* shows the RF card (level, spectrum, values). With no GNSS satellites the standby screen stays and the
    RF card appears above it. State changes go to the session log as `[RF]` lines.
 
-Not done yet on Android: an INTERFERENCE level does not raise the jamming threat card or change the trust score.
+An INTERFERENCE level turns the jamming result into an alert, and ELEVATED into a caution, in any mode (unit tests only).
+
+### Threats tab: what each result means
+
+- **Jamming:** the levels (*WEAK SIGNALS* below a mean of 24 dB-Hz), the receiver's gain if it reports it, and the RTL-SDR.
+- **Spoofing:** the OSNMA result, a mock location, and levels that are nearly equal or too high (*UNUSUAL LEVELS*, which
+  chance or a good antenna can also cause). Doppler and satellite directions are not compared with the orbits.
+- **Receiver clock:** *HIGH DRIFT* above 100 ns/s. An ordinary phone oscillator may exceed it: not yet checked on the S22.
 
 ## 4. Load the public key
 

@@ -79,7 +79,7 @@ Called *Dashboard* before 2026-12-20. From top to bottom:
 2. **Constellation Signal Matrix:**
    * Grid summary showing visible satellite count and average signal power ($C/N_0$) across Galileo, GPS, GLONASS, and BeiDou networks.
 3. **DOP Geometry Quality Card:**
-   * Displays HDOP, VDOP, PDOP, and 3D Geometry Quality indicator.
+   * HDOP, VDOP, PDOP and a quality label. With a receiver they are the values it sends (`GSA`, `GGA`); with the predicted sky they are computed from the satellites above 18° and the label starts with *PREDICTED*. "--" means that no source gives the value.
 4. **Embedded Geospatial Mini Map:**
    * Live interactive MapKit view displaying current GPS/Galileo position pin marked `GNSS LIVE`.
 
@@ -108,17 +108,21 @@ The **Signal Processing** tab provides a clean, desktop-fitted 2×2 view of all 
 ---
 
 ### 🛡️ Threat Analysis Tab
-1. **Interactive Attack Simulation Bar & Threat Score Gauge:**
-   * Real-time 0–100% Threat Risk Score with one-click interactive attack simulation buttons:
-     * **Nominal:** Clean multi-constellation RF spectrum and valid Galileo OSNMA v1.1 TESLA tags.
+1. **Attack Simulation Bar and overall result:**
+   * The label at the top is the most serious result of the cards below. One-click buttons simulate an attack, always labelled *SIMULATED*:
+     * **Nominal:** No simulated attack.
      * **Jamming:** Simulates broadband L1/E1/E6 noise floor injection (+18 dB AGC saturation), dropping $C/N_0$ by ~22 dB-Hz and degrading 3D fix geometry.
      * **Spoofing:** Simulates a coherent false-signal emitter with anomalously flat high $C/N_0$ (51–52 dB-Hz), spatial azimuth clustering, and $\pm 48.5\text{ m}$ `$GPGST` pseudorange residual divergence.
      * **Meaconing:** Simulates a delayed RF rebroadcast attack (+420 ns clock jump) with skyplot rotation and DGPS age lag.
      * **OSNMA Fail:** Simulates Galileo E1-B I/NAV navigation data manipulation with a forged 40-bit OSNMA MACK tag caught by HMAC-SHA-256 verification.
 2. **Embedded Spatial Skyplot & C/N0 Spectrum Bar Chart:**
    * Displays the live polar **Skyplot** and **Satellite $C/N_0$ Bar Chart** side-by-side inside Threat Analysis so you can visually inspect the spatial and spectral impact of each simulated attack in real time.
-3. **6 Diagnostic Security Cards:**
-   * **Galileo OSNMA Cryptographic Auth (v1.1)**, **Jamming & RF Interference**, **Spoofing / Coherent Emitter Detection**, **Meaconing / Replay Delay Monitor**, **Galileo E6-B HAS-UA & DIA Integrity**, and **Galileo EWSS-CAMF & WT44 Timing Service**.
+3. **Diagnostic Security Cards** (six on iOS and Mac; Android and Windows/Linux have fewer, and none for HAS or EWSS). A card says *NOT CHECKED* when it has no data, never that all is well:
+   * **Galileo OSNMA:** result of the verification on the device.
+   * **Jamming & RF Interference:** mean $C/N_0$ of the receiver (*WEAK SIGNALS* below 25 dB-Hz, 24 on Android, which being indoors also causes) and the RTL-SDR monitor if connected.
+   * **Spoofing:** failed OSNMA tags and the clock check. Signal levels, Doppler and satellite directions are not compared with the orbits.
+   * **Meaconing / Replay Delay:** Galileo time against the clock of the device; delays under 5 s are not noticed.
+   * **Galileo HAS** and **EWSS & Timing Service:** *NOT AVAILABLE*, the app does not decode them.
 
 ---
 

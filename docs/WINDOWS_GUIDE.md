@@ -5,6 +5,11 @@ u-blox ZED-F9P, load the public key and reach a **Galileo-only, OSNMA-authentica
 the Assisted OSNMA API are in [`trisat_win/README.md`](../trisat_win/README.md) and [`USER_MANUAL.md`](USER_MANUAL.md) §6.
 
 > **Status:**
+> - **Threats tab corrected (2026-12-22):** earlier builds showed an invented risk percentage, said *NOMINAL / SAFE* and
+>   *LOW RISK* when nothing had been checked, and judged the estimated levels of the predicted sky as if received. Each
+>   check now gives its own result, *NOT CHECKED* without data, and a failed OSNMA check is always the main alert. The
+>   range error was read from the wrong `GST` field, and the ring's accuracy now uses the latitude and longitude errors.
+>   Satellites of a silent receiver are dropped after 30 s. The app compiles on a Mac but was not run on Windows.
 > - **Predicted sky corrected (2026-12-22):** builds before this date drew the satellites in wrong places (typically 60 to
 >   90 degrees off) and with wrong numbers, and fell back to a made-up catalogue. It is now real SGP4 with the numbers
 >   receivers use: the median is 0.4 to 0.6 degrees from the angles a ZED-F9P reported in 8 logs. Checked with the shared cases in the tests; the app was built on a Mac, not run on Windows. OSNMA, the authenticated

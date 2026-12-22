@@ -5,6 +5,12 @@ a u-blox receiver, and how to reach a **Galileo-only, OSNMA-authenticated positi
 [`IPAD_IPHONE_GUIDE.md`](IPAD_IPHONE_GUIDE.md) and [`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md).
 
 > **Status:**
+> - **Threat cards corrected (2026-12-22):** the cards of the Threats tab reported checks that the app does not make
+>   (Doppler against the orbits, a clock within 15 ns, HAS corrections, emergency warnings) and an invented risk
+>   percentage. They now name only the checks made and say *NOT CHECKED* or *NOT AVAILABLE* otherwise.
+> - **DOP and error corrected (2026-12-22):** without a receiver, earlier builds showed made-up DOP values and a made-up
+>   error of ±0.22 m, and with a receiver the pseudorange error was read from the wrong `GST` field. The DOP is now
+>   computed from the predicted sky, and what no source gives is shown as "--". The authenticated position was never affected.
 > - **Predicted sky corrected (2026-12-22):** builds before this date drew the satellites in wrong places (typically 60 to
 >   90 degrees off) and with wrong numbers, and fell back to a made-up catalogue. It is now real SGP4 with the numbers
 >   receivers use: the median is 0.4 to 0.6 degrees from the angles a ZED-F9P reported in 8 logs. Checked with the shared cases in the tests; not looked at in the Mac app's window. OSNMA, the authenticated

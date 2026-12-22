@@ -19,6 +19,14 @@ Be clear about this before a field test (AGENTS.md rule 2):
 > receivers use: the median is 0.4 to 0.6 degrees from the angles a ZED-F9P reported in 8 logs. Checked in the iPhone simulator; not yet looked at on a device. OSNMA, the authenticated
 > position and the sky sent by a receiver were never affected.
 
+> **DOP and error corrected (2026-12-22):** without a receiver, earlier builds showed made-up DOP values and a made-up
+> error of ±0.22 m, and with a receiver the pseudorange error was read from the wrong `GST` field. The DOP is now
+> computed from the predicted sky, and what no source gives is shown as "--". The authenticated position was never affected.
+
+> **Threat cards corrected (2026-12-22):** the cards of the Threats tab reported checks that the app does not make
+> (Doppler against the orbits, a clock within 15 ns, HAS corrections, emergency warnings) and an invented risk
+> percentage. They now name only the checks made and say *NOT CHECKED* or *NOT AVAILABLE* otherwise.
+
 > **TestFlight builds (2026-12-21):** the TestFlight build configuration ships without the USB-C driver until Apple
 > grants the DriverKit entitlement (request `98BRG9AG33`). In those builds the iPad connects to the receiver through
 > the ESP32 over Bluetooth or Wi-Fi; the USB section says the driver is not included. Builds installed from Xcode

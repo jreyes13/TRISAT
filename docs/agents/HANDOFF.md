@@ -9,6 +9,35 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-22 · Claude Code · Threats on Android and Windows/Linux name only the checks made
+- **Changed:**
+  - **Android:** `TrustLevel`, `TrustSubScores` and the gauge are gone. `TrustScoringEngine` returns `ThreatFinding`s (jamming, spoofing, clock); the header shows the most serious one. A failed OSNMA check used to give "HIGH TRUST · Cryptographically authenticated". Signs with innocent causes (levels, AGC, drift) are cautions; a single constellation is no longer a threat. The RTL-SDR verdict now counts.
+  - **Android:** real DOP (`GeometryDop`) instead of a formula without clock or cross terms; missing clock drift, bias and AGC are "--" (they were 0, or made up: -12.4 ns/s, -45.2 ns).
+  - **Windows/Linux:** `ThreatAnalyzer` gives a `ThreatTone` per card, without a score. It knows if the sky is received, predicted or simulated (`SkySource`). Real failures come before drills. A time mismatch is an alert only against a network-synced clock. `ThreatBadge` colours the labels by result (jamming was always green, OSNMA on Linux always amber).
+  - **Windows/Linux:** GST RMS from field 2 (it was 3); the ring's accuracy comes from the latitude and longitude errors; satellites of a silent receiver are dropped after 30 s, and on starting or stopping the simulated stream.
+- **Verified:** Android 122 (2 skipped), .NET 99 + 10; the Windows app compiles, XAML included. Seen: Threats on the Pixel 9 emulator, and in the Linux app run on a Mac (no data, drill, simulated stream).
+- **Not verified:** any of it with a real receiver, on a phone, on Windows or on Linux; dropping a silent receiver has no automatic test.
+- **Follow-ups:** the 100 ns/s drift limit of Android may be too low for an ordinary phone oscillator and give a constant caution: check on the S22.
+
+### 2026-12-22 · Claude Code · Threat cards on iOS and Mac name only the checks made
+- **Changed (shared Swift code):**
+  - `ThreatFinding` (`ThreatAnalysisView.swift`) decides the text of the jamming, spoofing, meaconing, HAS and EWSS cards from real data: C/N0, RTL-SDR, OSNMA tags, and Galileo time against the device clock. Without data they say NOT CHECKED; HAS and EWSS say NOT AVAILABLE, as the app has no decoder for them (Settings said it had one).
+  - The invented "% RISK" is replaced by the most serious finding. Weak signals are a caution, not "JAMMING DETECTED"; a clock difference is a caution, not "SPOOFING DETECTED (OSNMA)".
+  - Failed OSNMA tags now raise the spoofing card, and a simulated attack does not hide them. Every simulated text says so.
+- **Verified:** Swift 31 (2 skipped) and Mac 7 tests pass, the clock check with a real capture included; the three Apple builds compile; the cards seen in the iPhone simulator with simulated data.
+- **Not verified:** with a receiver connected, on a device, or in the Mac app's window.
+- **Follow-ups:** the header of the app still names "E6 HAS-UA v2.0". Android and Windows/Linux: see the entry above.
+
+### 2026-12-22 · Claude Code · Computed DOP on iOS and Mac instead of made-up values
+- **Changed (shared Swift code):**
+  - The DOP of the predicted sky came from a table by number of satellites; it is now computed from their directions (`Sgp4OrbitPropagator.dop`, the definition of `GalileoPvtSolver`). The made-up errors (±0.22 m, ±0.25 m) and the start values are gone: "--" until a source gives them.
+  - The values are cleared when the mode, the simulated threat or the source changes, and when the receiver falls silent.
+  - The badge of the DOP card always said "EXCELLENT 3D"; it now follows the PDOP and says PREDICTED or SIMULATED when it is.
+  - The pseudorange error of a receiver was read from GST field 3 (semi-major axis); it is now the RMS, field 2.
+- **Verified:** Swift 29 (2 skipped) and Mac 7 tests pass, with a geometry solved by hand and the changes of source; the three Apple builds compile; the card seen in the iPhone simulator.
+- **Not verified:** with a receiver connected, on a device, or in the Mac app's window.
+- **Follow-ups:** mode 0 draws the sky of a default place (Madrid) until the device has a position.
+
 ### 2026-12-22 · Claude Code · Real SGP4 and satellite numbers for the predicted sky
 - **Changed:**
   - The iOS/Mac, Android and Windows/Linux apps called "SGP4" a formula that ignored the epoch of the TLE, moved the node with the slider, had no parallax, and used wrong satellite numbers. It is replaced by the deep-space SGP4 of satellite.js in Swift, Kotlin and C# (`Sgp4DeepSpace`), with number tables from the GSC (Galileo) and the orbital slots (GLONASS). Orbits outside GNSS and lines with a bad checksum are refused.
@@ -18,7 +47,7 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
   - `PvtCasesTest.anAmberFixIsNotTheFirstAuthenticatedPosition` (Android) read the log before the writer thread had closed it, and failed under load: it now waits.
 - **Verified:** Swift 27 (2 skipped), Mac 7, Android 123 (2 skipped), .NET 95 + 10, web 46 and the web build pass; iOS Simulator, both macOS targets and the Windows app compile. Against the angles a ZED-F9P reported in 8 logs (5839 samples): median 0.43 degrees Galileo, 0.51 GPS, 0.60 GLONASS, 0.46 BeiDou. Seen in the iPhone simulator, without and with a download.
 - **Not verified:** the new screens on a phone, iPad, Windows or Linux, or in the Mac app's window. GLONASS slots 1 and 13 are about 4 degrees off for an unknown reason, and the satellite the receiver hears in slot 23 is not in CelesTrak's `glo-ops` group.
-- **Follow-ups:** the DOP and position error shown in mode 0 on iOS are made-up values that depend on the satellite count; the website's list of OSNMA satellites (`OSNMA_PRNS`) is out of date. `trisat_ios/TRISAT.xcodeproj` lists its files one by one (only `trisat_mac` takes new shared files by itself), so the new Swift code went into existing files.
+- **Follow-ups:** the website's list of OSNMA satellites (`OSNMA_PRNS`) is out of date. `trisat_ios/TRISAT.xcodeproj` lists its files one by one (only `trisat_mac` takes new shared files by itself), so the new Swift code went into existing files.
 
 ### 2026-12-22 · Claude Code · Mac app rebuilt on the shared sources, with desktop features
 - **Changed:**
