@@ -11,7 +11,8 @@ export const LOCATION_PRESETS = [
   { name: 'Washington D.C. (USNO, USA)', lat: 38.9072, lon: -77.0369, alt: 72 }
 ];
 
-// Official Galileo GSAT to PRN Mapping (EUSPA)
+// Galileo SV ID by GSAT number: European GNSS Service Centre, constellation information, 2026-12-22.
+// The same tables are in TleDownloader.swift, GnssSatelliteNumbers.kt and GnssSatelliteNumbers.cs
 const GSAT_TO_PRN: Record<string, string> = {
   'GSAT0101': 'E11', 'GSAT0102': 'E12', 'GSAT0103': 'E19', 'GSAT0104': 'E20',
   'GSAT0201': 'E18', 'GSAT0202': 'E14', 'GSAT0203': 'E26', 'GSAT0204': 'E22',
@@ -20,8 +21,16 @@ const GSAT_TO_PRN: Record<string, string> = {
   'GSAT0213': 'E04', 'GSAT0214': 'E05', 'GSAT0215': 'E21', 'GSAT0216': 'E25',
   'GSAT0217': 'E27', 'GSAT0218': 'E31', 'GSAT0219': 'E36', 'GSAT0220': 'E13',
   'GSAT0221': 'E15', 'GSAT0222': 'E33', 'GSAT0223': 'E34', 'GSAT0224': 'E10',
-  'GSAT0225': 'E29', 'GSAT0226': 'E23', 'GSAT0227': 'E06', 'GSAT0228': 'E16',
-  'GSAT0229': 'E17'
+  'GSAT0225': 'E29', 'GSAT0226': 'E23', 'GSAT0227': 'E06', 'GSAT0232': 'E16',
+  'GSAT0233': 'E28', 'GSAT0234': 'E32'
+};
+
+// GLONASS orbital slot by satellite number. In December 2026 a ZED-F9P reported these slots within 1 degree of the
+// predicted satellite (1 and 13 within 5 degrees); 3 and 18 were not heard and come from the spacing inside the plane.
+// Spares without a slot (720 and 733 on 2026-12-22) are left out: they have no number.
+const GLONASS_SLOT: Record<string, number> = {
+  730: 1, 747: 2, 744: 3, 759: 4, 756: 5, 704: 6, 745: 7, 703: 8, 702: 9, 723: 10, 705: 11, 758: 12, 721: 13, 752: 14,
+  757: 15, 761: 16, 751: 17, 754: 18, 707: 19, 708: 20, 755: 21, 706: 22, 760: 24
 };
 
 // Known Galileo OSNMA capable satellites (~85% of active fleet)
@@ -72,9 +81,9 @@ function parseAllTles(): ParsedTle[] {
         prnNum = m ? parseInt(m[1]) : (i / 3 + 1);
         prn = `G${prnNum.toString().padStart(2, '0')}`;
       } else if (constel === 'glonass') {
-        const m = name.match(/\((\d+)\)/);
-        const slot = m ? parseInt(m[1]) : 0;
-        prnNum = slot > 700 ? (slot - 700) : (i / 3 + 1);
+        const slot = GLONASS_SLOT[name.match(/\((\d{3})K?\)/)?.[1] ?? ''];
+        if (!slot) continue;
+        prnNum = slot;
         prn = `R${prnNum.toString().padStart(2, '0')}`;
       } else if (constel === 'beidou') {
         const m = name.match(/\(([CB]\d+)\)/i);
