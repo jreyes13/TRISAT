@@ -140,6 +140,9 @@ class PvtCasesTest {
                 assertEquals(name, if (i < amber) null else last + order[amber].second, state.firstAuthenticatedFixAtMillis)
             }
             session.log.close()
+            // The writer thread finishes on its own after close()
+            val deadline = System.nanoTime() + 10_000_000_000L
+            while (session.log.file!!.readLines().none { it.startsWith("# session closed") } && System.nanoTime() < deadline) Thread.sleep(5)
             val log = session.log.file!!.readLines()
             val first = log.indexOfFirst { "FIRST fix from authenticated navigation data" in it }
             val green = log.indexOfFirst { "FIRST authenticated Galileo fix of the session" in it }
