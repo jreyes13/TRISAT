@@ -262,6 +262,19 @@ struct DashboardView: View {
                 .cornerRadius(8)
             }
 
+            if viewModel.isPredictedSky && viewModel.tleDownloader.parsedTles.isEmpty {
+                Button {
+                    Task {
+                        await viewModel.tleDownloader.fetchAllTleOrbits()
+                        viewModel.updateSatellites()
+                    }
+                } label: {
+                    Label(viewModel.tleDownloader.downloadStatusText, systemImage: "arrow.clockwise.icloud")
+                        .font(.tCaption2)
+                }
+                .disabled(viewModel.tleDownloader.isDownloading)
+            }
+
             SkyPlotView(satellites: viewModel.displayedSatellites, height: height)
                 .padding(.vertical, 2)
         }

@@ -113,7 +113,7 @@ struct MacMainView: View {
                     .foregroundColor(.secondary)
             }
             Spacer()
-            if viewModel.selectedMode == 2 && viewModel.skySourceLabel == "PREDICTED SKY" { predictedSkyMenu }
+            if viewModel.selectedMode == 2 && viewModel.isPredictedSky { predictedSkyMenu }
             Text(viewModel.skySourceLabel)
                 .font(.scaled(size: 9, weight: .bold, design: .monospaced))
                 .padding(.horizontal, 8)

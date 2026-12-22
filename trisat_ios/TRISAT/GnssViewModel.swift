@@ -186,11 +186,14 @@ class GnssViewModel: ObservableObject {
     private(set) lazy var logReplayer = SessionLogReplayer(viewModel: self)
     var sessionLogURL: URL { sessionLog.fileURL }
 
+    /// The sky comes from the element sets (TLE), not from a receiver or the simulator.
+    var isPredictedSky: Bool {
+        !isReplayActive && (selectedMode == 0 || (selectedMode == 2 && liveBridgeSatellites.isEmpty && !isSimulatedTelemetry))
+    }
+
     var skySourceLabel: String {
         if isReplayActive { return "REPLAYED LOG" }
-        if selectedMode == 0 || (selectedMode == 2 && liveBridgeSatellites.isEmpty && !isSimulatedTelemetry) {
-            return "PREDICTED SKY"
-        }
+        if isPredictedSky { return tleDownloader.parsedTles.isEmpty ? "NO TLE DATA" : "PREDICTED SKY" }
         if selectedMode == 2 && isSimulatedTelemetry {
             return "SIMULATED SKY"
         }
@@ -455,7 +458,7 @@ class GnssViewModel: ObservableObject {
             } else {
                 baseSats = Sgp4OrbitPropagator.propagateToSkyplot(
                     tles: tleDownloader.parsedTles,
-                    timeOffsetHours: timeOffsetHours,
+                    at: currentTime.addingTimeInterval(timeOffsetHours * 3600),
                     observerLocation: predictedSkyObserver ?? coord
                 )
             }
@@ -463,7 +466,7 @@ class GnssViewModel: ObservableObject {
             // Mode 0: Internal GNSS — Propagate real Keplerian orbits over user's actual physical coordinates
             baseSats = Sgp4OrbitPropagator.propagateToSkyplot(
                 tles: tleDownloader.parsedTles,
-                timeOffsetHours: Double(trackingTickCount) / 3600.0, // Natural Earth rotation
+                at: currentTime,
                 observerLocation: coord
             )
         }
@@ -625,7 +628,7 @@ class GnssViewModel: ObservableObject {
         let sats = displayedSatellites.filter { $0.constellation == constellation }
         guard !sats.isEmpty else { return "-- dB-Hz" }
         let avg = Double(sats.map { $0.cno }.reduce(0, +)) / Double(sats.count)
-        return String(format: "%.1f dB-Hz", avg)
+        return String(format: isPredictedSky ? "est. %.0f dB-Hz" : "%.1f dB-Hz", avg)
     }
     
     // MARK: - CoreLocation & Hardware Telemetry Bindings

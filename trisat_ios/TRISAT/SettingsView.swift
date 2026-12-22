@@ -178,12 +178,12 @@ struct SettingsView: View {
             SkyPlotView(satellites: viewModel.displayedSatellites, height: 210)
                 .padding(.vertical, 2)
 
-            // 24-Hour Keplerian Orbit Propagation Slider (±12h)
+            // 24-Hour SGP4 Orbit Propagation Slider (±12h)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Image(systemName: "clock.arrow.circlepath")
                         .foregroundColor(.cyan)
-                    Text("24h Time Scrubbing (Keplerian Orbit Offset):")
+                    Text("24h Time Scrubbing (SGP4 Orbit Offset):")
                         .font(.tCaption)
                         .fontWeight(.semibold)
                     Spacer()
@@ -216,7 +216,8 @@ struct SettingsView: View {
                         .font(.tCaption2)
                         .fontWeight(.bold)
                         .foregroundColor(.cyan)
-                    Text("Updated: \(viewModel.tleDownloader.formattedLastDownloadDate)")
+                    Text(["Downloaded: \(viewModel.tleDownloader.formattedLastDownloadDate)", viewModel.tleDownloader.orbitAgeText]
+                        .compactMap { $0 }.joined(separator: " · "))
                         .font(.scaled(size: 10))
                         .foregroundColor(.secondary)
                 }
