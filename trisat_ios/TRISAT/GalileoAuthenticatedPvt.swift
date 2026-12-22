@@ -730,7 +730,7 @@ final class GalileoPvtSolver {
         return (dx, inv)
     }
 
-    private static func invert4(_ a: [[Double]]) -> [[Double]]? {
+    static func invert4(_ a: [[Double]]) -> [[Double]]? {
         let n = 4
         var m = Array(repeating: Array(repeating: 0.0, count: 2 * n), count: n)
         for i in 0..<n {

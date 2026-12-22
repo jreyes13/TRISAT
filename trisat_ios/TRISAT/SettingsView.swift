@@ -767,10 +767,10 @@ struct SettingsView: View {
                     .font(.tCaption2)
                     .foregroundColor(.secondary)
                 Spacer()
-                Text("RS(255,32) SL1")
+                Text("Not available in this app")
                     .font(.tCaption2)
                     .fontWeight(.bold)
-                    .foregroundColor(.cyan)
+                    .foregroundColor(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -24,26 +24,26 @@ enum SimulatedThreatMode: String, CaseIterable, Identifiable {
 
     var badgeText: String {
         switch self {
-        case .nominal: return "NOMINAL / SAFE"
-        case .jamming: return "RF JAMMING ACTIVE"
-        case .spoofing: return "SPOOFING DETECTED"
-        case .meaconing: return "MEACONING REPLAY"
-        case .osnmaFailure: return "OSNMA MAC MISMATCH"
+        case .nominal: return "NO SIMULATION"
+        case .jamming: return "SIMULATED JAMMING"
+        case .spoofing: return "SIMULATED SPOOFING"
+        case .meaconing: return "SIMULATED MEACONING"
+        case .osnmaFailure: return "SIMULATED OSNMA FAILURE"
         }
     }
 
     var summaryDescription: String {
         switch self {
         case .nominal:
-            return "Clean multi-constellation RF spectrum, valid Galileo OSNMA v1.1 cryptographic tags, and nominal $GPGST pseudorange residuals."
+            return "No simulated attack. The cards below say what TRISAT checks with the data it receives, and what it does not check."
         case .jamming:
-            return "Broadband L1/E1/E6 noise floor injection (+18 dB AGC saturation): C/N0 drops by ~22 dB-Hz across visible satellites, degrading 3D fix geometry."
+            return "Simulation. Broadband L1/E1/E6 noise floor injection (+18 dB AGC saturation): C/N0 drops by ~22 dB-Hz across visible satellites, degrading 3D fix geometry."
         case .spoofing:
-            return "Coherent false-signal injection: unnaturally uniform high C/N0 (50–52 dB-Hz), synthetic azimuth clustering, and ±48.5 m $GPGST pseudorange residual divergence."
+            return "Simulation. Coherent false-signal injection: unnaturally uniform high C/N0 (50–52 dB-Hz), synthetic azimuth clustering, and ±48.5 m $GPGST pseudorange residual divergence."
         case .meaconing:
-            return "Delayed RF rebroadcast attack (+420 ns clock bias): spatial skyplot displacement, abnormal DGPS age drift, and pseudorange rate jump."
+            return "Simulation. Delayed RF rebroadcast attack (+420 ns clock bias): spatial skyplot displacement, abnormal DGPS age drift, and pseudorange rate jump."
         case .osnmaFailure:
-            return "Galileo E1-B I/NAV navigation data manipulation with forged 40-bit OSNMA MACK tag: caught immediately by HMAC-SHA-256 ADKD=0/4 verification."
+            return "Simulation. Galileo E1-B I/NAV navigation data manipulation with forged 40-bit OSNMA MACK tag: caught immediately by HMAC-SHA-256 ADKD=0/4 verification."
         }
     }
 }
@@ -65,7 +65,9 @@ class GnssViewModel: ObservableObject {
     @Published var messages: [GalileoINavMessage] = []
 
     // Mode: 0 = Internal GNSS (Real Location & Satellite Tracking), 1 = External BLE / USB / SDR Bridge, 2 = CelesTrak TLE Orbit Simulation
-    @Published var selectedMode: Int = 0
+    @Published var selectedMode: Int = 0 {
+        didSet { if selectedMode != oldValue { clearPrecisionMetrics() } }
+    }
     @Published var timeOffsetHours: Double = 0.0
 
     // Constellation Filters (All 4 Active by Default)
@@ -75,7 +77,9 @@ class GnssViewModel: ObservableObject {
     @Published var isBeidouEnabled: Bool = true
 
     // Interactive Threat Simulation Mode
-    @Published var simulatedThreatMode: SimulatedThreatMode = .nominal
+    @Published var simulatedThreatMode: SimulatedThreatMode = .nominal {
+        didSet { if simulatedThreatMode != oldValue { clearPrecisionMetrics() } }
+    }
 
     // Assisted OSNMA Client State (Open-Source HTTP JSON API)
     private let assistedOsnmaClient = AssistedOsnmaClient()
@@ -88,6 +92,8 @@ class GnssViewModel: ObservableObject {
     @Published var assistedOsnmaMaterial: AssistedOsnmaMaterial? = nil
     @Published var assistedOsnmaAuthStatus: OsnmaAuthStatus = .notAvailable
     @Published var isTimeSpoofingSuspected: Bool = false
+    /// Latest difference between the Galileo time received and the clock of this device; nil until a page carries it.
+    @Published var gstClockDifferenceSeconds: Double?
     @Published var bitwiseMatchedCount: Int = 0
     @Published var bitwiseMismatchCount: Int = 0
     @Published var lastBitwiseReason: String? = nil
@@ -145,13 +151,16 @@ class GnssViewModel: ObservableObject {
     // Differential & NMEA Telemetry Metrics
     @Published var fixTypeDesc: String = "3D Autonomous GNSS"
     @Published var numSatellitesInFix: Int = 0
-    @Published var hdopValue: String = "0.78"
-    @Published var pdopValue: String = "1.32"
-    @Published var vdopValue: String = "1.10"
+    // "--" until the receiver sends them (GSA, GGA, GST) or, for the DOP, until it is computed from the predicted sky
+    @Published var hdopValue: String = "--"
+    @Published var pdopValue: String = "--"
+    @Published var vdopValue: String = "--"
     @Published var dgpsAge: String = "N/A"
     @Published var dgpsStationId: String = "N/A"
-    @Published var gstRmsError: String = "±0.24 m"
-    @Published var gstLatLonErr: String = "Lat: ±0.12m | Lon: ±0.11m | Alt: ±0.22m"
+    @Published var gstRmsError: String = "--"
+    @Published var gstLatLonErr: String = "--"
+    /// The DOP values shown were computed from the predicted sky, not sent by a receiver.
+    private var isDopPredicted = false
 
     // Unified Authoritative Tracking Channel Table (Key: "Galileo_2", "GPS_8", etc.)
     @Published var displayedSatellites: [SatelliteInfo] = []
@@ -189,6 +198,28 @@ class GnssViewModel: ObservableObject {
     /// The sky comes from the element sets (TLE), not from a receiver or the simulator.
     var isPredictedSky: Bool {
         !isReplayActive && (selectedMode == 0 || (selectedMode == 2 && liveBridgeSatellites.isEmpty && !isSimulatedTelemetry))
+    }
+
+    /// Badge of the DOP card: where the values come from and how good the geometry is.
+    var dopQualityLabel: String {
+        if simulatedThreatMode == .jamming || simulatedThreatMode == .spoofing { return "DEGRADED GEOMETRY" }
+        if simulatedThreatMode != .nominal || (isSimulatedTelemetry && !isReplayActive) { return "SIMULATED" }
+        guard let pdop = Double(pdopValue), pdop > 0 else { return "NO DATA" }
+        let quality = pdop <= 2 ? "EXCELLENT" : pdop <= 5 ? "GOOD" : pdop <= PositionTrust.maxPdop ? "MODERATE" : "POOR"
+        return isDopPredicted ? "PREDICTED · \(quality)" : quality
+    }
+
+    /// Forgets the DOP and error values of the previous source, so they are not taken for those of the next one.
+    private func clearPrecisionMetrics() {
+        hdopValue = "--"
+        vdopValue = "--"
+        pdopValue = "--"
+        gstRmsError = "--"
+        gstLatLonErr = "--"
+        dgpsAge = "N/A"
+        dgpsStationId = "N/A"
+        lastGstAccuracy = nil
+        isDopPredicted = false
     }
 
     var skySourceLabel: String {
@@ -417,7 +448,9 @@ class GnssViewModel: ObservableObject {
                 // In Hardware/UDP modes, prune tracking channels not seen in last 25 seconds
                 if self.selectedMode == 1 || self.selectedMode == 2 {
                     let activeThreshold = self.currentTime.addingTimeInterval(-25.0)
+                    let hadSatellites = !self.satelliteStore.isEmpty
                     self.satelliteStore = self.satelliteStore.filter { $0.value.lastSeen > activeThreshold }
+                    if hadSatellites && self.satelliteStore.isEmpty { self.clearPrecisionMetrics() }
                     self.liveBridgeSatellites = self.satelliteStore.values.map { $0.info }
                     if self.liveBridgeSatellites.isEmpty {
                         self.hasExternalHardwareFix = false
@@ -430,10 +463,12 @@ class GnssViewModel: ObservableObject {
     }
 
     func resetHardwareTelemetry() {
+        clearPrecisionMetrics()
         satelliteStore.removeAll()
         isSimulatedTelemetry = false
         liveBridgeSatellites.removeAll()
         hasExternalHardwareFix = false
+        gstClockDifferenceSeconds = nil
         displayedSatellites.removeAll()
         updateSatellites()
     }
@@ -582,33 +617,37 @@ class GnssViewModel: ObservableObject {
         case .nominal:
             if selectedMode == 0 {
                 fixTypeDesc = hasAcquiredRealLocation ? "3D Device Position Fix (CoreLocation)" : "Acquiring 3D GNSS Fix..."
-                hdopValue = usedCount >= 12 ? "0.72" : (usedCount >= 6 ? "0.95" : "1.45")
-                vdopValue = usedCount >= 12 ? "1.08" : (usedCount >= 6 ? "1.38" : "1.95")
-                pdopValue = usedCount >= 12 ? "1.30" : (usedCount >= 6 ? "1.67" : "2.43")
-                gstRmsError = "±0.22 m"
-            } else if selectedMode == 2 && !hasExternalHardwareFix {
+            } else if isPredictedSky && !hasExternalHardwareFix {
                 fixTypeDesc = "CelesTrak SGP4 Orbit Simulation"
-                hdopValue = usedCount >= 12 ? "0.68" : (usedCount >= 6 ? "0.92" : "1.65")
-                vdopValue = usedCount >= 12 ? "1.02" : (usedCount >= 6 ? "1.35" : "2.10")
-                pdopValue = usedCount >= 12 ? "1.22" : (usedCount >= 6 ? "1.63" : "2.67")
-                gstRmsError = "±0.25 m"
+            }
+            if isPredictedSky && !hasExternalHardwareFix {
+                // Geometry of the satellites a receiver would use here; nothing was measured, so there is no error to show
+                clearPrecisionMetrics()
+                if let dop = Sgp4OrbitPropagator.dop(satellites.filter { $0.usedInFix }) {
+                    hdopValue = String(format: "%.2f", dop.hdop)
+                    vdopValue = String(format: "%.2f", dop.vdop)
+                    pdopValue = String(format: "%.2f", dop.pdop)
+                    isDopPredicted = true
+                }
+            } else if isDopPredicted {
+                clearPrecisionMetrics()
             }
         case .jamming:
-            fixTypeDesc = "DEGRADED — RF JAMMING (+18 dB Noise)"
+            fixTypeDesc = "SIMULATED — RF JAMMING (+18 dB Noise)"
             hdopValue = "4.85"
             vdopValue = "6.40"
             pdopValue = "8.03"
             gstRmsError = "19.40 m RMS (AGC Saturated)"
             gstLatLonErr = "Lat: ±14.2m | Lon: ±13.1m | Alt: ±28.5m"
         case .spoofing:
-            fixTypeDesc = "ALERT — COHERENT SPOOFING DETECTED"
+            fixTypeDesc = "SIMULATED — COHERENT SPOOFING"
             hdopValue = "3.20"
             vdopValue = "4.50"
             pdopValue = "5.52"
             gstRmsError = "48.50 m RMS (Outlier Rejected)"
             gstLatLonErr = "Lat: ±36.4m | Lon: ±32.1m | Alt: ±64.0m"
         case .meaconing:
-            fixTypeDesc = "WARNING — MEACONING DELAY (+420 ns)"
+            fixTypeDesc = "SIMULATED — MEACONING DELAY (+420 ns)"
             hdopValue = "2.45"
             vdopValue = "3.10"
             pdopValue = "3.95"
@@ -616,7 +655,7 @@ class GnssViewModel: ObservableObject {
             gstRmsError = "14.20 m RMS (Clock Jump +420ns)"
             gstLatLonErr = "Lat: ±9.8m | Lon: ±10.2m | Alt: ±18.4m"
         case .osnmaFailure:
-            fixTypeDesc = "ALERT — OSNMA CRYPTO MAC FAILURE"
+            fixTypeDesc = "SIMULATED — OSNMA MAC FAILURE"
             hdopValue = "0.78"
             vdopValue = "1.12"
             pdopValue = "1.36"
@@ -788,6 +827,7 @@ class GnssViewModel: ObservableObject {
     func parseGgaSentence(_ line: String) {
         let parts = line.components(separatedBy: ",")
         guard parts.count >= 10 else { return }
+        if isDopPredicted { clearPrecisionMetrics() }
 
         let fixQuality = parts[6]
         let numSats = Int(parts[7]) ?? 0
@@ -858,7 +898,7 @@ class GnssViewModel: ObservableObject {
         guard simulatedThreatMode == .nominal else { return }
         let parts = line.components(separatedBy: ",")
         if parts.count >= 8 {
-            let rms = parts[3]
+            let rms = parts[2] // field 3 is the semi-major axis of the error ellipse
             let latErr = parts[6]
             let lonErr = parts[7].components(separatedBy: "*")[0]
 
@@ -885,6 +925,7 @@ class GnssViewModel: ObservableObject {
 
     func parseGsaSentence(_ line: String) {
         guard simulatedThreatMode == .nominal else { return }
+        if isDopPredicted { clearPrecisionMetrics() }
         let parts = line.components(separatedBy: ",")
         if parts.count >= 17 {
             let pdop = parts[15]
@@ -977,6 +1018,7 @@ class GnssViewModel: ObservableObject {
                     let drift = abs(Double(gst.totalSeconds - netGst.totalSeconds))
                     DispatchQueue.main.async {
                         self.isTimeSpoofingSuspected = drift > 5.0
+                        self.gstClockDifferenceSeconds = drift
                         self.assistedGstBanner = String(format: "GST %@ | Δt(RX-Net): %.1fs%@", gst.formatted, drift, drift > 5.0 ? " [TIME-SPOOFING ALERT]" : " [SYNC OK]")
                     }
                 }

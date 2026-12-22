@@ -40,6 +40,22 @@ class Sgp4OrbitPropagator {
         }
     }
 
+    /// Dilution of precision from the directions of the satellites alone (unit weights, one receiver clock), with the
+    /// definition of `GalileoPvtSolver`. nil with fewer than four satellites or directions that cannot fix a position.
+    static func dop(_ satellites: [SatelliteInfo]) -> (pdop: Double, hdop: Double, vdop: Double)? {
+        guard satellites.count >= 4 else { return nil }
+        var n = Array(repeating: Array(repeating: 0.0, count: 4), count: 4)
+        for sat in satellites {
+            let el = sat.elevation * .pi / 180, az = sat.azimuth * .pi / 180
+            let row = [cos(el) * sin(az), cos(el) * cos(az), sin(el), 1.0]
+            for r in 0..<4 { for c in 0..<4 { n[r][c] += row[r] * row[c] } }
+        }
+        guard let q = GalileoPvtSolver.invert4(n) else { return nil }
+        let horizontal = q[0][0] + q[1][1], vertical = q[2][2]
+        guard horizontal > 0, vertical > 0, horizontal + vertical < 1e4 else { return nil }
+        return (sqrt(horizontal + vertical), sqrt(horizontal), sqrt(vertical))
+    }
+
     private static func kind(_ name: String) -> GnssConstellation? {
         switch name.uppercased() {
         case "GALILEO": return .galileo

@@ -431,7 +431,8 @@ struct DashboardView: View {
     }
 
     private var dopGeometrySection: some View {
-        let isDegraded = viewModel.simulatedThreatMode == .jamming || viewModel.simulatedThreatMode == .spoofing
+        let label = viewModel.dopQualityLabel
+        let isDegraded = label.hasPrefix("DEGRADED") || label.hasSuffix("MODERATE") || label.hasSuffix("POOR")
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "scope")
@@ -440,7 +441,7 @@ struct DashboardView: View {
                     .font(.tSubheadline)
                     .fontWeight(.bold)
                 Spacer()
-                Text(isDegraded ? "DEGRADED GEOMETRY" : "EXCELLENT 3D")
+                Text(label)
                     .font(.tCaption2)
                     .fontWeight(.bold)
                     .padding(.horizontal, 6)

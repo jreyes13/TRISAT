@@ -25,35 +25,17 @@ struct ThreatAnalysisView: View {
         return viewModel.isTelemetryActive || telemetryBridge.isSdrEngineRunning
     }
 
-    // Computed Real-Time Threat Score (0.0 to 100.0)
-    private var threatScore: Double {
-        switch viewModel.simulatedThreatMode {
-        case .nominal:
-            if viewModel.displayedSatellites.isEmpty { return 25.0 }
-            let avgCno = Double(viewModel.displayedSatellites.map { $0.cno }.reduce(0, +)) / Double(viewModel.displayedSatellites.count)
-            if avgCno < 22.0 { return 85.0 }
-            if avgCno < 30.0 { return 45.0 }
-            return 5.0
-        case .jamming:
-            return 88.0
-        case .spoofing:
-            return 94.0
-        case .meaconing:
-            return 76.0
-        case .osnmaFailure:
-            return 92.0
+    private var jamming: ThreatFinding { .jamming(viewModel, rf: rfMonitor.level, rfDetail: rfMonitor.levelDetail) }
+
+    private var overall: ThreatFinding {
+        var findings: [ThreatFinding] = [.spoofing(viewModel), jamming, .meaconing(viewModel)]
+        if viewModel.simulatedThreatMode == .osnmaFailure {
+            findings.append(ThreatFinding(status: viewModel.simulatedThreatMode.badgeText, tone: .simulated, details: ""))
         }
+        return .overall(findings)
     }
 
-    private var threatLevelColor: Color {
-        if threatScore > 70.0 { return .red }
-        if threatScore > 30.0 { return .orange }
-        return .green
-    }
-
-    private var threatLevelText: String {
-        viewModel.simulatedThreatMode.badgeText
-    }
+    private var threatLevelColor: Color { overall.tone.color }
 
     var body: some View {
         if !isTelemetryActive {
@@ -221,13 +203,9 @@ struct ThreatAnalysisView: View {
 
                 Spacer()
 
-                // Threat Risk Score Gauge
+                // Most serious finding of the cards below
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(Int(threatScore))% RISK")
-                        .font(.scaled(size: isWideLayout ? 20 : 16, weight: .bold, design: .monospaced))
-                        .foregroundColor(threatLevelColor)
-
-                    Text(threatLevelText)
+                    Text(overall.status)
                         .font(.scaled(size: 8.5, weight: .bold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2.5)
@@ -483,11 +461,13 @@ struct ThreatAnalysisView: View {
 
     private var snrProfileHint: String {
         switch viewModel.simulatedThreatMode {
-        case .nominal: return "NORMAL DISTRIBUTION (38–49 dB-Hz)"
-        case .jamming: return "SEVERE ATTENUATION (-22 dB SNR DROP)"
-        case .spoofing: return "ANOMALOUS FLAT POWER (51–52 dB-Hz)"
-        case .meaconing: return "MULTIPATH RIPPLE (+420ns REPLAY)"
-        case .osnmaFailure: return "NORMAL RF POWER / INVALID OSNMA TAG"
+        case .nominal:
+            if viewModel.isPredictedSky { return "ESTIMATED, NOT RECEIVED" }
+            return viewModel.isSimulatedTelemetry && !viewModel.isReplayActive ? "SIMULATED" : "REPORTED BY THE RECEIVER"
+        case .jamming: return "SIMULATED: SEVERE ATTENUATION (-22 dB SNR DROP)"
+        case .spoofing: return "SIMULATED: ANOMALOUS FLAT POWER (51–52 dB-Hz)"
+        case .meaconing: return "SIMULATED: MULTIPATH RIPPLE (+420ns REPLAY)"
+        case .osnmaFailure: return "SIMULATED: NORMAL RF POWER / INVALID OSNMA TAG"
         }
     }
 
@@ -614,103 +594,148 @@ struct ThreatAnalysisView: View {
         )
     }
 
-    // MARK: - Threat Card 2: Jamming & RF Interference Level
+    // MARK: - Threat Cards 2 to 6 (texts in `ThreatFinding`)
 
     private var jammingThreatCard: some View {
-        let avgCno = viewModel.displayedSatellites.isEmpty
-            ? 0
-            : viewModel.displayedSatellites.map { $0.cno }.reduce(0, +) / viewModel.displayedSatellites.count
-        let rfAlert = rfMonitor.level == .interference
-        let isJamming = viewModel.simulatedThreatMode == .jamming || (!viewModel.displayedSatellites.isEmpty && avgCno < 25) || rfAlert
-
-        var details = isJamming && !rfAlert
-            ? "CRITICAL: Average C/N0 dropped to \(avgCno) dB-Hz (+18 dB RF noise floor surge). Automatic Gain Control (AGC) saturated; \(viewModel.displayedSatellites.filter { !$0.usedInFix }.count) SVs lost tracking lock."
-            : "Average C/N0 SNR: \(avgCno) dB-Hz across \(viewModel.displayedSatellites.count) visible satellites."
-        if rfMonitor.isConnected {
-            details += " RTL-SDR monitor: \(rfMonitor.level.rawValue)" + (rfMonitor.levelDetail.isEmpty ? "." : " (\(rfMonitor.levelDetail)).")
-        }
-
-        return ThreatMetricCard(
-            title: "Jamming & RF Interference",
-            status: isJamming ? "JAMMING DETECTED" : "NOMINAL",
-            statusColor: isJamming ? .red : .green,
-            icon: "wifi.exclamationmark",
-            details: details
-        )
+        ThreatMetricCard(title: "Jamming & RF Interference", icon: "wifi.exclamationmark", finding: jamming)
     }
-
-    // MARK: - Threat Card 3: Spoofing Detection
 
     private var spoofingThreatCard: some View {
-        let realSpoofing = viewModel.bitwiseMismatchCount > 0 || viewModel.isTimeSpoofingSuspected
-        let isSpoofing = viewModel.simulatedThreatMode == .spoofing || realSpoofing
-        let details: String = {
-            if viewModel.bitwiseMismatchCount > 0 {
-                return "ALERT: Assisted OSNMA 40-bit mismatch detected (\(viewModel.bitwiseMismatchCount) frame(s)). \(viewModel.lastBitwiseReason ?? "")"
-            }
-            if viewModel.isTimeSpoofingSuspected {
-                return "ALERT: Receiver GST deviates >5s from independent Assisted OSNMA time reference (\(viewModel.assistedGstBanner))."
-            }
-            if viewModel.simulatedThreatMode == .spoofing {
-                return "CRITICAL: Coherent false-signal emitter detected! C/N0 variance collapsed (< 0.8 dB across SVs at 51 dB-Hz), azimuths clustered toward 45° NE, and $GPGST residuals spiked to \(viewModel.gstRmsError)."
-            }
-            return "Pseudorange Residuals ($GPGST): \(viewModel.gstRmsError). C/N0 elevation variance and Doppler rates match CelesTrak SGP4 orbital geometry."
-        }()
-
-        return ThreatMetricCard(
-            title: "Spoofing / Coherent Emitter Detection",
-            status: realSpoofing ? "SPOOFING DETECTED (OSNMA)" : (isSpoofing ? "SPOOFING ALERT" : "LOW RISK"),
-            statusColor: isSpoofing ? .red : .green,
-            icon: "exclamationmark.triangle.fill",
-            details: details
-        )
+        ThreatMetricCard(title: "Spoofing", icon: "exclamationmark.triangle.fill", finding: .spoofing(viewModel))
     }
-
-    // MARK: - Threat Card 4: Meaconing / Delayed Rebroadcast Analysis
 
     private var meaconingThreatCard: some View {
-        let isMeaconing = viewModel.simulatedThreatMode == .meaconing
-        let details = isMeaconing
-            ? "WARNING: Delayed RF replay (+420 ns clock jump) detected! Skyplot azimuths shifted by +25°, DGPS correction age lagged to \(viewModel.dgpsAge), and pseudorange residual jumped to \(viewModel.gstRmsError)."
-            : "Receiver clock bias and ephemeris Time-of-Week (TOW) synchronized within < 15 ns of Galileo System Time (GST). No rebroadcast delay detected."
-
-        return ThreatMetricCard(
-            title: "Meaconing / Replay Delay Monitor",
-            status: isMeaconing ? "MEACONING DETECTED" : "SYNCHRONIZED",
-            statusColor: isMeaconing ? .orange : .green,
-            icon: "clock.badge.exclamationmark.fill",
-            details: details
-        )
+        ThreatMetricCard(title: "Meaconing / Replay Delay", icon: "clock.badge.exclamationmark.fill", finding: .meaconing(viewModel))
     }
-
-    // MARK: - Threat Card 5: Galileo HAS-UA & DIA Integrity Monitor
 
     private var hasUaSecurityCard: some View {
-        let isDegraded = viewModel.simulatedThreatMode == .spoofing || viewModel.simulatedThreatMode == .jamming
-        return ThreatMetricCard(
-            title: "Galileo E6-B HAS-UA & DIA Integrity",
-            status: isDegraded ? "DIA FAULT EXCLUSION" : "SL1 PPP ACTIVE",
-            statusColor: isDegraded ? .orange : .green,
-            icon: "checkmark.shield.fill",
-            details: isDegraded
-                ? "Galileo HAS-UA v2.0 DIA Baarda w-test triggered outlier rejection (|w_i| = 9.84 > 3.29σ threshold). Faulty pseudoranges isolated from PPP state vector."
-                : "Galileo HAS-UA v2.0 | RS(255,32) GF(2^8) + MT1 Orbit/Clock/Bias (NTW→ECEF) | DIA Baarda w-test LOM (< 3.29σ) | NTCM-G 12-Coeff SF Ionosphere"
-        )
+        ThreatMetricCard(title: "Galileo HAS Integrity", icon: "checkmark.shield.fill", finding: .has)
     }
 
-    // MARK: - Threat Card 6: Galileo EWSS-CAMF & WT44 Timing Service Monitor
-
     private var ewssAndTimingCard: some View {
-        let isTimingAnomaly = viewModel.simulatedThreatMode == .meaconing || viewModel.simulatedThreatMode == .osnmaFailure
-        return ThreatMetricCard(
-            title: "Galileo EWSS-CAMF & WT44 Timing Service",
-            status: isTimingAnomaly ? "TSM ALERT" : "MONITORING",
-            statusColor: isTimingAnomaly ? .orange : .cyan,
-            icon: "bell.badge.waveform.fill",
-            details: isTimingAnomaly
-                ? "WT44 Timing Service Monitoring (TSM) flagged ADKD=4 GST-UTC timing integrity alert. Cross-checking E1-B I/NAV v2.2 WT16 RedCED & RS(118,58)."
-                : "EWSS 122-bit CAMF Geo-Fence: NO ACTIVE HAZARD | I/NAV v2.2 WT16 RedCED & WT17-20 RS(118,58) Active | WT44 TSM: TSL-1 (< 15 ns to UTC)"
-        )
+        ThreatMetricCard(title: "Galileo EWSS & Timing Service", icon: "bell.badge.waveform.fill", finding: .warnings)
+    }
+}
+
+// MARK: - What each threat card may say
+
+/// Result of one threat card. It names only checks that TRISAT makes: a check without data, or one that the app does not
+/// have, says so instead of reporting that all is well, and the simulated scenarios always say "simulated".
+struct ThreatFinding: Equatable {
+    enum Tone { case clear, notChecked, caution, alert, simulated }
+
+    let status: String
+    let tone: Tone
+    let details: String
+
+    /// Difference between Galileo time and the device clock from which the clocks are said to disagree.
+    static let maxClockDifference = 5.0
+    /// Mean C/N0 (dB-Hz) of the tracked satellites below which the signals are called weak.
+    static let weakSignalCno = 25
+
+    /// Why nothing is measured now, whatever the card: the sky is predicted or the receiver is the simulator.
+    private static func withoutSignals(_ vm: GnssViewModel) -> ThreatFinding? {
+        if vm.isPredictedSky {
+            return ThreatFinding(status: "NOT CHECKED", tone: .notChecked, details: "The sky shown is predicted from the orbits: no signal is being received.")
+        }
+        if vm.isSimulatedTelemetry && !vm.isReplayActive {
+            return ThreatFinding(status: "SIMULATED", tone: .simulated, details: "The data comes from the simulator: no signal is being received.")
+        }
+        return nil
+    }
+
+    private static func clockMismatch(_ vm: GnssViewModel) -> ThreatFinding? {
+        guard let difference = vm.gstClockDifferenceSeconds, difference > maxClockDifference else { return nil }
+        return ThreatFinding(status: "CLOCK MISMATCH", tone: .caution, details: String(format: "Galileo time differs by %.1f s from the clock of this device. Either this clock is wrong or the signals are old or false.", difference))
+    }
+
+    static func jamming(_ vm: GnssViewModel, rf: RtlSdrInterferenceMonitor.Level, rfDetail: String) -> ThreatFinding {
+        let monitor = rf == .off ? "" : " RTL-SDR monitor: \(rf.rawValue)" + (rfDetail.isEmpty ? "." : " (\(rfDetail)).")
+        if rf == .interference {
+            return ThreatFinding(status: "INTERFERENCE DETECTED", tone: .alert, details: "Measured in the radio band by the RTL-SDR." + monitor)
+        }
+        let levels = vm.displayedSatellites.map(\.cno).filter { $0 > 0 }
+        let mean = levels.isEmpty ? 0 : levels.reduce(0, +) / levels.count
+        if vm.simulatedThreatMode == .jamming {
+            return ThreatFinding(status: "SIMULATED JAMMING", tone: .simulated, details: "Simulation: the signal levels are lowered by 22 dB, to a mean of \(mean) dB-Hz." + monitor)
+        }
+        if let none = withoutSignals(vm) { return ThreatFinding(status: none.status, tone: none.tone, details: none.details + monitor) }
+        if vm.displayedSatellites.isEmpty {
+            return ThreatFinding(status: "NOT CHECKED", tone: .notChecked, details: "No satellites received." + monitor)
+        }
+        let measured = "Mean C/N0 of \(mean) dB-Hz over \(levels.count) satellites with signal, as reported by the receiver."
+        if mean < weakSignalCno {
+            return ThreatFinding(status: "WEAK SIGNALS", tone: .caution, details: "\(measured) Jamming does this, but so does being indoors or a covered antenna." + monitor)
+        }
+        return ThreatFinding(status: "NORMAL LEVELS", tone: .clear, details: measured + monitor)
+    }
+
+    static func spoofing(_ vm: GnssViewModel) -> ThreatFinding {
+        // A failed check of real signals is never hidden by a simulated scenario
+        let none = withoutSignals(vm)
+        if none == nil, vm.bitwiseMismatchCount > 0 {
+            return ThreatFinding(status: "SPOOFING SUSPECTED", tone: .alert, details: "\(vm.bitwiseMismatchCount) OSNMA frame(s) differ from the Assisted OSNMA reference. \(vm.lastBitwiseReason ?? "")")
+        }
+        let osnma = vm.osnmaLiveSummary
+        if none == nil, osnma.failedTags > 0 {
+            return ThreatFinding(status: "OSNMA CHECK FAILED", tone: .alert, details: "\(osnma.failedTags) OSNMA tag(s) did not match the navigation data received: do not trust the position.")
+        }
+        if vm.simulatedThreatMode == .spoofing {
+            return ThreatFinding(status: "SIMULATED SPOOFING", tone: .simulated, details: "Simulation: equal signal levels of 51 dB-Hz, satellites drawn towards one direction and an error of \(vm.gstRmsError).")
+        }
+        if let none { return none }
+        if let clock = clockMismatch(vm) { return clock }
+        let error = vm.gstRmsError == "--" ? "" : " Range error reported by the receiver (GST): \(vm.gstRmsError)."
+        let limits = " Signal levels, Doppler and satellite directions are not compared with the orbits."
+        if osnma.status == .authenticated {
+            return ThreatFinding(status: "NO SIGN FOUND", tone: .clear, details: "\(osnma.verifiedTags) OSNMA tags verified and none failed. This protects the Galileo navigation data, not the ranges or the other constellations.\(error)\(limits)")
+        }
+        return ThreatFinding(status: "NOT CHECKED", tone: .notChecked, details: "No satellite is authenticated with OSNMA now, so false signals would not be noticed.\(error)\(limits)")
+    }
+
+    static func meaconing(_ vm: GnssViewModel) -> ThreatFinding {
+        if vm.simulatedThreatMode == .meaconing {
+            return ThreatFinding(status: "SIMULATED MEACONING", tone: .simulated, details: "Simulation: satellites turned by 25 degrees, corrections \(vm.dgpsAge) old and an error of \(vm.gstRmsError).")
+        }
+        if let none = withoutSignals(vm) { return none }
+        if let clock = clockMismatch(vm) { return clock }
+        guard let difference = vm.gstClockDifferenceSeconds else {
+            return ThreatFinding(status: "NOT CHECKED", tone: .notChecked, details: "No Galileo time received to compare with the clock of this device.")
+        }
+        return ThreatFinding(status: "NO LARGE DELAY", tone: .clear, details: String(format: "Galileo time and the clock of this device agree within %.1f s. Signals repeated with a delay under %.0f s would not be noticed.", difference, maxClockDifference))
+    }
+
+    static let has = ThreatFinding(status: "NOT AVAILABLE", tone: .notChecked, details: "This app does not decode the Galileo High Accuracy Service (E6-B): it applies no HAS corrections and makes no integrity test with them.")
+    static let warnings = ThreatFinding(status: "NOT AVAILABLE", tone: .notChecked, details: "This app does not decode the Galileo emergency warnings (EWSS) or the timing service messages, so it cannot warn of them.")
+
+    /// Banner over the cards: the most serious finding.
+    static func overall(_ findings: [ThreatFinding]) -> ThreatFinding {
+        if let alert = findings.first(where: { $0.tone == .alert }) { return alert }
+        if let simulated = findings.first(where: { $0.tone == .simulated }) { return simulated }
+        if let caution = findings.first(where: { $0.tone == .caution }) { return caution }
+        if findings.contains(where: { $0.tone == .clear }) {
+            let unchecked = findings.contains { $0.tone == .notChecked }
+            return ThreatFinding(status: unchecked ? "NO ALERTS, NOT ALL CHECKED" : "NO ALERTS", tone: unchecked ? .notChecked : .clear, details: "")
+        }
+        return ThreatFinding(status: "NOT CHECKED", tone: .notChecked, details: "")
+    }
+}
+
+extension ThreatFinding.Tone {
+    var color: Color {
+        switch self {
+        case .clear: return .green
+        case .notChecked: return .gray
+        case .caution: return .orange
+        case .alert: return .red
+        case .simulated: return .cyan
+        }
+    }
+}
+
+extension ThreatMetricCard {
+    init(title: String, icon: String, finding: ThreatFinding) {
+        self.init(title: title, status: finding.status, statusColor: finding.tone.color, icon: icon, details: finding.details)
     }
 }
 
