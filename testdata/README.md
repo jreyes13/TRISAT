@@ -8,7 +8,7 @@ before the tests run.
 
 | Suite | How it finds the files |
 | :--- | :--- |
-| .NET Core (`trisat_win/Trisat.Core.Tests`, also run by `trisat_linux/TrisatLinux.sln`) | The `.csproj` copies `testdata/osnma/**` and `testdata/pvt/*.csv` next to the test assembly as `Fixtures/` |
+| .NET Core (`trisat_win/Trisat.Core.Tests`, also run by `trisat_linux/TrisatLinux.sln`) | The `.csproj` copies `testdata/osnma/**`, `testdata/pvt/*.csv` and `testdata/tle/*.csv` next to the test assembly as `Fixtures/` |
 | Android (`trisat_android/src/test`) | `../testdata` or `testdata`, whichever exists (Gradle runs from the module or the root) |
 | Web certifier (`trisat_web/tests/test_trajectory.py`) | `ROOT_DIR / "testdata" / "osnma"` |
 | iOS/iPadOS/macOS (`trisat_ios/Tests`) | From the path of the test source |
@@ -27,6 +27,8 @@ EUSPA; the same bytes are served by the website under `trisat_web/public/downloa
 | `osnma/s22_zedf9p_inav_e18_dummy_tags.csv` | ZED-F9P on a Samsung Galaxy S22 (TRISAT Android), 2026-12-15. E18 was out of service and broadcast dummy tags | `utc,svid,<29-byte Android I/NAV page hex>` | DSM-KROOT verified; 47 tags verified, 0 failed; E18 dummy tags are reported as dummy, never as tampering, and E18 is never authenticated |
 | `osnma/s22_zedf9p_e1b_inav_slowmac.csv` | ZED-F9P on the Galaxy S22 (TRISAT Android), 2026-12-17, 13 minutes | `arrival_unix_ms,svid,<29-byte Android I/NAV page hex>` | DSM-KROOT verified; 70 tags verified, 11 of them ADKD 12 (slow MAC, key of subframe S + 330 s), 0 failed |
 | `pvt/pvt_cases.csv` | **Synthetic** ranges from the real orbits of the slow-MAC capture, for a made-up receiver at 30 N, 40 E. Written by `pvt/make_pvt_cases.py`, which calculates the answers on its own, apart from the engines | `case,lat,lon,height_m,rcv_tow,gps_week,mode,svid:range_m+…,used,pdop,state,level,error_m` | 228 cases, 192 of them with one range pushed by 100 m. Every engine must give the same satellites, PDOP (±0.002), check result, colour and position error (±5 cm + 0.1 %). 68 green fixes are more than 100 m off, all with four or five satellites: they must carry the "no redundancy" or "limited check" notice |
+| `tle/tle_set.csv` | CelesTrak element sets of 2026-12-22 (groups `galileo`, `gps-ops`, `glo-ops`, `beidou`), with the number each satellite has in a receiver | `constellation,number,name,line1,line2`; no number for a spare | 126 satellites; every engine reads the same numbers and refuses a damaged set |
+| `tle/tle_cases.csv` | Answers of satellite.js 5.0.0, written by `tle/make_tle_cases.mjs`, for three made-up observers and times from 44 days before to 30 days after the sets | `catalog_number,unix_ms,lat_deg,lon_deg,height_m,teme_x_km,teme_y_km,teme_z_km,azimuth_deg,elevation_deg` | 378 cases; Swift, Kotlin and C# within 10 m and 0.0001 degrees |
 
 The numbers above are the web certifier's assertions; the .NET and Android suites assert the same lower bounds and
 statuses. When a verifier change moves one of them, update this table in the same change.
