@@ -20,5 +20,6 @@
     <!-- Shared captures (testdata/README.md, audit F38), copied next to the tests as Fixtures/ -->
     <None Include="..\..\testdata\osnma\**" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\testdata\pvt\*.csv" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\testdata\tle\*.csv" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

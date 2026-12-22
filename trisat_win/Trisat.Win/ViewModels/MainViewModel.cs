@@ -273,7 +273,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var list = DisplayedSatellites.Where(s => s.Constellation == c).ToList();
         return list.Count == 0
             ? "Avg C/N0: -- dB-Hz"
-            : FormattableString.Invariant($"Avg C/N0: {list.Average(s => s.Cno):F1} dB-Hz");
+            : IsPredictedSky
+                ? FormattableString.Invariant($"Est. C/N0: {list.Average(s => s.Cno):F0} dB-Hz")
+                : FormattableString.Invariant($"Avg C/N0: {list.Average(s => s.Cno):F1} dB-Hz");
     }
 
     public GnssPosition? EffectivePosition =>
@@ -303,13 +305,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsAwaitingLocation => SelectedMode != ReceiverMode.TleSimulation && _livePosition is null && _externalSatellites.Count == 0;
     public bool IsAwaitingTle => (SelectedMode != ReceiverMode.ExternalHardware || _externalSatellites.Count == 0) && _cachedTles.Count == 0;
 
+    /// <summary>The satellites shown come from the element sets (TLE), not from a receiver.</summary>
+    public bool IsPredictedSky => SelectedMode != ReceiverMode.ExternalHardware || _externalSatellites.Count == 0;
+
     public string SkySourceLabel
     {
         get
         {
             if (SelectedMode == ReceiverMode.ExternalHardware && _externalSatellites.Count > 0)
                 return _testGenerator.IsRunning ? "SIMULATED STREAM" : "EXTERNAL TELEMETRY";
-            return _cachedTles.Count > 0 ? "PREDICTED TLE SKY" : "STANDBY";
+            return _cachedTles.Count > 0 ? "PREDICTED TLE SKY" : "NO TLE DATA";
         }
     }
 
@@ -1189,7 +1194,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         int glo = _cachedTles.Count(t => t.Constellation == "GLONASS");
         int bds = _cachedTles.Count(t => t.Constellation == "BEIDOU");
 
-        TleStatusText = $"TLE Orbits Loaded ({_cachedTles.Count} Satellites)";
+        TleStatusText = $"TLE: {snapshot.Describe(DateTimeOffset.UtcNow)}";
         TleLastDownloadText = snapshot.DownloadedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         TleCountsSummary = $"Galileo: {gal} | GPS: {gps} | GLONASS: {glo} | BeiDou: {bds}";
     }
