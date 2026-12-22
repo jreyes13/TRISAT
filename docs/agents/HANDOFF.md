@@ -1067,6 +1067,9 @@ Template (newest first):
 - **Not verified:** no on-device USB test yet (Pixel + ZED-F9P); .NET tests not run (no `dotnet`); the bit-128 layout is confirmed against RTKLIB source, not yet against a live receiver.
 - **Follow-ups:** FTDI/CH340/CP210x support for SXblue on Android (e.g. `usb-serial-for-android`); ESP32 firmware still extracts the word type from bits 2..7; Linux/Windows `SerialService` do not filter Galileo `sigId` (E5b pages may reach the OSNMA path).
 
+### 2026-12-20 · Codex · hw: Integrate optional CRC-checked Galileo relay with port selection
+- Keep binary forwarding and port discovery. Relay original SFRBX words as GALINAV for E1-B and GALE5 for E5b-I. All 24 bridge tests passed. The Android parser recovered all 530 recorded E1-B payloads with reconstructed headers. Physical USB and Wi-Fi remain untested.
+
 ### 2026-12-03 · Claude Code · Review of Antigravity USB changes; bridge, reset and SFRBX fixes
 - **Changed:**
   - `CLAUDE.md`: restored the `@AGENTS.md` import (it had been dropped when the file was rewritten) and noted that the ESP32 1200 ms BLE pacing forwards only about 1 in 5 I/NAV pages. `AGENTS.md`: `.agent/plan.md` is tracked, not git-ignored; new rule 7 (entry files must keep pointing to `AGENTS.md`).

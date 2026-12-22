@@ -90,10 +90,15 @@ Used for direct USB-C connection between the SparkFun ZED-F9P board and a Mac or
   ```
   Requests NMEA GSV, GGA, RMC, GSA, GST, and `UBX-RXM-SFRBX` output on the connected USB port. The bridge forwards complete NMEA sentences and checksum-validated UBX packets to UDP port `9090` on localhost and the local network. Each UBX datagram starts with `RAW:`.
 
+* **Optional Galileo I/NAV relay:** Add `--emit-galinav` alongside `--port` and `--baud` for text-only consumers. Each nominal SFRBX v2 pair that passes CRC-24Q adds one UDP sentence. E1-B uses `$GALINAV,<svid>,<word_type>,<hex>*<checksum>` and E5b-I uses `$GALE5,GAL_E5B,<svid>,<word_type>,<hex>*<checksum>`. The 64 hex digits preserve all eight little-endian SFRBX words including padding. CRC checks transmission integrity only. The original `RAW:` stream remains available. Leave the option off for receivers already decoding binary frames to avoid duplicate ingestion. Tested with recorded or constructed input only.
+
 * **Test without a receiver:**
   ```bash
   python3 -m unittest discover -s trisat_hw/zed_f9p/tests -v
   ```
+  Tests include nominal E1-B page pairs from Annex A.6.3 and a published E5b-I example, wrapped in UBX for transport testing. [Galileo OSNMA Receiver Guidelines](https://www.gsc-europa.eu/sites/default/files/sites/all/files/Galileo-OSNMA-RX-Guidelines_in_force.pdf) · [NovAtel E5b-I example](https://docs.novatel.com/OEM7/Content/Logs/GALINAVRAWDATA.htm)
+
+* **Receiver follow-up:** With the receiver in open sky, run the bridge with `--emit-galinav`. Save the binary `RXM-SFRBX` stream and UDP datagrams from the same interval. Record the module variant and firmware, then compare SVID, signal ID and word type between the binary capture and the decoded output.
 
 * **Factory Restore:**
   ```bash

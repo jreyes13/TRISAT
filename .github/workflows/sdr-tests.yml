@@ -27,3 +27,7 @@ jobs:
         run: python -m pip install -r trisat_sdr/requirements.txt
       - name: Run SDR tests (with numpy and scipy)
         run: python -m unittest discover -s trisat_sdr/tests -v
+      - name: Install serial port dependency for bridge tests
+        run: python -m pip install pyserial==3.5
+      - name: Run ZED-F9P bridge tests
+        run: python -m unittest discover -s trisat_hw/zed_f9p/tests -v

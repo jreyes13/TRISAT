@@ -15,8 +15,10 @@ import sys
 
 if __package__:
     from .f9p_stream import F9pStream, build_ubx_msg
+    from .galileo_inav import decode_sfrbx
 else:
     from f9p_stream import F9pStream, build_ubx_msg
+    from galileo_inav import decode_sfrbx
 
 UDP_PORT = 9090
 MAX_UDP_PAYLOAD = 65_507
@@ -60,6 +62,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="TRISAT u-blox USB-to-UDP telemetry bridge")
     parser.add_argument("--port", help="Explicit serial port (e.g. COM5, /dev/ttyACM0, /dev/cu.usbmodem2101)")
     parser.add_argument("--baud", type=int, default=115200, help="Serial baud rate (default: 115200)")
+    parser.add_argument("--emit-galinav", action="store_true", help="Also relay CRC-checked Galileo E1-B and E5b-I words.")
     args = parser.parse_args(argv)
 
     port = find_f9p_port(args.port)
@@ -120,12 +123,19 @@ def main(argv=None):
                     print(f"[UBX-RAW] {hex_str}...")
                 sock.sendto(payload, ("127.0.0.1", UDP_PORT))
                 sock.sendto(payload, ("255.255.255.255", UDP_PORT))
+                if args.emit_galinav and frame.startswith(b"\xb5\x62\x02\x13"):
+                    page = decode_sfrbx(frame[6:-2])
+                    if page is not None:
+                        sentence = page.sentence()
+                        sock.sendto(sentence, ("127.0.0.1", UDP_PORT))
+                        sock.sendto(sentence, ("255.255.255.255", UDP_PORT))
 
     except KeyboardInterrupt:
         print("\n[+] Bridge stopped by user.")
     finally:
         ser.close()
         sock.close()
+
 
 if __name__ == "__main__":
     main()
