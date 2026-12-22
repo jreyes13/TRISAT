@@ -9,6 +9,7 @@ import com.example.myapplication.data.gnss.model.SatelliteDetail
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -104,7 +105,8 @@ class GnssEngineTest {
         )
 
         val measurementsData = GnssMeasurementsData(measurements = meas)
-        assertEquals(-2.0, measurementsData.averageAgcDb, 0.01)
+        assertEquals(-2.0, measurementsData.averageAgcDb!!, 0.01)
+        assertNull(GnssMeasurementsData().averageAgcDb)
     }
 
     @Test

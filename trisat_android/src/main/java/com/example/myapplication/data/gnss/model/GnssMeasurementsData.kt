@@ -15,11 +15,12 @@ data class GnssMeasurementsData(
     val hardwareClockDiscontinuityCount: Int
         get() = clockHardwareClockDiscontinuityCount
 
-    val averageAgcDb: Double
+    /** Null when the receiver does not report its gain. */
+    val averageAgcDb: Double?
         get() {
             val agcMeasurements = measurements.filter { it.hasAgc }
             return if (agcMeasurements.isNotEmpty()) {
                 agcMeasurements.map { it.automaticGainControlLevelDb }.average()
-            } else 0.0
+            } else null
         }
 }

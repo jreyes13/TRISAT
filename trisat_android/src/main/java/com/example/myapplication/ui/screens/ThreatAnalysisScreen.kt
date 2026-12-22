@@ -19,24 +19,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -47,8 +39,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -57,20 +47,18 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.window.core.layout.WindowWidthSizeClass
 import com.example.myapplication.data.gnss.engine.AssistedOsnmaUiState
+import com.example.myapplication.data.gnss.model.GeometryDop
 import com.example.myapplication.data.gnss.model.IntelligenceLogEntry
 import com.example.myapplication.data.gnss.model.OsnmaStatus
+import com.example.myapplication.data.gnss.model.ThreatFinding
 import com.example.myapplication.data.gnss.model.ThreatScenario
-import com.example.myapplication.data.gnss.model.TrustLevel
-import com.example.myapplication.data.gnss.model.TrustSubScores
 import com.example.myapplication.ui.components.StatusBadge
 import com.example.myapplication.ui.components.StatusLevel
-import com.example.myapplication.ui.components.TrustabilityGaugeMeter
 import com.example.myapplication.ui.theme.TRISATTheme
 import com.example.myapplication.ui.viewmodel.GnssViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.sqrt
 
 @Suppress("DEPRECATION")
 @Composable
@@ -107,9 +95,10 @@ fun ThreatAnalysisScreen(
         return
     }
 
-    val trustLevel = trustReport.trustLevel
-    val subScores = trustReport.subScores
-    val threats = trustReport.threatsDetected
+    val findings = com.example.myapplication.data.gnss.engine.TrustScoringEngine.withRfMonitor(
+        trustReport.findings, if (rfMonitor.isConnected) rfMonitor.level else com.example.myapplication.data.rf.RfLevel.OFF, rfMonitor.levelDetail
+    )
+    val overall = ThreatFinding.overall(findings)
     val osnmaStatus = trustReport.osnmaStatus
 
     val windowAdaptiveInfo = currentWindowAdaptiveInfo()
@@ -132,17 +121,20 @@ fun ThreatAnalysisScreen(
             ) {
                 item {
                     AntiSpoofingOverviewCard(
-                        trustLevel = trustLevel,
-                        threatCount = threats.size,
+                        overall = overall,
                         activeScenario = activeScenario,
                         onSelectScenario = { scenario -> gnssViewModel.selectThreatScenario(scenario) }
                     )
                 }
 
+                items(findings) { finding ->
+                    ThreatFindingCard(finding = finding)
+                }
+
                 item {
                     DopGeometryBreakdownCard(
-                        hdop = trustReport.estimatedHdop,
-                        vdop = trustReport.estimatedVdop
+                        dop = trustReport.dop,
+                        isSimulated = trustReport.isSimulated
                     )
                 }
 
@@ -168,9 +160,6 @@ fun ThreatAnalysisScreen(
                     )
                 }
 
-                item {
-                    SubScoresBreakdownCard(subScores = subScores)
-                }
             }
 
             // Right Pane: Live Threat Logs
@@ -182,7 +171,7 @@ fun ThreatAnalysisScreen(
             ) {
                 item {
                     Text(
-                        text = "Real-Time Intelligence Threat Feed (${trustReport.intelligenceLogs.size} Events)",
+                        text = "Check Log (${trustReport.intelligenceLogs.size} Events)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -204,27 +193,22 @@ fun ThreatAnalysisScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                TrustabilityGaugeCard(
-                    score = trustReport.overallScore,
-                    trustLevel = trustLevel
-                )
-            }
-
-            item {
                 AntiSpoofingOverviewCard(
-                    trustLevel = trustLevel,
-                    threatCount = threats.size,
+                    overall = overall,
                     activeScenario = activeScenario,
                     onSelectScenario = { scenario -> gnssViewModel.selectThreatScenario(scenario) }
                 )
+            }
+
+            items(findings) { finding ->
+                ThreatFindingCard(finding = finding)
             }
 
             item {
                 com.example.myapplication.ui.screens.EarthIntelligenceLocationCard(
                     location = locationData,
                     satelliteCount = gnssStatus.satelliteCount,
-                    constellationCount = gnssStatus.constellationCounts.size,
-                    trustLevel = trustLevel
+                    constellationCount = gnssStatus.constellationCounts.size
                 )
             }
 
@@ -238,21 +222,7 @@ fun ThreatAnalysisScreen(
 
             item {
                 Text(
-                    text = "Weighted Diagnostic Sub-Scores",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
-            }
-
-            item {
-                SubScoresBreakdownCard(subScores = subScores)
-            }
-
-            item {
-                Text(
-                    text = "DOP Geometry & Anti-Jamming Verification",
+                    text = "Satellite Geometry",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -262,8 +232,8 @@ fun ThreatAnalysisScreen(
 
             item {
                 DopGeometryBreakdownCard(
-                    hdop = trustReport.estimatedHdop,
-                    vdop = trustReport.estimatedVdop
+                    dop = trustReport.dop,
+                    isSimulated = trustReport.isSimulated
                 )
             }
 
@@ -291,7 +261,7 @@ fun ThreatAnalysisScreen(
 
             item {
                 Text(
-                    text = "Real-Time Threat Intelligence Event Logs",
+                    text = "Check Log",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -306,73 +276,31 @@ fun ThreatAnalysisScreen(
     }
 }
 
+private fun ThreatFinding.Tone.statusLevel(): StatusLevel = when (this) {
+    ThreatFinding.Tone.CLEAR -> StatusLevel.SECURE
+    ThreatFinding.Tone.CAUTION -> StatusLevel.WARNING
+    ThreatFinding.Tone.ALERT -> StatusLevel.ALERT
+    ThreatFinding.Tone.NOT_CHECKED, ThreatFinding.Tone.SIMULATED -> StatusLevel.INFO
+}
+
 @Composable
-fun TrustabilityGaugeCard(
-    score: Float,
-    trustLevel: TrustLevel
-) {
+fun ThreatFindingCard(finding: ThreatFinding) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = "Trustability Engine",
-                        tint = when (trustLevel) {
-                            TrustLevel.HIGH_TRUST -> MaterialTheme.colorScheme.tertiary
-                            TrustLevel.MEDIUM_TRUST -> MaterialTheme.colorScheme.secondary
-                            TrustLevel.LOW_TRUST -> MaterialTheme.colorScheme.error
-                        },
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Trustability Overview",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                StatusBadge(
-                    text = trustLevel.displayName,
-                    level = when (trustLevel) {
-                        TrustLevel.HIGH_TRUST -> StatusLevel.SECURE
-                        TrustLevel.MEDIUM_TRUST -> StatusLevel.WARNING
-                        TrustLevel.LOW_TRUST -> StatusLevel.ALERT
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            TrustabilityGaugeMeter(
-                score = score,
-                trustLevel = trustLevel
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = trustLevel.description,
+                text = finding.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            StatusBadge(text = finding.status, level = finding.tone.statusLevel())
+            Text(
+                text = finding.details,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -380,20 +308,17 @@ fun TrustabilityGaugeCard(
 
 @Composable
 fun AntiSpoofingOverviewCard(
-    trustLevel: TrustLevel,
-    threatCount: Int,
+    overall: ThreatFinding,
     activeScenario: ThreatScenario,
     onSelectScenario: (ThreatScenario) -> Unit
 ) {
+    val isAlert = overall.tone == ThreatFinding.Tone.ALERT
+    val textColor = if (isAlert) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = when (trustLevel) {
-                TrustLevel.HIGH_TRUST -> MaterialTheme.colorScheme.surfaceContainer
-                TrustLevel.MEDIUM_TRUST -> MaterialTheme.colorScheme.surfaceContainerHigh
-                TrustLevel.LOW_TRUST -> MaterialTheme.colorScheme.errorContainer
-            }
+            containerColor = if (isAlert) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer
         )
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
@@ -402,48 +327,45 @@ fun AntiSpoofingOverviewCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = if (trustLevel == TrustLevel.HIGH_TRUST) Icons.Rounded.GppGood else Icons.Rounded.GppBad,
+                    imageVector = when (overall.tone) {
+                        ThreatFinding.Tone.CLEAR -> Icons.Rounded.GppGood
+                        ThreatFinding.Tone.ALERT -> Icons.Rounded.GppBad
+                        ThreatFinding.Tone.CAUTION -> Icons.Rounded.Warning
+                        else -> Icons.Rounded.Shield
+                    },
                     contentDescription = null,
-                    tint = when (trustLevel) {
-                        TrustLevel.HIGH_TRUST -> MaterialTheme.colorScheme.tertiary
-                        TrustLevel.MEDIUM_TRUST -> MaterialTheme.colorScheme.secondary
-                        TrustLevel.LOW_TRUST -> MaterialTheme.colorScheme.onErrorContainer
+                    tint = when (overall.tone) {
+                        ThreatFinding.Tone.CLEAR -> MaterialTheme.colorScheme.tertiary
+                        ThreatFinding.Tone.ALERT -> MaterialTheme.colorScheme.onErrorContainer
+                        ThreatFinding.Tone.CAUTION -> MaterialTheme.colorScheme.secondary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     modifier = Modifier.size(38.dp)
                 )
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (threatCount == 0) "Anti-Spoofing Status: SECURE" else "Threat Detected ($threatCount Active)",
+                        text = overall.status,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (trustLevel == TrustLevel.LOW_TRUST) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+                        color = textColor
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (threatCount == 0) "No signal anomaly detected. This does not mean that the position is authenticated: see the strip at the top."
-                        else "Signal anomaly active in current environment.",
+                        text = "Most serious result of the checks below. It does not say whether the position is authenticated: see the Cockpit.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (trustLevel == TrustLevel.LOW_TRUST) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isAlert) textColor else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                StatusBadge(
-                    text = trustLevel.displayName,
-                    level = when (trustLevel) {
-                        TrustLevel.HIGH_TRUST -> StatusLevel.SECURE
-                        TrustLevel.MEDIUM_TRUST -> StatusLevel.WARNING
-                        TrustLevel.LOW_TRUST -> StatusLevel.ALERT
-                    }
-                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "Interactive Threat Injection Scenario:",
+                text = "Simulated scenario (simulation mode only):",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (trustLevel == TrustLevel.LOW_TRUST) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary
+                color = if (isAlert) textColor else MaterialTheme.colorScheme.primary
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -475,22 +397,24 @@ fun AntiSpoofingOverviewCard(
 
 @Composable
 fun DopGeometryBreakdownCard(
-    hdop: Float,
-    vdop: Float
+    dop: GeometryDop?,
+    isSimulated: Boolean
 ) {
-    val pdop = sqrt(hdop * hdop + vdop * vdop)
-    val geometryRating = when {
-        hdop <= 2.0f -> "EXCELLENT"
-        hdop <= 3.5f -> "GOOD"
-        hdop <= 5.0f -> "MODERATE"
+    val rating = when {
+        dop == null -> "NO DATA"
+        dop.hdop <= 2.0 -> "EXCELLENT"
+        dop.hdop <= 3.5 -> "GOOD"
+        dop.hdop <= 5.0 -> "MODERATE"
         else -> "POOR GEOMETRY"
     }
-
+    val geometryRating = if (isSimulated && dop != null) "SIMULATED · $rating" else rating
     val ratingLevel = when {
-        hdop <= 2.0f -> StatusLevel.SECURE
-        hdop <= 5.0f -> StatusLevel.WARNING
+        dop == null || isSimulated -> StatusLevel.INFO
+        dop.hdop <= 2.0 -> StatusLevel.SECURE
+        dop.hdop <= 5.0 -> StatusLevel.WARNING
         else -> StatusLevel.ALERT
     }
+    fun shown(value: Double?) = if (value == null) "--" else String.format(Locale.US, "%.2f", value)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -514,7 +438,7 @@ fun DopGeometryBreakdownCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Dilution of Precision (DOP) Geometry",
+                        text = "Dilution of Precision",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -534,8 +458,8 @@ fun DopGeometryBreakdownCard(
             ) {
                 DopMetricBox(
                     label = "HDOP (Horizontal)",
-                    value = String.format(Locale.US, "%.2f", hdop),
-                    status = if (hdop < 2.5) "Optimal Spread" else "Cluster Warning",
+                    value = shown(dop?.hdop),
+                    status = "Lower is better",
                     modifier = Modifier.weight(1f)
                 )
 
@@ -543,8 +467,8 @@ fun DopGeometryBreakdownCard(
 
                 DopMetricBox(
                     label = "VDOP (Vertical)",
-                    value = String.format(Locale.US, "%.2f", vdop),
-                    status = if (vdop < 3.0) "Vertical Fix Clear" else "High Uncertainty",
+                    value = shown(dop?.vdop),
+                    status = "Lower is better",
                     modifier = Modifier.weight(1f)
                 )
 
@@ -552,8 +476,8 @@ fun DopGeometryBreakdownCard(
 
                 DopMetricBox(
                     label = "PDOP (Position)",
-                    value = String.format(Locale.US, "%.2f", pdop),
-                    status = "Combined Geometry",
+                    value = shown(dop?.pdop),
+                    status = "Lower is better",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -738,68 +662,6 @@ fun AssistedOsnmaControlCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-    }
-}
-
-@Composable
-fun SubScoresBreakdownCard(subScores: TrustSubScores) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SubScoreBarRow(label = "Signal Power & C/N0 (25%)", score = subScores.signalAuthenticityScore)
-            SubScoreBarRow(label = "AGC & RF Interference (20%)", score = subScores.agcInterferenceScore)
-            SubScoreBarRow(label = "Multi-Constellation Diversity (15%)", score = subScores.constellationDiversityScore)
-            SubScoreBarRow(label = "Geometry & DOP (15%)", score = subScores.geometryDopScore)
-            SubScoreBarRow(label = "Clock Drift & Stability (10%)", score = subScores.clockStabilityScore)
-            SubScoreBarRow(label = "OSNMA Navigation Data, not position (15%)", score = subScores.osnmaAuthScore)
-        }
-    }
-}
-
-@Composable
-fun SubScoreBarRow(label: String, score: Float) {
-    val scoreClamped = score.coerceIn(0f, 100f)
-    val color = when {
-        scoreClamped >= 80f -> MaterialTheme.colorScheme.tertiary
-        scoreClamped >= 50f -> MaterialTheme.colorScheme.secondary
-        else -> MaterialTheme.colorScheme.error
-    }
-
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = "${scoreClamped.toInt()}%",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = color
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        LinearProgressIndicator(
-            progress = { scoreClamped / 100f },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp)),
-            color = color,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
     }
 }
 

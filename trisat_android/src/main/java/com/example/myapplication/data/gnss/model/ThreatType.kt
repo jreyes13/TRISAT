@@ -1,43 +1,32 @@
 package com.example.myapplication.data.gnss.model
 
+/** Warnings of the Dashboard. Except for the failed OSNMA check and the mock location, each has innocent causes too. */
 enum class ThreatType(
     val title: String,
-    val description: String,
-    val severity: String
+    val description: String
 ) {
     SPOOFING_SIMULATOR_DETECTED(
-        title = "Spoofing Simulator Signature",
-        description = "Unnatural uniform C/N0 power distribution or excessively elevated signal power across channels detected.",
-        severity = "HIGH"
+        title = "Unusual signal levels",
+        description = "The satellites arrive with nearly equal levels, or stronger than usual. A transmitter of false signals does this; so can chance with few satellites, or a high-gain antenna."
     ),
     RF_JAMMING_ELEVATED(
-        title = "RF Jamming Interference",
-        description = "Abnormally low Automatic Gain Control (AGC) level or sharp gain drop indicating strong in-band RF interference.",
-        severity = "HIGH"
+        title = "Receiver gain reduced",
+        description = "The receiver lowered its gain (AGC). Strong interference does this; so can other radio equipment nearby."
     ),
     CLOCK_DRIFT_ANOMALY(
-        title = "Clock Drift Instability",
-        description = "Excessive hardware clock drift rate or clock bias discontinuity jump detected.",
-        severity = "MEDIUM"
-    ),
-    CONSTELLATION_SPOOFING(
-        title = "Constellation Manipulation",
-        description = "Single constellation dependency or unnatural constellation power imbalance observed.",
-        severity = "MEDIUM"
+        title = "Clock drift above the limit",
+        description = "The receiver clock drifts by more than 100 ns/s. False signals can cause it, but an ordinary phone oscillator can drift this much too."
     ),
     UNAUTHENTICATED_SIGNAL(
-        title = "Unauthenticated Galileo OSNMA",
-        description = "Galileo OSNMA cryptographic signature validation state unverified or signature mismatch.",
-        severity = "MEDIUM"
+        title = "Galileo OSNMA check failed",
+        description = "The navigation data received did not pass the OSNMA check. Do not trust the position."
     ),
     LOCATION_MOCK_DETECTED(
-        title = "System Mock Location Provider",
-        description = "Device position stream supplied by mock location provider or spoofed coordinate injection.",
-        severity = "HIGH"
+        title = "Mock location",
+        description = "Android reports that another app supplies the position. It does not come from the receiver."
     ),
     POOR_GEOMETRY_WARNING(
-        title = "Satellite Geometry Degradation",
-        description = "High Geometric/Horizontal Dilution of Precision (DOP > 5.0) or satellite clustering detected.",
-        severity = "LOW"
+        title = "Poor satellite geometry",
+        description = "HDOP above 5: the satellites are close together in the sky, so the position is less precise."
     )
 }

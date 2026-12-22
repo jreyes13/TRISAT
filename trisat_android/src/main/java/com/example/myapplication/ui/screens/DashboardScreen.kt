@@ -72,12 +72,9 @@ import com.example.myapplication.data.gnss.model.GnssReceiverMode
 import com.example.myapplication.data.gnss.model.LocationData
 import com.example.myapplication.data.gnss.model.ThreatScenario
 import com.example.myapplication.data.gnss.model.ThreatType
-import com.example.myapplication.data.gnss.model.TrustLevel
-import com.example.myapplication.data.gnss.model.TrustSubScores
 import com.example.myapplication.ui.components.LocationPermissionHandler
 import com.example.myapplication.ui.components.StatusBadge
 import com.example.myapplication.ui.components.StatusLevel
-import com.example.myapplication.ui.components.TrustabilityGaugeMeter
 import com.example.myapplication.ui.theme.TRISATTheme
 import com.example.myapplication.ui.viewmodel.GnssViewModel
 import androidx.compose.material3.Slider
@@ -111,7 +108,6 @@ fun DashboardScreen(
         inavMessages.filter { it.isGalileoInav }.map { it.svid }.toSet()
     }
 
-    val trustLevel = trustReport.trustLevel
     val (positionTrust, authenticationLights) = com.example.myapplication.ui.components.rememberAuthentication(
         liveOsnma, isMockMode || gnssStatus.isMock, locationData,
         galileoInFix = gnssStatus.satellites
@@ -211,11 +207,11 @@ fun DashboardScreen(
             }
         }
 
-        // 2. Active Threats Banner / Alert Cards
+        // 2. Warnings of the checks
         if (trustReport.threatsDetected.isNotEmpty()) {
             item {
                 Text(
-                    text = "Active Threats Detected (${trustReport.threatsDetected.size})",
+                    text = (if (trustReport.isSimulated) "Simulated Warnings" else "Warnings") + " (${trustReport.threatsDetected.size})",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(start = 4.dp)

@@ -3,214 +3,185 @@ package com.example.myapplication
 import com.example.myapplication.data.gnss.engine.TrustScoringEngine
 import com.example.myapplication.data.gnss.mock.MockGnssGenerator
 import com.example.myapplication.data.gnss.model.ConstellationType
+import com.example.myapplication.data.gnss.model.GeometryDop
 import com.example.myapplication.data.gnss.model.GnssMeasurementDetail
 import com.example.myapplication.data.gnss.model.GnssMeasurementsData
 import com.example.myapplication.data.gnss.model.GnssStatusData
 import com.example.myapplication.data.gnss.model.LocationData
 import com.example.myapplication.data.gnss.model.OsnmaStatus
 import com.example.myapplication.data.gnss.model.SatelliteDetail
+import com.example.myapplication.data.gnss.model.ThreatFinding
+import com.example.myapplication.data.gnss.model.ThreatFinding.Tone
 import com.example.myapplication.data.gnss.model.ThreatScenario
 import com.example.myapplication.data.gnss.model.ThreatType
-import com.example.myapplication.data.gnss.model.TrustLevel
+import com.example.myapplication.data.gnss.model.TrustReport
+import com.example.myapplication.data.rf.RfLevel
+import kotlin.math.sqrt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrustScoringEngineTest {
 
     private val engine = TrustScoringEngine()
-    private val generator = MockGnssGenerator()
 
-    @Test
-    fun testNominalSignalTrustScoring() = runBlocking {
-        generator.setScenario(ThreatScenario.NOMINAL)
-        val status = generator.createGnssStatusFlow().first()
-        val measurements = generator.createGnssMeasurementsFlow().first()
-        val location = generator.createLocationFlow().first()
-
-        val report = engine.evaluateTrust(status, measurements, location)
-
-        assertNotNull(report)
-        assertEquals(TrustLevel.HIGH_TRUST, report.trustLevel)
-        assertTrue("Overall score should be >= 80%", report.overallScore >= 80f)
-        assertTrue("No threats should be detected in nominal scenario", report.threatsDetected.isEmpty())
-        assertTrue("Active warnings should be empty", report.activeThreatWarnings.isEmpty())
-        assertEquals(OsnmaStatus.SIMULATED, report.osnmaStatus)
-        assertEquals(
-            OsnmaStatus.NOT_AVAILABLE,
-            engine.evaluateTrust(status.copy(isMock = false), measurements, location.copy(isMock = false)).osnmaStatus
+    private fun simulated(scenario: ThreatScenario, osnma: OsnmaStatus? = null): TrustReport = runBlocking {
+        val generator = MockGnssGenerator().apply { setScenario(scenario) }
+        engine.evaluateTrust(
+            generator.createGnssStatusFlow().first(),
+            generator.createGnssMeasurementsFlow().first(),
+            generator.createLocationFlow().first(),
+            osnma
         )
-        assertTrue("Intelligence logs should be generated", report.intelligenceLogs.isNotEmpty())
+    }
+
+    private fun sat(id: Int, cn0: Float, el: Float, az: Float, used: Boolean = true, type: ConstellationType = ConstellationType.GPS) =
+        SatelliteDetail(svid = id, constellation = type, cn0DbHz = cn0, elevationDegrees = el, azimuthDegrees = az, usedInFix = used)
+
+    /** A received sky with ordinary levels. */
+    private val sky = listOf(
+        sat(1, 45f, 75f, 45f), sat(2, 38f, 30f, 135f),
+        sat(3, 42f, 40f, 225f, type = ConstellationType.GALILEO), sat(4, 35f, 50f, 315f, type = ConstellationType.BEIDOU)
+    )
+
+    private fun received(
+        sats: List<SatelliteDetail> = sky, osnma: OsnmaStatus? = null, agc: Double? = null, drift: Double? = null, location: LocationData = LocationData()
+    ) = engine.evaluateTrust(
+        GnssStatusData(satellites = sats),
+        GnssMeasurementsData(
+            driftNanosPerSecond = drift,
+            measurements = sats.map {
+                GnssMeasurementDetail(
+                    svid = it.svid, constellation = it.constellation, state = 0, receivedSvTimeNanos = 1L, cn0DbHz = it.cn0DbHz.toDouble(),
+                    automaticGainControlLevelDb = agc ?: 0.0, hasAgc = agc != null
+                )
+            }
+        ),
+        location, osnma
+    )
+
+    private fun TrustReport.finding(title: String) = findings.single { it.title.startsWith(title) }
+
+    @Test
+    fun failedOsnmaIsAlwaysTheOverallAlert() {
+        val report = received(osnma = OsnmaStatus.FAILED, agc = -1.0, drift = 10.0)
+        assertEquals("OSNMA CHECK FAILED", report.overall.status)
+        assertEquals(Tone.ALERT, report.overall.tone)
+        assertTrue(ThreatType.UNAUTHENTICATED_SIGNAL in report.threatsDetected)
+        assertEquals("ALERT", report.intelligenceLogs.single { it.tag == "ENGINE_EVAL" }.severity)
+        // Neither unusual levels nor a mock location hide it
+        assertEquals("OSNMA CHECK FAILED", received(sky.map { it.copy(cn0DbHz = 53f) }, OsnmaStatus.FAILED, location = LocationData(isMock = true)).overall.status)
     }
 
     @Test
-    fun testSpoofingSimulatorDetection() = runBlocking {
-        generator.setScenario(ThreatScenario.SPOOFING_SIMULATOR)
-        val status = generator.createGnssStatusFlow().first()
-        val measurements = generator.createGnssMeasurementsFlow().first()
-        val location = generator.createLocationFlow().first()
+    fun missingDataIsNotCheckedNeverGood() {
+        val nothing = received(emptyList())
+        assertTrue(nothing.findings.all { it.tone == Tone.NOT_CHECKED })
+        assertEquals("NOT CHECKED", nothing.overall.status)
+        assertNull(nothing.dop)
 
-        val report = engine.evaluateTrust(status, measurements, location)
-
-        assertNotNull(report)
-        assertTrue("Should detect spoofing simulator threat", report.threatsDetected.contains(ThreatType.SPOOFING_SIMULATOR_DETECTED))
-        assertTrue("Overall score should be reduced (< 65%)", report.overallScore < 65f)
-        assertTrue("Signal authenticity subscore should drop", report.subScores.signalAuthenticityScore < 50f)
-        assertTrue("Active warnings should mention spoofing", report.activeThreatWarnings.any { it.contains("uniform C/N0", ignoreCase = true) || it.contains("high C/N0", ignoreCase = true) })
-    }
-
-    @Test
-    fun testRfJammingDetection() = runBlocking {
-        generator.setScenario(ThreatScenario.RF_JAMMING)
-        val status = generator.createGnssStatusFlow().first()
-        val measurements = generator.createGnssMeasurementsFlow().first()
-        val location = generator.createLocationFlow().first()
-
-        val report = engine.evaluateTrust(status, measurements, location)
-
-        assertNotNull(report)
-        assertTrue("Should detect RF jamming threat", report.threatsDetected.contains(ThreatType.RF_JAMMING_ELEVATED))
-        assertTrue("AGC subscore should drop under jamming", report.subScores.agcInterferenceScore < 50f)
-        assertTrue("Warnings should mention AGC or RF interference", report.activeThreatWarnings.any { it.contains("AGC", ignoreCase = true) || it.contains("Interference", ignoreCase = true) })
-    }
-
-    @Test
-    fun testClockDriftAnomalyDetection() = runBlocking {
-        generator.setScenario(ThreatScenario.CLOCK_DRIFT_ATTACK)
-        val status = generator.createGnssStatusFlow().first()
-        val measurements = generator.createGnssMeasurementsFlow().first()
-        val location = generator.createLocationFlow().first()
-
-        val report = engine.evaluateTrust(status, measurements, location)
-
-        assertNotNull(report)
-        assertTrue("Should detect clock drift threat", report.threatsDetected.contains(ThreatType.CLOCK_DRIFT_ANOMALY))
-        assertTrue("Clock stability subscore should drop", report.subScores.clockStabilityScore < 60f)
-    }
-
-    @Test
-    fun testOsnmaAuthenticationFailure() = runBlocking {
-        generator.setScenario(ThreatScenario.NOMINAL)
-        val status = generator.createGnssStatusFlow().first()
-        val measurements = generator.createGnssMeasurementsFlow().first()
-        val location = generator.createLocationFlow().first()
-
-        val report = engine.evaluateTrust(
-            gnssStatus = status,
-            gnssMeasurements = measurements,
-            location = location,
-            osnmaOverride = OsnmaStatus.SIMULATED_FAILURE
-        )
-
-        assertNotNull(report)
-        assertEquals(OsnmaStatus.SIMULATED_FAILURE, report.osnmaStatus)
-        assertFalse(report.threatsDetected.contains(ThreatType.UNAUTHENTICATED_SIGNAL))
-        assertEquals(0f, report.subScores.osnmaAuthScore, 0.01f)
-    }
-
-    @Test
-    fun testConstellationDiversityScoring() {
-        // Single constellation test
-        val singleConstSats = listOf(
-            SatelliteDetail(svid = 1, constellation = ConstellationType.GPS, cn0DbHz = 40f, elevationDegrees = 45f, azimuthDegrees = 90f, usedInFix = true),
-            SatelliteDetail(svid = 2, constellation = ConstellationType.GPS, cn0DbHz = 38f, elevationDegrees = 30f, azimuthDegrees = 180f, usedInFix = true),
-            SatelliteDetail(svid = 3, constellation = ConstellationType.GPS, cn0DbHz = 42f, elevationDegrees = 60f, azimuthDegrees = 270f, usedInFix = true),
-            SatelliteDetail(svid = 4, constellation = ConstellationType.GPS, cn0DbHz = 35f, elevationDegrees = 20f, azimuthDegrees = 310f, usedInFix = true),
-            SatelliteDetail(svid = 5, constellation = ConstellationType.GPS, cn0DbHz = 39f, elevationDegrees = 50f, azimuthDegrees = 40f, usedInFix = true),
-            SatelliteDetail(svid = 6, constellation = ConstellationType.GPS, cn0DbHz = 41f, elevationDegrees = 55f, azimuthDegrees = 120f, usedInFix = true),
-            SatelliteDetail(svid = 7, constellation = ConstellationType.GPS, cn0DbHz = 37f, elevationDegrees = 25f, azimuthDegrees = 220f, usedInFix = true)
-        )
-
-        val status = GnssStatusData(satellites = singleConstSats)
-        val measurements = GnssMeasurementsData()
-        val location = LocationData()
-
-        val report = engine.evaluateTrust(status, measurements, location)
-
-        assertEquals(40f, report.subScores.constellationDiversityScore, 0.01f)
-        assertTrue("Should flag constellation spoofing or single constellation dependency", report.threatsDetected.contains(ThreatType.CONSTELLATION_SPOOFING))
-    }
-
-    @Test
-    fun testDopEstimation() {
-        val wellDispersedSats = listOf(
-            SatelliteDetail(svid = 1, constellation = ConstellationType.GPS, cn0DbHz = 40f, elevationDegrees = 75f, azimuthDegrees = 45f, usedInFix = true),
-            SatelliteDetail(svid = 2, constellation = ConstellationType.GPS, cn0DbHz = 38f, elevationDegrees = 30f, azimuthDegrees = 135f, usedInFix = true),
-            SatelliteDetail(svid = 3, constellation = ConstellationType.GALILEO, cn0DbHz = 42f, elevationDegrees = 40f, azimuthDegrees = 225f, usedInFix = true),
-            SatelliteDetail(svid = 4, constellation = ConstellationType.BEIDOU, cn0DbHz = 35f, elevationDegrees = 50f, azimuthDegrees = 315f, usedInFix = true)
-        )
-
-        val status = GnssStatusData(satellites = wellDispersedSats)
-        val report = engine.evaluateTrust(status, GnssMeasurementsData(), LocationData())
-
-        assertTrue("Estimated HDOP should be reasonable (< 3.0)", report.estimatedHdop < 3.0f)
-        assertTrue("Geometry subscore should be high", report.subScores.geometryDopScore >= 80f)
-    }
-
-    @Test
-    fun testEvaluationLogReportsMediumTrustWithoutClaimingAnomaly() {
-        val status = GnssStatusData(satellites = listOf(SatelliteDetail(
-            svid = 1, constellation = ConstellationType.GPS, cn0DbHz = 22f,
-            elevationDegrees = 45f, azimuthDegrees = 90f, usedInFix = true
-        )))
-        val measurements = GnssMeasurementsData(measurements = listOf(GnssMeasurementDetail(
-            svid = 1, constellation = ConstellationType.GPS, state = 0,
-            receivedSvTimeNanos = 1L, cn0DbHz = 22.0
-        )))
-        val report = engine.evaluateTrust(status, measurements, LocationData())
-        val log = report.intelligenceLogs.single { it.tag == "ENGINE_EVAL" }
-
-        assertTrue(report.threatsDetected.isEmpty())
-        assertEquals(TrustLevel.MEDIUM_TRUST, report.trustLevel)
-        assertEquals("WARNING", log.severity)
-        assertTrue(log.message.contains("No anomaly triggers detected."))
-        assertTrue(log.message.contains("Calculated trust level MEDIUM TRUST"))
-    }
-
-    @Test
-    fun testEvaluationLogMarksMissingDataAsProvisional() = runBlocking {
-        generator.setScenario(ThreatScenario.NOMINAL)
-        val status = generator.createGnssStatusFlow().first()
-        val measurements = generator.createGnssMeasurementsFlow().first()
-        val location = LocationData()
-
-        val reports = listOf(
-            engine.evaluateTrust(GnssStatusData(), GnssMeasurementsData(), location),
-            engine.evaluateTrust(GnssStatusData(), measurements, location),
-            engine.evaluateTrust(status, GnssMeasurementsData(), location)
-        )
-        for (report in reports) {
-            val log = report.intelligenceLogs.single { it.tag == "ENGINE_EVAL" }
-            assertEquals("WARNING", log.severity)
-            assertTrue(log.message.contains("Insufficient GNSS data"))
-            assertTrue(log.message.contains("Provisional trust level ${report.trustLevel.name.replace('_', ' ')}"))
+        // Good levels alone do not make the session safe
+        val levelsOnly = received()
+        assertEquals("NORMAL LEVELS", levelsOnly.finding("Jamming").status)
+        assertTrue(levelsOnly.finding("Jamming").details.contains("does not report its gain"))
+        assertEquals("NOT CHECKED", levelsOnly.finding("Spoofing").status)
+        assertEquals("NOT CHECKED", levelsOnly.finding("Receiver Clock").status)
+        assertEquals("NO ALERTS, NOT ALL CHECKED", levelsOnly.overall.status)
+        for (status in listOf(OsnmaStatus.UNAUTHENTICATED, OsnmaStatus.NOT_AVAILABLE, OsnmaStatus.BITWISE_VERIFIED)) {
+            assertEquals(Tone.NOT_CHECKED, received(osnma = status).finding("Spoofing").tone)
         }
     }
 
     @Test
-    fun testEvaluationLogDistinguishesNominalAndDetectedAnomalies() = runBlocking {
-        generator.setScenario(ThreatScenario.NOMINAL)
-        val nominal = engine.evaluateTrust(
-            generator.createGnssStatusFlow().first(),
-            generator.createGnssMeasurementsFlow().first(),
-            generator.createLocationFlow().first()
-        ).intelligenceLogs.single { it.tag == "ENGINE_EVAL" }
-        assertEquals("INFO", nominal.severity)
-        assertTrue(nominal.message.contains("No anomaly triggers detected."))
-        assertTrue(nominal.message.contains("Calculated trust level HIGH TRUST"))
+    fun everyCheckMadeAndPassed() {
+        val report = received(osnma = OsnmaStatus.VERIFIED, agc = -1.0, drift = 10.0)
+        assertEquals("NO ALERTS", report.overall.status)
+        assertEquals(Tone.CLEAR, report.overall.tone)
+        assertTrue(report.finding("Spoofing").details.contains("not the ranges"))
+        assertTrue(report.threatsDetected.isEmpty())
+    }
 
-        generator.setScenario(ThreatScenario.SPOOFING_SIMULATOR)
-        val spoofing = engine.evaluateTrust(
-            generator.createGnssStatusFlow().first(),
-            generator.createGnssMeasurementsFlow().first(),
-            generator.createLocationFlow().first()
-        ).intelligenceLogs.single { it.tag == "ENGINE_EVAL" }
-        assertEquals("ALERT", spoofing.severity)
-        assertTrue(spoofing.message.contains("anomaly trigger(s) detected."))
-        assertTrue(spoofing.message.contains("Calculated trust level LOW TRUST"))
+    @Test
+    fun checksThatHaveInnocentCausesAreCautions() {
+        assertEquals("GAIN REDUCED", received(agc = -16.5).overall.status)
+        assertEquals("WEAK SIGNALS", received(sky.map { it.copy(cn0DbHz = it.cn0DbHz - 20f) }).overall.status)
+        assertEquals("UNUSUAL LEVELS", received(sky.map { it.copy(cn0DbHz = 44f) }).overall.status)
+        assertEquals("HIGH DRIFT", received(drift = -380.0).overall.status)
+        for (report in listOf(received(agc = -16.5), received(sky.map { it.copy(cn0DbHz = 44f) }), received(drift = -380.0))) {
+            assertEquals(Tone.CAUTION, report.overall.tone)
+            assertEquals(1, report.threatsDetected.size)
+        }
+    }
+
+    @Test
+    fun oneConstellationIsNoThreat() {
+        val galileoOnly = (1..7).map { sat(it, 34f + it * 2, 10f * it, 50f * it, type = ConstellationType.GALILEO) }
+        assertTrue(received(galileoOnly).threatsDetected.isEmpty())
+    }
+
+    @Test
+    fun mockLocationIsAnAlert() {
+        val report = received(location = LocationData(isMock = true))
+        assertEquals("MOCK LOCATION", report.overall.status)
+        assertEquals(Tone.ALERT, report.overall.tone)
+    }
+
+    @Test
+    fun simulatedDataIsAlwaysLabelled() {
+        val expected = mapOf(
+            ThreatScenario.NOMINAL to "SIMULATED",
+            ThreatScenario.SPOOFING_SIMULATOR to "SIMULATED SPOOFING",
+            ThreatScenario.RF_JAMMING to "SIMULATED JAMMING",
+            ThreatScenario.CLOCK_DRIFT_ATTACK to "SIMULATED CLOCK DRIFT"
+        )
+        for ((scenario, status) in expected) {
+            val report = simulated(scenario)
+            assertTrue("$scenario", report.findings.all { it.tone == Tone.SIMULATED })
+            assertTrue("$scenario", report.findings.any { it.status == status })
+            assertTrue(report.isSimulated)
+            assertEquals(OsnmaStatus.SIMULATED, report.osnmaStatus)
+        }
+        val failure = simulated(ThreatScenario.OSNMA_FAILURE, OsnmaStatus.SIMULATED_FAILURE)
+        assertEquals("SIMULATED OSNMA FAILURE", failure.finding("Spoofing").status)
+        assertFalse(ThreatType.UNAUTHENTICATED_SIGNAL in failure.threatsDetected)
+        // A real result never reaches simulated data
+        assertEquals(OsnmaStatus.SIMULATED, simulated(ThreatScenario.NOMINAL, OsnmaStatus.VERIFIED).osnmaStatus)
+    }
+
+    @Test
+    fun rfMonitorCountsInAnyMode() {
+        fun with(report: TrustReport, level: RfLevel) =
+            ThreatFinding.overall(TrustScoringEngine.withRfMonitor(report.findings, level, "Wideband +7.0 dB"))
+        assertEquals("INTERFERENCE DETECTED", with(received(), RfLevel.INTERFERENCE).status)
+        assertEquals("INTERFERENCE DETECTED", with(simulated(ThreatScenario.RF_JAMMING), RfLevel.INTERFERENCE).status)
+        assertEquals("ELEVATED NOISE", with(received(), RfLevel.ELEVATED).status)
+        val report = received()
+        assertEquals(report.findings, TrustScoringEngine.withRfMonitor(report.findings, RfLevel.LEARNING, ""))
+        assertEquals("NORMAL LEVELS", TrustScoringEngine.withRfMonitor(report.findings, RfLevel.CLEAN, "").first().status)
+    }
+
+    /** One satellite overhead and three on the horizon, 120 degrees apart: HDOP = VDOP = sqrt(4/3) by hand. */
+    @Test
+    fun dopFollowsTheDefinition() {
+        // Barely above the horizon: elevation 0 means an unknown direction
+        val sats = listOf(sat(1, 40f, 90f, 0f), sat(2, 40f, 0.001f, 0f), sat(3, 40f, 0.001f, 120f), sat(4, 40f, 0.001f, 240f))
+        val dop = GeometryDop.of(sats)
+        assertNotNull(dop)
+        assertEquals(sqrt(4.0 / 3), dop!!.hdop, 1e-3)
+        assertEquals(sqrt(4.0 / 3), dop.vdop, 1e-3)
+        assertEquals(sqrt(8.0 / 3), dop.pdop, 1e-3)
+
+        assertNull(GeometryDop.of(sats.take(3)))
+        assertNull("Same direction", GeometryDop.of((1..5).map { sat(it, 40f, 45f, 90f) }))
+
+        val clustered = listOf(sat(1, 45f, 30f, 170f), sat(2, 38f, 40f, 180f), sat(3, 42f, 35f, 190f), sat(4, 35f, 50f, 175f), sat(5, 40f, 45f, 185f))
+        val report = received(clustered)
+        assertTrue("${report.dop}", report.dop!!.hdop > 5)
+        assertTrue(ThreatType.POOR_GEOMETRY_WARNING in report.threatsDetected)
     }
 }

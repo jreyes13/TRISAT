@@ -6,7 +6,7 @@ enum class ThreatScenario(
 ) {
     NOMINAL(
         displayName = "Nominal Open Sky",
-        description = "Clean multi-constellation GNSS signals, valid OSNMA authentication, normal AGC."
+        description = "Simulated signals without an attack: several constellations, normal levels and AGC."
     ),
     SPOOFING_SIMULATOR(
         displayName = "Spoofing Simulator Attack",

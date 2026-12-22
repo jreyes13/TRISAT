@@ -1,28 +1,25 @@
 package com.example.myapplication.data.gnss.engine
 
 import com.example.myapplication.data.gnss.model.ConstellationType
+import com.example.myapplication.data.gnss.model.GeometryDop
 import com.example.myapplication.data.gnss.model.GnssMeasurementsData
 import com.example.myapplication.data.gnss.model.GnssStatusData
 import com.example.myapplication.data.gnss.model.IntelligenceLogEntry
 import com.example.myapplication.data.gnss.model.LocationData
 import com.example.myapplication.data.gnss.model.OsnmaStatus
+import com.example.myapplication.data.gnss.model.ThreatFinding
+import com.example.myapplication.data.gnss.model.ThreatFinding.Tone
 import com.example.myapplication.data.gnss.model.ThreatType
-import com.example.myapplication.data.gnss.model.TrustLevel
 import com.example.myapplication.data.gnss.model.TrustReport
-import com.example.myapplication.data.gnss.model.TrustSubScores
+import com.example.myapplication.data.rf.RfLevel
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.sqrt
 
-data class DopEvaluationResult(
-    val score: Float,
-    val hdop: Float,
-    val vdop: Float,
-    val logs: List<IntelligenceLogEntry>
-)
-
+/**
+ * Runs the checks that the received data allows and names the result of each one. There is no overall score: adding up
+ * unrelated checks once gave a high mark to a session whose OSNMA verification had failed.
+ */
 class TrustScoringEngine {
 
     fun evaluateTrust(
@@ -32,431 +29,172 @@ class TrustScoringEngine {
         osnmaOverride: OsnmaStatus? = null
     ): TrustReport {
         val now = System.currentTimeMillis()
-        val detectedThreats = mutableListOf<ThreatType>()
+        val threats = mutableListOf<ThreatType>()
         val warnings = mutableListOf<String>()
-        val intelligenceLogs = mutableListOf<IntelligenceLogEntry>()
-
-        // 1. Signal Power Anomalies & C/N0 Evaluation
-        val (signalAuthScore, signalLogs) = evaluateSignalPowerAndCn0(gnssStatus, detectedThreats, warnings)
-        intelligenceLogs.addAll(signalLogs)
-
-        // 2. AGC Fluctuation & Jamming Detection
-        val (agcScore, agcLogs) = evaluateAgcAndJamming(gnssMeasurements, detectedThreats, warnings)
-        intelligenceLogs.addAll(agcLogs)
-
-        // 3. Multi-Constellation Diversity
-        val (diversityScore, diversityLogs) = evaluateConstellationDiversity(gnssStatus, detectedThreats, warnings)
-        intelligenceLogs.addAll(diversityLogs)
-
-        // 4. Geometry & DOP (HDOP/VDOP Estimation)
-        val dopResult = evaluateGeometryAndDop(gnssStatus, detectedThreats, warnings)
-        intelligenceLogs.addAll(dopResult.logs)
-
-        // 5. Clock Drift & Hardware Anomaly
-        val (clockScore, clockLogs) = evaluateClockStability(gnssMeasurements, detectedThreats, warnings)
-        intelligenceLogs.addAll(clockLogs)
-
-        // 6. OSNMA / Satellite Signal Authentication
-        val (osnmaStatus, osnmaScore, osnmaLogs) = evaluateOsnmaAuthentication(gnssStatus, osnmaOverride, detectedThreats, warnings)
-        intelligenceLogs.addAll(osnmaLogs)
-
-        // 7. System Location Mock Check
-        if (location.isMock && !gnssStatus.isMock) {
-            if (!detectedThreats.contains(ThreatType.LOCATION_MOCK_DETECTED)) {
-                detectedThreats.add(ThreatType.LOCATION_MOCK_DETECTED)
-                warnings.add("System mock location provider active while hardware raw GNSS differs.")
-                intelligenceLogs.add(
-                    IntelligenceLogEntry(
-                        timestampMillis = now,
-                        severity = "ALERT",
-                        tag = "LOCATION_MOCK",
-                        message = "Device location provider reported mock position injection."
-                    )
-                )
-            }
+        val logs = mutableListOf<IntelligenceLogEntry>()
+        fun log(severity: String, tag: String, message: String) {
+            logs.add(IntelligenceLogEntry(timestampMillis = now, severity = severity, tag = tag, message = message))
+        }
+        fun warn(threat: ThreatType, severity: String, tag: String, message: String) {
+            threats.add(threat)
+            warnings.add(message)
+            log(severity, tag, message)
         }
 
-        // Adjust OSNMA and diversity scores if active spoofing simulator detected
-        val adjustedOsnmaScore = if (detectedThreats.contains(ThreatType.SPOOFING_SIMULATOR_DETECTED)) {
-            minOf(osnmaScore, 20f)
-        } else osnmaScore
+        val simulated = gnssStatus.isMock
+        val sats = gnssStatus.strongestSignals
 
-        val adjustedDiversityScore = if (detectedThreats.contains(ThreatType.SPOOFING_SIMULATOR_DETECTED)) {
-            minOf(diversityScore, 30f)
-        } else diversityScore
+        // Signal levels
+        val levels = sats.map { it.cn0DbHz }.filter { it > 0f }
+        val mean = if (levels.isEmpty()) 0.0 else levels.average()
+        val highest = levels.maxOrNull() ?: 0f
+        val spread = if (levels.isEmpty()) 0.0 else sqrt(levels.map { (it - mean) * (it - mean) }.average())
+        val weak = levels.isNotEmpty() && mean < WEAK_SIGNAL_CN0
+        val equalLevels = levels.size >= 4 && spread < 1.2
+        val strongLevels = highest > 51f || mean > 48.0
+        if (levels.isEmpty()) {
+            log("WARNING", "C/N0_EVAL", "No satellite signals received.")
+        } else {
+            log("INFO", "C/N0_EVAL", "C/N0: mean ${n1(mean)} dB-Hz, highest ${n1(highest.toDouble())} dB-Hz, spread ${n2(spread)} dB over ${levels.size} satellites.")
+        }
+        val levelText = when {
+            equalLevels -> "The levels of ${levels.size} satellites differ by only ${n2(spread)} dB."
+            strongLevels -> "Signal levels are unusually high: highest ${n1(highest.toDouble())} dB-Hz, mean ${n1(mean)} dB-Hz."
+            else -> null
+        }
+        if (levelText != null) warn(ThreatType.SPOOFING_SIMULATOR_DETECTED, "WARNING", "SIGNAL_LEVELS", levelText)
+        if (weak) {
+            warnings.add("Weak signals: mean C/N0 of ${n1(mean)} dB-Hz.")
+            log("WARNING", "SIGNAL_LEVELS", "Mean C/N0 below ${n1(WEAK_SIGNAL_CN0)} dB-Hz. Jamming does this, but so does being indoors.")
+        }
 
-        // Composite SubScores
-        val subScores = TrustSubScores(
-            signalAuthenticityScore = signalAuthScore,
-            agcInterferenceScore = agcScore,
-            constellationDiversityScore = adjustedDiversityScore,
-            geometryDopScore = dopResult.score,
-            clockStabilityScore = clockScore,
-            osnmaAuthScore = adjustedOsnmaScore
+        // Receiver gain (AGC)
+        val agc = gnssMeasurements.measurements.filter { it.hasAgc }.map { it.automaticGainControlLevelDb }
+        val agcReduced = agc.isNotEmpty() && (agc.average() < -10.0 || agc.min() < -14.0)
+        log("INFO", "AGC_EVAL", if (agc.isEmpty()) "AGC not reported by this receiver." else "AGC: mean ${n1(agc.average())} dB over ${agc.size} signals.")
+        if (agcReduced) warn(ThreatType.RF_JAMMING_ELEVATED, "WARNING", "AGC_EVAL", "The receiver reduced its gain: mean AGC ${n1(agc.average())} dB, lowest ${n1(agc.min())} dB.")
+
+        // Constellations: what is received depends on the receiver settings, so it is no sign of an attack
+        val constellations = gnssStatus.constellationCounts.keys.filter { it != ConstellationType.UNKNOWN }
+        log("INFO", "CONSTELLATIONS", "${constellations.size} received (${constellations.joinToString { it.codePrefix }}).")
+
+        // Geometry
+        val dop = GeometryDop.of(sats)
+        if (dop == null) {
+            log("INFO", "DOP_EVAL", "DOP cannot be computed: it needs four satellites with known directions.")
+        } else {
+            log("INFO", "DOP_EVAL", "HDOP ${n2(dop.hdop)}, VDOP ${n2(dop.vdop)}, PDOP ${n2(dop.pdop)}.")
+            if (dop.hdop > 5.0) warn(ThreatType.POOR_GEOMETRY_WARNING, "WARNING", "DOP_EVAL", "Poor satellite geometry: HDOP ${n1(dop.hdop)}.")
+        }
+
+        // Receiver clock
+        val drift = gnssMeasurements.driftNanosPerSecond
+        val driftHigh = drift != null && abs(drift) > MAX_DRIFT_NS_PER_S
+        log("INFO", "CLOCK_EVAL", if (drift == null) "Clock drift not reported by this receiver." else "Clock drift ${n1(drift)} ns/s, ${gnssMeasurements.clockHardwareClockDiscontinuityCount} clock discontinuities.")
+        if (driftHigh) warn(ThreatType.CLOCK_DRIFT_ANOMALY, "WARNING", "CLOCK_EVAL", "Clock drift of ${n1(drift!!)} ns/s, above ${n1(MAX_DRIFT_NS_PER_S)} ns/s.")
+
+        // OSNMA: simulated data never carries a real status
+        val osnma = when {
+            !simulated -> osnmaOverride ?: OsnmaStatus.NOT_AVAILABLE
+            osnmaOverride == OsnmaStatus.SIMULATED_FAILURE -> OsnmaStatus.SIMULATED_FAILURE
+            else -> OsnmaStatus.SIMULATED
+        }
+        val galileo = sats.count { it.constellation == ConstellationType.GALILEO }
+        log(if (osnma == OsnmaStatus.FAILED) "ALERT" else "INFO", "OSNMA_AUTH", "Galileo OSNMA: ${osnma.label} ($galileo Galileo satellites tracked).")
+        if (osnma == OsnmaStatus.FAILED) warn(ThreatType.UNAUTHENTICATED_SIGNAL, "ALERT", "OSNMA_AUTH", "The OSNMA check of the received navigation data failed.")
+
+        val mockLocation = location.isMock && !simulated
+        if (mockLocation) warn(ThreatType.LOCATION_MOCK_DETECTED, "ALERT", "LOCATION_MOCK", "Android reports a mock location: another app supplies the position.")
+
+        val findings = listOf(
+            jamming(simulated, levels.size, mean, weak, agc, agcReduced),
+            spoofing(simulated, osnma, mockLocation, levelText),
+            clock(simulated, drift, driftHigh)
         )
-
-        val rawCalculatedScore = subScores.weightedOverallScore
-
-        // Cap trust score at LOW_TRUST (< 50%) if critical threats (Spoofing, Jamming, Location Mock) are detected
-        val hasCriticalThreat = detectedThreats.any {
-            it == ThreatType.SPOOFING_SIMULATOR_DETECTED ||
-                    it == ThreatType.RF_JAMMING_ELEVATED ||
-                    it == ThreatType.LOCATION_MOCK_DETECTED
-        }
-
-        val overallScore = if (hasCriticalThreat) {
-            minOf(rawCalculatedScore, 45f)
-        } else {
-            rawCalculatedScore
-        }.coerceIn(0f, 100f)
-
-        val trustLevel = TrustLevel.fromScore(overallScore)
-
-        val hasAnomalies = detectedThreats.isNotEmpty()
-        val hasMeasurements = gnssStatus.satellites.isNotEmpty() && gnssMeasurements.measurements.isNotEmpty()
-        val severity = when {
-            hasAnomalies && trustLevel == TrustLevel.LOW_TRUST -> "ALERT"
-            hasAnomalies || !hasMeasurements || warnings.isNotEmpty() || trustLevel != TrustLevel.HIGH_TRUST -> "WARNING"
-            else -> "INFO"
-        }
-        val anomalySummary = if (hasAnomalies) {
-            "${detectedThreats.size} anomaly trigger(s) detected."
-        } else {
-            "No anomaly triggers detected."
-        }
-        val score = String.format(Locale.US, "%.1f", overallScore)
-        val level = trustLevel.name.replace('_', ' ')
-        val trustSummary = if (hasMeasurements) {
-            "Calculated trust level $level ($score%)."
-        } else {
-            "Insufficient GNSS data for a complete assessment. Provisional trust level $level ($score%)."
-        }
-        intelligenceLogs.add(
-            IntelligenceLogEntry(
-                timestampMillis = now,
-                severity = severity,
-                tag = "ENGINE_EVAL",
-                message = "$anomalySummary $trustSummary"
-            )
+        val overall = ThreatFinding.overall(findings)
+        log(
+            when (overall.tone) {
+                Tone.ALERT -> "ALERT"
+                Tone.CAUTION -> "WARNING"
+                else -> "INFO"
+            },
+            "ENGINE_EVAL", "${overall.status}. ${overall.details}"
         )
 
         return TrustReport(
-            overallScore = overallScore,
-            trustLevel = trustLevel,
-            subScores = subScores,
-            threatsDetected = detectedThreats.distinct(),
+            findings = findings,
+            threatsDetected = threats.distinct(),
             activeThreatWarnings = warnings.distinct(),
-            estimatedHdop = dopResult.hdop,
-            estimatedVdop = dopResult.vdop,
-            osnmaStatus = osnmaStatus,
-            intelligenceLogs = intelligenceLogs,
+            dop = dop,
+            isSimulated = simulated,
+            osnmaStatus = osnma,
+            intelligenceLogs = logs,
             timestampMillis = now
         )
     }
 
-    private fun evaluateSignalPowerAndCn0(
-        status: GnssStatusData,
-        threats: MutableList<ThreatType>,
-        warnings: MutableList<String>
-    ): Pair<Float, List<IntelligenceLogEntry>> {
-        val logs = mutableListOf<IntelligenceLogEntry>()
-        val sats = status.strongestSignals
-        if (sats.isEmpty()) {
-            return Pair(50f, listOf(IntelligenceLogEntry(tag = "C/N0_EVAL", severity = "WARNING", message = "No satellites currently tracked.")))
+    private fun jamming(simulated: Boolean, count: Int, mean: Double, weak: Boolean, agc: List<Double>, agcReduced: Boolean): ThreatFinding {
+        val gain = if (agc.isEmpty()) "The receiver does not report its gain (AGC)." else "Mean AGC ${n1(agc.average())} dB."
+        val measured = "Mean C/N0 of ${n1(mean)} dB-Hz over $count satellites. $gain"
+        return when {
+            simulated && (agcReduced || weak) -> ThreatFinding(JAMMING, "SIMULATED JAMMING", Tone.SIMULATED, "Simulation. $measured")
+            simulated -> ThreatFinding(JAMMING, "SIMULATED", Tone.SIMULATED, SIMULATED_DATA)
+            agcReduced -> ThreatFinding(JAMMING, "GAIN REDUCED", Tone.CAUTION, "$measured Strong interference makes the receiver lower its gain; other radio equipment nearby can do it too.")
+            count == 0 -> ThreatFinding(JAMMING, "NOT CHECKED", Tone.NOT_CHECKED, "No satellite signals received.")
+            weak -> ThreatFinding(JAMMING, "WEAK SIGNALS", Tone.CAUTION, "$measured Jamming does this, but so does being indoors or a covered antenna.")
+            else -> ThreatFinding(JAMMING, "NORMAL LEVELS", Tone.CLEAR, measured)
         }
-
-        val cn0Values = sats.map { it.cn0DbHz }
-        val avgCn0 = cn0Values.average().toFloat()
-        val maxCn0 = cn0Values.maxOrNull() ?: 0f
-
-        // Standard Deviation of C/N0
-        val variance = cn0Values.map { (it - avgCn0) * (it - avgCn0) }.average()
-        val stdDevCn0 = sqrt(variance).toFloat()
-
-        var score = 100f
-
-        // Detection Rule A: Uniform C/N0 distribution across satellites (Spoofing Simulator signature)
-        if (sats.size >= 4 && stdDevCn0 < 1.2f) {
-            score -= 55f
-            threats.add(ThreatType.SPOOFING_SIMULATOR_DETECTED)
-            warnings.add("Unnatural uniform C/N0 distribution across ${sats.size} satellites (StdDev: ${String.format(Locale.US, "%.2f", stdDevCn0)} dB-Hz).")
-            logs.add(
-                IntelligenceLogEntry(
-                    severity = "ALERT",
-                    tag = "SPOOFING_DETECTOR",
-                    message = "ALERT: Uniform signal power across satellite channels indicates multi-channel simulator."
-                )
-            )
-        }
-
-        // Detection Rule B: Unrealistically high signal power (> 51 dB-Hz)
-        if (maxCn0 > 51.0f || avgCn0 > 48.0f) {
-            score -= 40f
-            if (!threats.contains(ThreatType.SPOOFING_SIMULATOR_DETECTED)) {
-                threats.add(ThreatType.SPOOFING_SIMULATOR_DETECTED)
-            }
-            warnings.add("Unusually high C/N0 power level (Max: ${String.format(Locale.US, "%.1f", maxCn0)} dB-Hz, Avg: ${String.format(Locale.US, "%.1f", avgCn0)} dB-Hz).")
-            logs.add(
-                IntelligenceLogEntry(
-                    severity = "ALERT",
-                    tag = "POWER_ANOMALY",
-                    message = "High RF signal power detected above terrestrial open-sky thresholds."
-                )
-            )
-        }
-
-        // Detection Rule C: Depressed C/N0 across all sats (< 24 dB-Hz)
-        if (avgCn0 < 24.0f) {
-            score -= 30f
-            warnings.add("Low average carrier-to-noise ratio (${String.format(Locale.US, "%.1f", avgCn0)} dB-Hz). Potential broad-spectrum attenuation or jamming.")
-            logs.add(
-                IntelligenceLogEntry(
-                    severity = "WARNING",
-                    tag = "SIGNAL_DEGRADATION",
-                    message = "Average C/N0 depressed below nominal operating threshold."
-                )
-            )
-        }
-
-        logs.add(
-            IntelligenceLogEntry(
-                severity = "INFO",
-                tag = "C/N0_EVAL",
-                message = "C/N0 Eval: Avg ${String.format(Locale.US, "%.1f", avgCn0)} dB-Hz, Max ${String.format(Locale.US, "%.1f", maxCn0)} dB-Hz, StdDev ${String.format(Locale.US, "%.2f", stdDevCn0)} dB-Hz."
-            )
-        )
-
-        return Pair(score.coerceIn(0f, 100f), logs)
     }
 
-    private fun evaluateAgcAndJamming(
-        measurements: GnssMeasurementsData,
-        threats: MutableList<ThreatType>,
-        warnings: MutableList<String>
-    ): Pair<Float, List<IntelligenceLogEntry>> {
-        val logs = mutableListOf<IntelligenceLogEntry>()
-        val agcList = measurements.measurements.filter { it.hasAgc }.map { it.automaticGainControlLevelDb }
-
-        if (agcList.isEmpty()) {
-            return Pair(90f, listOf(IntelligenceLogEntry(tag = "AGC_EVAL", severity = "INFO", message = "AGC measurement level unavailable on current chipset.")))
+    private fun spoofing(simulated: Boolean, osnma: OsnmaStatus, mockLocation: Boolean, levelText: String?): ThreatFinding {
+        val limits = "Doppler and satellite directions are not compared with the orbits."
+        return when {
+            osnma == OsnmaStatus.FAILED -> ThreatFinding(SPOOFING, "OSNMA CHECK FAILED", Tone.ALERT, "The navigation data received did not pass the OSNMA check: do not trust the position.")
+            mockLocation -> ThreatFinding(SPOOFING, "MOCK LOCATION", Tone.ALERT, "Another app supplies the position: it does not come from the receiver.")
+            osnma == OsnmaStatus.SIMULATED_FAILURE -> ThreatFinding(SPOOFING, "SIMULATED OSNMA FAILURE", Tone.SIMULATED, "Simulation: the selected scenario makes the OSNMA check fail.")
+            simulated && levelText != null -> ThreatFinding(SPOOFING, "SIMULATED SPOOFING", Tone.SIMULATED, "Simulation. $levelText")
+            simulated -> ThreatFinding(SPOOFING, "SIMULATED", Tone.SIMULATED, SIMULATED_DATA)
+            levelText != null -> ThreatFinding(SPOOFING, "UNUSUAL LEVELS", Tone.CAUTION, "$levelText A transmitter of false signals does this; so can chance with few satellites, or a high-gain antenna.")
+            osnma == OsnmaStatus.VERIFIED || osnma == OsnmaStatus.ASSISTED_AUTHENTICATED ->
+                ThreatFinding(SPOOFING, "NO SIGN FOUND", Tone.CLEAR, "OSNMA verifies Galileo navigation data now. This protects those data, not the ranges or the other constellations. $limits")
+            else -> ThreatFinding(SPOOFING, "NOT CHECKED", Tone.NOT_CHECKED, "No satellite is authenticated with OSNMA now, so false signals could go unnoticed. $limits")
         }
-
-        val avgAgc = agcList.average()
-        val minAgc = agcList.minOrNull() ?: 0.0
-
-        var score = 100f
-
-        if (avgAgc < -10.0 || minAgc < -14.0) {
-            val severityDeduction = if (avgAgc < -15.0) 80f else 50f
-            score -= severityDeduction
-            threats.add(ThreatType.RF_JAMMING_ELEVATED)
-            warnings.add("Elevated RF Interference: Automatic Gain Control gain suppressed (Avg AGC: ${String.format(Locale.US, "%.1f", avgAgc)} dB).")
-            logs.add(
-                IntelligenceLogEntry(
-                    severity = "ALERT",
-                    tag = "JAMMING_DETECTOR",
-                    message = "ALERT: AGC gain suppression indicates high in-band RF power / jamming."
-                )
-            )
-        } else if (avgAgc < -6.0) {
-            score -= 20f
-            warnings.add("Minor AGC gain decrease observed (${String.format(Locale.US, "%.1f", avgAgc)} dB). Monitoring interference.")
-        }
-
-        logs.add(
-            IntelligenceLogEntry(
-                severity = "INFO",
-                tag = "AGC_EVAL",
-                message = "AGC Eval: Avg ${String.format(Locale.US, "%.1f", avgAgc)} dB over ${agcList.size} raw channels."
-            )
-        )
-
-        return Pair(score.coerceIn(0f, 100f), logs)
     }
 
-    private fun evaluateConstellationDiversity(
-        status: GnssStatusData,
-        threats: MutableList<ThreatType>,
-        warnings: MutableList<String>
-    ): Pair<Float, List<IntelligenceLogEntry>> {
-        val logs = mutableListOf<IntelligenceLogEntry>()
-        val counts = status.constellationCounts
-        val activeConstellations = counts.keys.filter { it != ConstellationType.UNKNOWN }
+    private fun clock(simulated: Boolean, drift: Double?, high: Boolean): ThreatFinding = when {
+        simulated && high -> ThreatFinding(CLOCK, "SIMULATED CLOCK DRIFT", Tone.SIMULATED, "Simulation: drift of ${n1(drift!!)} ns/s.")
+        simulated -> ThreatFinding(CLOCK, "SIMULATED", Tone.SIMULATED, SIMULATED_DATA)
+        drift == null -> ThreatFinding(CLOCK, "NOT CHECKED", Tone.NOT_CHECKED, "The receiver does not report its clock drift.")
+        high -> ThreatFinding(CLOCK, "HIGH DRIFT", Tone.CAUTION, "Drift of ${n1(drift)} ns/s, above the limit of ${n1(MAX_DRIFT_NS_PER_S)} ns/s. False signals can cause it, but an ordinary phone oscillator can drift this much too.")
+        else -> ThreatFinding(CLOCK, "LOW DRIFT", Tone.CLEAR, "Drift of ${n1(drift)} ns/s, within the limit of ${n1(MAX_DRIFT_NS_PER_S)} ns/s. Signals repeated with a constant delay would not be noticed.")
+    }
 
-        var score: Float
-        when {
-            activeConstellations.size >= 4 -> score = 100f
-            activeConstellations.size == 3 -> score = 85f
-            activeConstellations.size == 2 -> score = 65f
-            activeConstellations.size == 1 -> {
-                score = 40f
-                if (status.satelliteCount > 6) {
-                    threats.add(ThreatType.CONSTELLATION_SPOOFING)
-                    warnings.add("Single constellation lock (${activeConstellations.first().displayName}) despite high satellite count. Potential filter manipulation.")
-                    logs.add(
-                        IntelligenceLogEntry(
-                            severity = "WARNING",
-                            tag = "CONSTELLATION_CHECK",
-                            message = "Single constellation dependency flagged."
-                        )
-                    )
+    companion object {
+        /** Mean C/N0 (dB-Hz) below which the signals are called weak. */
+        const val WEAK_SIGNAL_CN0 = 24.0
+        const val MAX_DRIFT_NS_PER_S = 100.0
+        private const val JAMMING = "Jamming & RF Interference"
+        private const val SPOOFING = "Spoofing"
+        private const val CLOCK = "Receiver Clock"
+        private const val SIMULATED_DATA = "The data comes from the simulator or from the predicted orbits: no signal is being received."
+
+        /** Adds the RTL-SDR verdict to the jamming result. It measures the radio band, so it counts in any mode. */
+        fun withRfMonitor(findings: List<ThreatFinding>, level: RfLevel, detail: String): List<ThreatFinding> {
+            if (level == RfLevel.OFF || level == RfLevel.LEARNING) return findings
+            // Figures only when the band is not clean, so a clean verdict never carries stale ones
+            val monitor = "RTL-SDR monitor: ${level.label}" + if (level == RfLevel.CLEAN || detail.isEmpty()) "." else " ($detail)."
+            return findings.map {
+                when {
+                    it.title != JAMMING -> it
+                    level == RfLevel.INTERFERENCE -> it.copy(status = "INTERFERENCE DETECTED", tone = Tone.ALERT, details = "$monitor ${it.details}")
+                    level == RfLevel.ELEVATED && (it.tone == Tone.CLEAR || it.tone == Tone.NOT_CHECKED) ->
+                        it.copy(status = "ELEVATED NOISE", tone = Tone.CAUTION, details = "$monitor ${it.details}")
+                    else -> it.copy(details = "${it.details} $monitor")
                 }
             }
-            else -> score = 0f
         }
 
-        logs.add(
-            IntelligenceLogEntry(
-                severity = "INFO",
-                tag = "DIVERSITY_EVAL",
-                message = "Constellation Diversity: ${activeConstellations.size} active (${activeConstellations.joinToString { it.codePrefix }})."
-            )
-        )
-
-        return Pair(score, logs)
-    }
-
-    private fun evaluateGeometryAndDop(
-        status: GnssStatusData,
-        threats: MutableList<ThreatType>,
-        warnings: MutableList<String>
-    ): DopEvaluationResult {
-        val logs = mutableListOf<IntelligenceLogEntry>()
-        val sats = status.strongestSignals.filter { it.usedInFix || it.elevationDegrees > 10f }
-
-        if (sats.size < 4) {
-            logs.add(IntelligenceLogEntry(tag = "DOP_EVAL", severity = "WARNING", message = "Insufficient satellite count (< 4) for geometric DOP calculation."))
-            return DopEvaluationResult(40f, 5.5f, 6.0f, logs)
-        }
-
-        var sumXX = 0.0
-        var sumYY = 0.0
-        var sumZZ = 0.0
-
-        for (sat in sats) {
-            val elRad = Math.toRadians(sat.elevationDegrees.toDouble())
-            val azRad = Math.toRadians(sat.azimuthDegrees.toDouble())
-
-            val x = cos(elRad) * sin(azRad)
-            val y = cos(elRad) * cos(azRad)
-            val z = sin(elRad)
-
-            sumXX += x * x
-            sumYY += y * y
-            sumZZ += z * z
-        }
-
-        val hdop = (sqrt(1.0 / (sumXX + 1e-5) + 1.0 / (sumYY + 1e-5))).toFloat().coerceIn(0.8f, 15.0f)
-        val vdop = (sqrt(1.0 / (sumZZ + 1e-5))).toFloat().coerceIn(1.0f, 20.0f)
-
-        var score = 100f
-        if (hdop > 5.0f) {
-            score = 35f
-            threats.add(ThreatType.POOR_GEOMETRY_WARNING)
-            warnings.add("Poor satellite geometric dispersion (HDOP: ${String.format(Locale.US, "%.1f", hdop)}). High positioning uncertainty.")
-        } else if (hdop > 3.0f) {
-            score = 70f
-        } else if (hdop > 2.0f) {
-            score = 88f
-        }
-
-        logs.add(
-            IntelligenceLogEntry(
-                severity = "INFO",
-                tag = "DOP_EVAL",
-                message = "Geometric Dispersion: Estimated HDOP = ${String.format(Locale.US, "%.2f", hdop)}, VDOP = ${String.format(Locale.US, "%.2f", vdop)}."
-            )
-        )
-
-        return DopEvaluationResult(score, hdop, vdop, logs)
-    }
-
-    private fun evaluateClockStability(
-        measurements: GnssMeasurementsData,
-        threats: MutableList<ThreatType>,
-        warnings: MutableList<String>
-    ): Pair<Float, List<IntelligenceLogEntry>> {
-        val logs = mutableListOf<IntelligenceLogEntry>()
-        var score = 100f
-
-        val drift = measurements.driftNanosPerSecond
-        val discontinuities = measurements.clockHardwareClockDiscontinuityCount
-
-        if (drift != null && abs(drift) > 100.0) {
-            score -= 45f
-            threats.add(ThreatType.CLOCK_DRIFT_ANOMALY)
-            warnings.add("Clock Drift Anomaly: Excessive drift rate (${String.format(Locale.US, "%.1f", drift)} ns/s) detected.")
-            logs.add(
-                IntelligenceLogEntry(
-                    severity = "ALERT",
-                    tag = "CLOCK_MONITOR",
-                    message = "Clock drift exceeds receiver oscillator tolerance. Possible time-spoofing injection."
-                )
-            )
-        }
-
-        if (discontinuities > 1) {
-            score -= 20f
-            logs.add(
-                IntelligenceLogEntry(
-                    severity = "WARNING",
-                    tag = "CLOCK_MONITOR",
-                    message = "Hardware clock discontinuity count: $discontinuities."
-                )
-            )
-        }
-
-        logs.add(
-            IntelligenceLogEntry(
-                severity = "INFO",
-                tag = "CLOCK_EVAL",
-                message = "Clock Stability: Drift = ${if (drift != null) String.format(Locale.US, "%.1f", drift) else "N/A"} ns/s."
-            )
-        )
-
-        return Pair(score.coerceIn(0f, 100f), logs)
-    }
-
-    private fun evaluateOsnmaAuthentication(
-        status: GnssStatusData,
-        osnmaOverride: OsnmaStatus?,
-        threats: MutableList<ThreatType>,
-        warnings: MutableList<String>
-    ): Triple<OsnmaStatus, Float, List<IntelligenceLogEntry>> {
-        val logs = mutableListOf<IntelligenceLogEntry>()
-        val galileoCount = status.strongestSignals.count { it.constellation == ConstellationType.GALILEO }
-
-        val computedStatus = if (status.isMock) {
-            if (osnmaOverride == OsnmaStatus.SIMULATED_FAILURE) {
-                OsnmaStatus.SIMULATED_FAILURE
-            } else {
-                OsnmaStatus.SIMULATED
-            }
-        } else {
-            osnmaOverride ?: OsnmaStatus.NOT_AVAILABLE
-        }
-
-        val score = when (computedStatus) {
-            OsnmaStatus.VERIFIED, OsnmaStatus.ASSISTED_AUTHENTICATED -> 100f
-            OsnmaStatus.BITWISE_VERIFIED -> 95f
-            OsnmaStatus.UNAUTHENTICATED -> 75f
-            OsnmaStatus.FAILED -> {
-                warnings.add("Galileo OSNMA cryptographic verification FAILED - potential signal tampering!")
-                threats.add(ThreatType.UNAUTHENTICATED_SIGNAL)
-                0f
-            }
-            OsnmaStatus.SIMULATED_FAILURE -> 0f
-            OsnmaStatus.SIMULATED, OsnmaStatus.NOT_AVAILABLE -> 75f
-        }
-
-        logs.add(
-            IntelligenceLogEntry(
-                severity = if (computedStatus == OsnmaStatus.FAILED) "ALERT" else "INFO",
-                tag = "OSNMA_AUTH",
-                message = "Galileo OSNMA Status: ${computedStatus.label} ($galileoCount Galileo sats tracked)."
-            )
-        )
-
-        return Triple(computedStatus, score, logs)
+        private fun n1(value: Double) = String.format(Locale.US, "%.1f", value)
+        private fun n2(value: Double) = String.format(Locale.US, "%.2f", value)
     }
 }

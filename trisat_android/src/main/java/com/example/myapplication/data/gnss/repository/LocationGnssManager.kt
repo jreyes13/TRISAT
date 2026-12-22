@@ -312,8 +312,8 @@ class LocationGnssManager(private val context: Context) {
             val clock = event.clock
             val clockTimeNanos = clock.timeNanos
             val discontinuity = clock.hardwareClockDiscontinuityCount
-            val biasNanos = if (clock.hasBiasNanos()) clock.biasNanos else 0.0
-            val driftNanosPerSecond = if (clock.hasDriftNanosPerSecond()) clock.driftNanosPerSecond else 0.0
+            val biasNanos = if (clock.hasBiasNanos()) clock.biasNanos else null
+            val driftNanosPerSecond = if (clock.hasDriftNanosPerSecond()) clock.driftNanosPerSecond else null
 
             val measurements = event.measurements
             val detailList = mutableListOf<GnssMeasurementDetail>()

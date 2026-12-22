@@ -150,7 +150,7 @@ fun SignalMonitorScreen(
         item {
             HeaderStatsCard(
                 gnssStatus = gnssStatus,
-                estimatedHdop = trustReport.estimatedHdop,
+                hdop = trustReport.dop?.hdop,
                 isMockMode = isMockMode,
                 onToggleMockMode = { gnssViewModel.toggleMockMode(it) }
             )
@@ -230,7 +230,7 @@ fun OsnmaAuthenticationCard(positionTrust: PositionTrust, authenticationLights: 
 @Composable
 fun HeaderStatsCard(
     gnssStatus: GnssStatusData,
-    estimatedHdop: Float,
+    hdop: Double?,
     isMockMode: Boolean,
     onToggleMockMode: (Boolean) -> Unit
 ) {
@@ -264,7 +264,7 @@ fun HeaderStatsCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Avg C/N0: ${String.format(Locale.US, "%.1f", gnssStatus.averageCn0DbHz)} dB-Hz • HDOP: ${String.format(Locale.US, "%.2f", estimatedHdop)}",
+                        text = "Avg C/N0: ${String.format(Locale.US, "%.1f", gnssStatus.averageCn0DbHz)} dB-Hz • HDOP: ${hdop?.let { String.format(Locale.US, "%.2f", it) } ?: "--"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.tertiary,
                         fontWeight = FontWeight.SemiBold
@@ -657,8 +657,7 @@ fun ConstellationReceptionCard(satellites: List<SatelliteDetail>) {
 fun EarthIntelligenceLocationCard(
     location: com.example.myapplication.data.gnss.model.LocationData = com.example.myapplication.data.gnss.model.LocationData(),
     satelliteCount: Int,
-    constellationCount: Int,
-    trustLevel: com.example.myapplication.data.gnss.model.TrustLevel = com.example.myapplication.data.gnss.model.TrustLevel.HIGH_TRUST
+    constellationCount: Int
 ) {
     val latStr = if (location.latitude >= 0) {
         String.format(Locale.US, "%.6f° N", location.latitude)
@@ -701,8 +700,8 @@ fun EarthIntelligenceLocationCard(
                 }
 
                 StatusBadge(
-                    text = if (location.hasSatelliteFix) "SATELLITE FIX" else if (location.isNetworkLocation) "NETWORK" else "NO FIX",
-                    level = if (trustLevel == com.example.myapplication.data.gnss.model.TrustLevel.HIGH_TRUST) StatusLevel.SECURE else StatusLevel.WARNING
+                    text = if (location.hasSatelliteFix) "SAT FIX" else if (location.isNetworkLocation) "NETWORK" else "NO FIX",
+                    level = if (location.hasSatelliteFix) StatusLevel.INFO else StatusLevel.WARNING
                 )
             }
 
@@ -908,8 +907,8 @@ fun RawClockAndAgcCard(gnssMeasurements: GnssMeasurementsData) {
                 }
 
                 StatusBadge(
-                    text = if (avgAgc < -10.0) "RF INTERFERENCE" else "NOMINAL AGC",
-                    level = if (avgAgc < -10.0) StatusLevel.ALERT else StatusLevel.SECURE
+                    text = if (avgAgc == null) "NO AGC" else if (avgAgc < -10.0) "GAIN REDUCED" else "NORMAL GAIN",
+                    level = if (avgAgc == null) StatusLevel.INFO else if (avgAgc < -10.0) StatusLevel.WARNING else StatusLevel.SECURE
                 )
             }
 
@@ -921,8 +920,8 @@ fun RawClockAndAgcCard(gnssMeasurements: GnssMeasurementsData) {
             ) {
                 RawMetricTile(
                     label = "Average AGC",
-                    value = "${String.format(Locale.US, "%.1f", avgAgc)} dB",
-                    subtitle = if (avgAgc < -10.0) "RF Suppression" else "Normal Gain",
+                    value = if (avgAgc != null) "${String.format(Locale.US, "%.1f", avgAgc)} dB" else "--",
+                    subtitle = if (avgAgc == null) "Not reported" else if (avgAgc < -10.0) "Gain reduced" else "Normal gain",
                     icon = Icons.Rounded.Speed,
                     modifier = Modifier.weight(1f)
                 )
@@ -931,8 +930,8 @@ fun RawClockAndAgcCard(gnssMeasurements: GnssMeasurementsData) {
 
                 RawMetricTile(
                     label = "Clock Drift",
-                    value = if (drift != null) "${String.format(Locale.US, "%.1f", drift)} ns/s" else "-12.4 ns/s",
-                    subtitle = if (drift != null && kotlin.math.abs(drift) > 100.0) "Drift Anomaly" else "Stable Rate",
+                    value = if (drift != null) "${String.format(Locale.US, "%.1f", drift)} ns/s" else "--",
+                    subtitle = if (drift == null) "Not reported" else if (kotlin.math.abs(drift) > 100.0) "Above 100 ns/s" else "Within 100 ns/s",
                     icon = Icons.Rounded.Timer,
                     modifier = Modifier.weight(1f)
                 )
@@ -946,7 +945,7 @@ fun RawClockAndAgcCard(gnssMeasurements: GnssMeasurementsData) {
             ) {
                 RawMetricTile(
                     label = "Clock Bias",
-                    value = if (bias != null) "${String.format(Locale.US, "%.1f", bias)} ns" else "-45.2 ns",
+                    value = if (bias != null) "${String.format(Locale.US, "%.1f", bias)} ns" else "--",
                     subtitle = "Oscillator Offset",
                     icon = Icons.Rounded.SignalCellular4Bar,
                     modifier = Modifier.weight(1f)
