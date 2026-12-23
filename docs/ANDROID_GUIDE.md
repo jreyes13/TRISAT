@@ -5,6 +5,10 @@ GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticate
 described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
 
 > **Status (verified on hardware):**
+> - **Google Play build (v2.6.2, 2026-12-23, not published, not on a phone yet):** the release build has its own ID,
+>   `net.jreyes13.trisat`, targets Android 16 (API 36) and no longer declares background location, which it never used.
+>   Recorded routes and points of interest are left out of the cloud backup. Tried on the Pixel 9 emulator only. How to
+>   publish it: [`google-play/PUBLISHING.md`](google-play/PUBLISHING.md).
 > - **Threats tab corrected (2026-12-22):** earlier builds added unrelated checks into a "trust score". It could read
 >   *HIGH TRUST, cryptographically authenticated* with a failed OSNMA check or with nothing checked. There is no score
 >   now: each check gives its own result, *NOT CHECKED* without data, and a failed OSNMA check is always the main alert.
@@ -44,7 +48,7 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 
 ## 1. Requirements
 
-- Android 7.0 (API 24) or later. The app targets API 35.
+- Android 7.0 (API 24) or later. The app targets API 36.
 - For the phone's own receiver: a GNSS chipset that exposes Galileo navigation messages (see §5).
 - For an external receiver: a u-blox receiver with a native USB port (ZED-F9P, NEO-M8; USB vendor ID `0x1546`), an
   active GNSS antenna and a USB-C cable or OTG adapter. The phone powers both. Receivers behind FTDI, CH340 or CP210x
@@ -66,10 +70,11 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 adb install -r trisat_android/build/outputs/apk/debug/*.apk
 ```
 
-Use the JDK bundled with Android Studio (JBR). The application ID is `com.example.myapplication`.
+Use the JDK bundled with Android Studio (JBR). The application ID is `com.example.myapplication` in debug
+builds (the website APK) and `net.jreyes13.trisat` in release builds (Google Play). Android treats them as two apps.
 
 Build from the repository root: it is the canonical entry (Gradle 9.8.1 with a checked SHA-256, AGP 9.5.3, Gradle
-daemon on a JDK 25 toolchain, compileSdk 37, targetSdk 35, Java 11 bytecode). `trisat_android/` also opens on its own in
+daemon on a JDK 25 toolchain, compileSdk 37, targetSdk 36, Java 11 bytecode). `trisat_android/` also opens on its own in
 Android Studio; its Gradle files are copies of the root ones, and CI fails if they drift apart (audit F35).
 
 ### First start

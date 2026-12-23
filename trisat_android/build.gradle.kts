@@ -10,11 +10,12 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.example.myapplication"
+        // Google Play ID (release builds). Permanent once the first bundle is uploaded.
+        applicationId = "net.jreyes13.trisat"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 8
-        versionName = "2.6.1"
+        targetSdk = 36
+        versionCode = 9
+        versionName = "2.6.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -22,8 +23,9 @@ android {
     buildTypes {
         release {
             optimization {
+                // The whole app, without packageScope: limited to androidx and kotlin, R8 separated classes that need each
+                // other and the app closed on starting (IllegalAccessError).
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
@@ -34,6 +36,12 @@ android {
     buildFeatures {
         compose = true
     }
+}
+
+// The APK on the website is a debug build. It keeps the old ID so that it still updates in place on the phones that
+// have it; Android treats it and the Google Play app as two different apps.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { it.applicationId.set("com.example.myapplication") }
 }
 
 tasks.withType<com.android.build.gradle.internal.tasks.CheckAarMetadataTask>().configureEach {

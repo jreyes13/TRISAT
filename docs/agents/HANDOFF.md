@@ -9,6 +9,23 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-23 · Claude Code · Privacy policy live, Android 2.6.2 in the Google Play internal test
+- **Changed:** `trisat_web/public/privacy.html` (it was a draft in `docs/google-play/`) uploaded alone with `deploy-claude`; no other file of the site was touched. The maintainer signed v2.6.2 (code 9) with their upload key and uploaded it to internal testing. Store images added in `docs/google-play/images/`.
+- **Verified:** the live page answers 200 and has the same SHA-256 as the repository; the home page still answers 200. The signature of the uploaded bundle.
+- **Verified by the maintainer:** v2.6.2 installs from Google Play on the S22.
+- **Not verified:** the Play build with a receiver on the S22.
+- **Follow-ups (maintainer):** policy address, data safety, category, contact and listing in Play Console. Production needs a closed test (12 testers, 14 days).
+
+### 2026-12-23 · Claude Code · Android release build for the Google Play internal test
+- **Changed:**
+  - Release builds have the ID `net.jreyes13.trisat` (chosen by the maintainer). Debug builds, so the website APK, keep `com.example.myapplication` and still update in place. `targetSdk 36`, `versionCode 9` / `versionName 2.6.2`.
+  - `ACCESS_BACKGROUND_LOCATION` removed (never used); Bluetooth is optional; recorded routes and points of interest are left out of the cloud backup; Settings links to `https://trisat.jreyes13.net/privacy.html`, **which does not exist yet**.
+  - R8 now optimizes the whole app. With `packageScope` the release build closed on starting (`IllegalAccessError`), which no unit test shows.
+  - New `docs/google-play/`: publishing steps, listing and data safety drafts, privacy policy draft with three blanks to fill in.
+- **Verified:** 122 Android unit tests (2 skipped), debug APK and release bundle build. The optimized build on the Pixel 9 emulator, before and after a reboot: the four tabs, EUSPA key download, a replay of the S22 log of 2026-12-17 (key and 4 satellites authenticated, position 6.0 m from the receiver's), 126 orbits downloaded, the privacy link. Signing the bundle rehearsed with a throwaway key.
+- **Not verified:** on a phone, with a receiver, the Bluetooth bridge, or in Play Console. One "not responding" on the emulator while the Mac was overloaded and going to sleep: the main thread was waiting in Android's `unregisterGnssMeasurementsCallback` on a mode change. It did not happen again; watch for it on phones.
+- **Follow-ups (maintainer):** upload key, app in Play Console, privacy policy name and contact, then its deployment. CI does not build the release variant.
+
 ### 2026-12-22 · Claude Code · Android APK v2.6.1 on trisat.jreyes13.net
 - **Changed:** `versionCode 8` / `versionName 2.6.1`; `Downloads.tsx` no longer links to the old APK on Google Drive; guides name the new APK. Deployed with `deploy-claude` (no `--delete`; backups `index.html.bak-20261222` and `downloads/release-info.json.bak-20261222`). The upload also published the renewed TLEs of the mission planner. Certifier updated to `83e0524` the same day: only `euspa_material.py` differed (backup with the database in `backup_2026-12-22_before_83e0524/`).
 - **Verified:** Android unit tests and `assembleDebug`; same signing certificate as v2.6.0; `npm run build`; HTTP 200 on the site, the EUSPA mirror and both APK paths; the live APK has the SHA-256 of `release-info.json` (`862389c6…757a4b`, 28994493 bytes). Certifier: 46 Python and 8 page tests, file hash on the server, service active, a DEMO document issued and shown by `/verify`.

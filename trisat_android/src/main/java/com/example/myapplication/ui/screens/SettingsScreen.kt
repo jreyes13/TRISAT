@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.example.myapplication.data.gnss.net.UdpReceiverState
 import com.example.myapplication.data.gnss.net.UdpReceiverStatus
@@ -71,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -85,6 +87,9 @@ import com.example.myapplication.ui.viewmodel.GnssViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Google Play asks for this link inside the app too. Page source: `trisat_web/public/privacy.html`. */
+private const val PRIVACY_POLICY_URL = "https://trisat.jreyes13.net/privacy.html"
 
 @Composable
 fun SettingsScreen(
@@ -681,6 +686,12 @@ fun SettingsScreen(
                     InfoRow(label = "Galileo OSNMA Engine", value = "ECDSA P-256 + TESLA, ADKD 0 and 4")
                     InfoRow(label = "Supported Satellites", value = "GPS, Galileo, BeiDou, GLONASS, QZSS, SBAS")
                     InfoRow(label = "OSNMA Trust Anchor", value = liveOsnma.anchors?.let { "Public key PKID ${it.publicKeyId}" } ?: "Not loaded")
+                    val uriHandler = LocalUriHandler.current
+                    TextButton(onClick = {
+                        // openUri throws when no browser is installed.
+                        runCatching { uriHandler.openUri(PRIVACY_POLICY_URL) }
+                            .onFailure { Toast.makeText(context, PRIVACY_POLICY_URL, Toast.LENGTH_LONG).show() }
+                    }) { Text("Privacy policy") }
                 }
             }
         }

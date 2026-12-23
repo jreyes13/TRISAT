@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRISAT privacy policy</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 2rem 1rem; color: #1b2430; background: #fff; }
+  h1 { font-size: 1.7rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
+  @media (prefers-color-scheme: dark) { body { color: #dfe6ee; background: #0e151d; } a { color: #7cc4ff; } }
+</style>
+</head>
+<body>
+<h1>TRISAT privacy policy</h1>
+<p>For the TRISAT app for Android (<code>net.jreyes13.trisat</code>), published by jreyes13.
+Last updated: 23 December 2026.</p>
+
+<p><strong>In short:</strong> TRISAT has no accounts, no advertising and no analytics. The developer does not receive your
+position or your logs from the app. The map background, when it is on, tells the map server which area you are looking at.</p>
+
+<h2>Location</h2>
+<p>TRISAT uses the precise location and the raw satellite signals of your phone, or of a receiver you connect, to show
+your position and to check whether the Galileo navigation data is authentic. It does so only while you use the app: it does
+not ask for location in the background. The calculations are made on your phone.</p>
+
+<h2>What stays on your phone</h2>
+<ul>
+  <li>Session logs, with received satellite data and your positions.</li>
+  <li>Routes you record and points of interest you save.</li>
+  <li>Settings, downloaded satellite orbits and public verification keys.</li>
+</ul>
+<p>Session logs, routes and points of interest are left out of Android's cloud backup. Settings may be included in it if you
+have it turned on. A direct transfer to a new phone may copy your routes and points of interest.</p>
+
+<h2>What leaves your phone</h2>
+<ul>
+  <li><strong>Map background.</strong> While it is shown, the app downloads map images from the OpenStreetMap servers
+    (<code>tile.openstreetmap.org</code>). They receive your IP address and the map area on screen, which is usually around your
+    position. You can turn the background off with the layers button on the map. See the
+    <a href="https://osmfoundation.org/wiki/Privacy_Policy">OpenStreetMap Foundation privacy policy</a>.</li>
+  <li><strong>Satellite orbits.</strong> They are downloaded from <code>celestrak.org</code>, which receives your IP address.
+    Your position is not sent.</li>
+  <li><strong>Verification keys.</strong> When you ask for them, they are downloaded from <code>trisat.jreyes13.net</code>, run by the
+    developer, which receives your IP address as any web server does. Your position is not sent.</li>
+  <li><strong>Bluetooth sensor stream.</strong> Off by default. If you turn it on, the app sends your position and satellite data over
+    Bluetooth to devices nearby that connect to it, without asking for a password. It also changes
+    your phone's Bluetooth name to "TRISAT Android Sensor Pod". Turn it on only when you need it.</li>
+  <li><strong>Files you save.</strong> A log or route you export goes only to the place you choose. These files contain your position:
+    keep that in mind before sharing them.</li>
+</ul>
+<p>Internet downloads use encrypted connections (HTTPS). Receivers on your own Wi-Fi network or on the phone are read over a local,
+unencrypted connection. The developer does not sell your data.</p>
+
+<h2>Keeping and deleting data</h2>
+<p>The app keeps its data on your phone. When the session logs pass 200 MB, it deletes the oldest ones. Everything else stays until
+you delete it. To delete everything, uninstall TRISAT or clear its storage in the
+Android settings. Files you exported must be deleted where you saved them.</p>
+
+<h2>Contact</h2>
+<p>Questions about this policy: <a href="mailto:jreyes13@jreyes13.net">jreyes13@jreyes13.net</a>.</p>
+</body>
+</html>

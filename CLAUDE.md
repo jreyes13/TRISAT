@@ -27,6 +27,7 @@ This file provides high-level context for **TRISAT (Tri-band Real-time Integrity
   - `docs/WEB_SERVER_GUIDE.md`
   - `docs/MULTIPLATFORM_USB_ARCHITECTURE.md`
   - `docs/USB_DRIVERKIT_IPADOS.md` (iPad USB-C driver, field-test status, troubleshooting)
+  - `docs/google-play/` (publishing the Android app: `PUBLISHING.md` and listing drafts; the privacy policy is `trisat_web/public/privacy.html`)
   - `docs/WEBSITE_GUIDE.md` (public site trisat.jreyes13.net: build, EUSPA mirror, deploy, open items)
   - `docs/REPOSITORY_INVENTORY.md` (maintained sources, legacy code, third-party files; shared test data in `testdata/`)
 

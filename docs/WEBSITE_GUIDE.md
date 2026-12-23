@@ -34,6 +34,7 @@ Everything under `trisat_web/public/` is copied unchanged into `dist/` by the bu
 
 | Path on the site | Source in the repo | Used by |
 | :--- | :--- | :--- |
+| `/privacy.html` | `public/privacy.html` | Google Play and the link in the Android app: keep this address |
 | `/downloads/TRISAT-v2.6.1-debug.apk`, `/downloads/trisat-latest.apk` | `public/downloads/` | Android users |
 | `/downloads/release-info.json` | written by `scripts/stage-downloads.ps1` | Downloads page (sizes, SHA-256). On the server since 2026-12-17, Android only (§7) |
 | `/downloads/euspa/manifest.json` | `public/downloads/euspa/manifest.json` | the **"Download from trisat.jreyes13.net"** button on iPad/iPhone/Mac (`EuspaKeyDownloader.swift`) and the Downloads page |
