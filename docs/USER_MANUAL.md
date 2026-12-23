@@ -39,7 +39,7 @@ TRISAT is a **multiplatform GNSS intelligence solution** designed for **Galileo 
 
 ### Is my position authenticated?
 
-On Android, the badge at the top right of every screen answers this: a neutral **FIX** is an ordinary position, a green **AUTH FIX** is an authenticated one, and a red **OSNMA FAILED** means that a tag did not match the navigation data: do not trust the position.
+On Android, the badge at the top right of every screen answers this: a neutral **FIX** is an ordinary position, a green **AUTH FIX** is an authenticated one, and a red **FAILED** (*OSNMA FAILED* before 2.7.0) means that a tag did not match the navigation data: do not trust the position.
 
 On iPad, iPhone and Mac (since 2026-12-18) the same badge is at the top right of the *Cockpit* (**FIX**, **NO FIX**, **DEVICE** for the device location, **SIMULATED**, **AUTH FIX** or **OSNMA FAILED**). A red strip appears above every tab only when an OSNMA check has failed.
 
@@ -52,7 +52,7 @@ On Windows and Linux, a strip at the top of every screen answers it:
 | Amber: POSITION AUTHENTICATION LOST | There was one, but not now. The second line gives the reason. Amber is also used for weak satellite geometry and inconsistent ranges. |
 | Red: OSNMA CHECK FAILED | A tag did not match the navigation data. Do not trust the position. |
 
-* **Start lights (Android, iPad, iPhone, Mac).** The first authenticated position takes several minutes. In the *Signal* tab, under *Galileo OSNMA Authentication*, six lights show the progress, with a timer and a line that says what is missing:
+* **Start lights (Android, iPad, iPhone, Mac).** The first authenticated position takes several minutes. In the *Signal* tab, under *Galileo OSNMA Authentication* (on Android since 2.7.0: *Home* and *Security › OSNMA*), six lights show the progress, with a timer and a line that says what is missing:
   * **Key:** red without the signed OSNMA root key, blinking orange while it is received (with its percentage), green once it is verified. On Android a verified key is saved and its signature is checked again at the next start, so for up to 40 hours the app does not have to wait for it (not yet on Apple). On Apple the percentage advances in steps of up to 30 seconds.
   * **Four satellites:** red without OSNMA, orange while OSNMA is received, green when authenticated: a tag verified in the last 5 minutes, or an OSNMA-authenticated ephemeris still valid (up to 4 h from its reference time), the same satellites the authenticated position may use. The "N of 4 satellites authenticated" line counts the same set, on every platform. Each shows the name of its satellite (for example E05).
   * **Position:** red without a position; blue when there is one but it is not authenticated; orange when it uses at least one authenticated satellite, or is authenticated but only approximate; green when it is authenticated. Only then does the badge at the top right change to **AUTH FIX**.
@@ -62,7 +62,9 @@ On Windows and Linux, a strip at the top of every screen answers it:
 * **Two positions.** *Position & Telemetry* and the map show the receiver's own position. The authenticated one is in the *OSNMA-Authenticated Position* card; the distance between both is shown with it.
 * **Limit.** OSNMA protects the navigation data, not the pseudoranges.
 
-### 🧭 Cockpit Tab (Android, iPad, iPhone, Mac; since 2026-12-20)
+### 🧭 Cockpit Tab (iPad, iPhone, Mac; since 2026-12-20)
+Android has another layout since 2.7.0, with *Home*, *Navigate*, *Signal*, *Security* and *Log*: see [`ANDROID_GUIDE.md`](ANDROID_GUIDE.md) §3. The maps, colours and instruments below are the same.
+
 Called *Dashboard* before 2026-12-20. From top to bottom:
 1. **Map** with the track coloured by trust (green authenticated, blue not authenticated, orange caution, purple simulated) and three buttons: **Maps** (map background, what works offline, saved GPX routes), **Record** (GPX route) and **Go to POI**. Areas already viewed stay in the map cache and may show without a connection; TRISAT does not download whole areas (the OpenStreetMap tile policy does not allow it, and Apple Maps does not offer it to apps).
 2. **Speed and signal ring.** The outer arc is the ground speed on a scale that starts at 0–30 and steps up (30, 50, 100, 150, 200, 300, …) when the speed passes the top; it never steps down while the app runs. The inner arc has one segment per tracked satellite: green authenticated by OSNMA, blue used in the fix, grey tracked but not used. In the centre: OSNMA state, speed, altitude, satellites in the fix (and how many authenticated) and accuracy. Tap the ring to change the speed unit. In Mode 0 on Apple devices the predicted (TLE) satellites are not counted.
@@ -228,7 +230,7 @@ Step-by-step setup per platform: [Android](ANDROID_GUIDE.md), [iPad USB-C](USB_D
    ./gradlew assembleDebug
    ```
 2. Open TRISAT outdoors under clear open sky and grant location permissions.
-3. Go to **Signal Processing** $\rightarrow$ **Galileo I/NAV & OSNMA Receiver Test**.
+3. Go to **Signal** $\rightarrow$ **I/NAV** $\rightarrow$ **Galileo I/NAV & OSNMA Receiver Test**.
 4. Wait 1–2 minutes and read the badge and counters (`Pages · CRC OK · OSNMA ≠ 0 · Unparsed`, payload size, satellites with OSNMA):
    * **`OSNMA BITS RECEIVED`** (green): CRC-valid Galileo pages with non-zero 40-bit OSNMA fields. The phone can feed OSNMA verification.
    * **`I/NAV OK · OSNMA ZERO`**: pages pass CRC-24Q but the OSNMA field is always zero. The chipset or firmware strips OSNMA bits.
@@ -288,9 +290,9 @@ The same external mode also listens to the ESP32 hybrid bridge on UDP port `9090
 
 #### On-device OSNMA verification and authenticated position (Android)
 
-1. In **Settings → OSNMA Trust Anchors (public key)**, tap **Download from trisat.jreyes13.net** (the files are accepted only if they match the Merkle root built into the app), or **Select key files (XML)** and pick the Merkle Tree and Public Key files together. The keys stay on the phone until you tap **Forget keys**.
+1. In **Settings → Galileo OSNMA keys**, tap **Download from trisat.jreyes13.net** (the files are accepted only if they match the Merkle root built into the app), or **Select key files (XML)** and pick the Merkle Tree and Public Key files together. The keys stay on the phone until you tap **Forget keys**.
 2. Use the phone's own receiver or an external one under open sky. The DSM-KROOT takes a few minutes to assemble. While keys are loaded, TRISAT keeps the screen on, except in simulation mode.
-3. **Threat Analysis → Live OSNMA Verification** lists the KROOT, TESLA key and tag events. **Dashboard → OSNMA-Authenticated Position** shows the Galileo position.
+3. **Security → Events** lists the KROOT, TESLA key and tag events. **Security → OSNMA** shows the Galileo position.
 
 | Source | OSNMA verification | Authenticated position |
 | :--- | :--- | :--- |

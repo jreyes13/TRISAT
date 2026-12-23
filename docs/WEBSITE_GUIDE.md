@@ -4,8 +4,8 @@ This guide is for whoever maintains the public website: the maintainer, Claude C
 (Gemini). It is not the local SDR dashboard on port 8085; that one is in
 [`WEB_SERVER_GUIDE.md`](WEB_SERVER_GUIDE.md).
 
-> **State on 2026-12-22:** the live site matches `trisat_web/` at commit `e86c19d` plus APK 2.6.1 and the Downloads page without the Google Drive mirror.
-> It was last deployed by Claude Code on 2026-12-22; the open items are in §7.
+> **State on 2026-12-24:** the live site matches `trisat_web/` at commit `e86c19d` plus the Downloads page without the Google Drive mirror, `privacy.html` and APK 2.7.0.
+> The page was last deployed by Claude Code on 2026-12-22, the APK on 2026-12-24; the open items are in §7.
 
 ## 1. What the site is
 
@@ -35,7 +35,7 @@ Everything under `trisat_web/public/` is copied unchanged into `dist/` by the bu
 | Path on the site | Source in the repo | Used by |
 | :--- | :--- | :--- |
 | `/privacy.html` | `public/privacy.html` | Google Play and the link in the Android app: keep this address |
-| `/downloads/TRISAT-v2.6.1-debug.apk`, `/downloads/trisat-latest.apk` | `public/downloads/` | Android users |
+| `/downloads/TRISAT-v2.7.0-debug.apk`, `/downloads/trisat-latest.apk` | `public/downloads/` | Android users |
 | `/downloads/release-info.json` | written by `scripts/stage-downloads.ps1` | Downloads page (sizes, SHA-256). On the server since 2026-12-17, Android only (§7) |
 | `/downloads/euspa/manifest.json` | `public/downloads/euspa/manifest.json` | the **"Download from trisat.jreyes13.net"** button on iPad/iPhone/Mac (`EuspaKeyDownloader.swift`) and the Downloads page |
 | `/downloads/euspa/OSNMA_PublicKey_20251210100000_newPKID_2.xml` | same folder | same |

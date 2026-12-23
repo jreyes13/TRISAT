@@ -9,6 +9,17 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-24 · Claude Code · Android 2.7.0: new layout, Pixel 6, APK on the website
+- **Changed (Android only):**
+  - Tabs *Home · Navigate · Signal · Security · Log*, Settings behind the gear, function search, *Sun* theme. The guide is a design by Raúl; no code of it was used. The TRISAT logo and the English texts stay.
+  - Pixel 6 (Broadcom): the 228-bit pages come right-aligned in the 29 bytes. `alignAndroid228` detects it by the spare bits, not by the CRC. Test data: 82 broadcast pages of E28.
+  - Receiver clock: `ClockJumpDetector` (250 ns/s change) replaces the fixed 100 ns/s drift limit, which was a constant false alarm on the S22 (about -2900 ns/s).
+  - Log lines `[PHONE-CLOCK]` and `[PHONE-SPEED]`. Debug icon with a light background, release icon dark.
+- **Published:** `TRISAT-v2.7.0-debug.apk`, `trisat-latest.apk` and `release-info.json` only (backup `release-info.json.bak-20261224`); the page itself was not rebuilt.
+- **Verified:** 130 Android tests (2 skipped). The optimized release build on the Pixel 9 emulator: every tab, EUSPA keys, 126 orbits, a replay of the S22 log of 2026-12-17 (202 tags correct, 0 failed, 6.0 m from the receiver; run just before the last three layout fixes, in *Position source*, *About* and *Bands*). The debug APK updates 2.6.x in place. A build with the same layout and fixes on the S22 and the Pixel 6 on 2026-12-23, without closing. Live site: HTTP 200, SHA-256 `163c2fef…add747`, same signer.
+- **Not verified:** 2.7.0 with a u-blox or the ESP32; an authenticated position with the Pixel 6 or in open sky; the clock check against false signals; this exact build on a phone.
+- **Follow-ups:** the maintainer signs and uploads the bundle (code 10). *GNSS Raw Measurements* and *Detection Sensitivity Level* in Settings do nothing. The Downloads page says "Android 9 to 15 (API 28+)"; the app needs Android 7.0 (API 24) or later.
+
 ### 2026-12-23 · Claude Code · Privacy policy live, Android 2.6.2 in the Google Play internal test
 - **Changed:** `trisat_web/public/privacy.html` (it was a draft in `docs/google-play/`) uploaded alone with `deploy-claude`; no other file of the site was touched. The maintainer signed v2.6.2 (code 9) with their upload key and uploaded it to internal testing. Store images added in `docs/google-play/images/`.
 - **Verified:** the live page answers 200 and has the same SHA-256 as the repository; the home page still answers 200. The signature of the uploaded bundle.

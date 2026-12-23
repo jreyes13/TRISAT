@@ -5,11 +5,17 @@ GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticate
 described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
 
 > **Status (verified on hardware):**
-> - **Google Play build (v2.6.2, 2026-12-23, not published, not on a phone yet):** the release build has its own ID,
->   `net.jreyes13.trisat`, targets Android 16 (API 36) and no longer declares background location, which it never used.
->   Recorded routes and points of interest are left out of the cloud backup. Tried on the Pixel 9 emulator only. How to
->   publish it: [`google-play/PUBLISHING.md`](google-play/PUBLISHING.md).
-> - **Threats tab corrected (2026-12-22):** earlier builds added unrelated checks into a "trust score". It could read
+> - **v2.7.0 (2026-12-24):** new layout, on a Galaxy S22 and a Pixel 6 since 2026-12-23. The tabs are *Home · Navigate ·
+>   Signal · Security · Log*, with *Settings* behind the gear; see §3, "Where things are". It also fixes three things:
+>   - **Pixel 6 (Broadcom BCM4776):** its Galileo pages come 4 bits further on than on the S22, and the app rejected them.
+>     All 82 pages of the logs of 2026-12-21 are now read, and 26 of 26 live ones on 2026-12-23, with OSNMA bits. No
+>     authenticated fix on this phone yet: it has only been tried on a balcony, with weak signals.
+>   - **Receiver clock:** the warning looks at sudden changes, no longer at the drift itself (§3).
+>   - **Position history:** without samples it showed made-up values (1.20 m and 2.10 m). It now shows "--".
+> - **Google Play build:** the release build has its own ID, `net.jreyes13.trisat`, targets Android 16 (API 36) and does
+>   not declare background location. Recorded routes and points of interest are left out of the cloud backup. v2.6.2 is in
+>   the internal test and installs on the S22. How to publish: [`google-play/PUBLISHING.md`](google-play/PUBLISHING.md).
+> - **Threat checks corrected (2026-12-22, the *Security* tab since 2.7.0):** earlier builds added unrelated checks into a "trust score". It could read
 >   *HIGH TRUST, cryptographically authenticated* with a failed OSNMA check or with nothing checked. There is no score
 >   now: each check gives its own result, *NOT CHECKED* without data, and a failed OSNMA check is always the main alert.
 >   The DOP was computed with a wrong formula (too optimistic), and clock values were made up when the phone gave none.
@@ -37,12 +43,8 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 >   measurements (and `RAW:` UBX frames from `f9p_bridge.py`) for the authenticated position, and register with the
 >   bridge so an iPhone or PC on the same network no longer stops the stream (audits F22, F23). Unit tests only: not
 >   yet tried with the ESP32.
-> - Published APK: v2.6.1 (2026-12-22), debug-signed with the same key as before. It adds the renewed TLEs, the computed
->   DOP and one result per threat check. Unit tests and emulator only: v2.6.1 has not been on a phone yet.
-> - **v2.6.0 (not on a phone yet, checked on the Pixel 9 emulator only, 2026-12-20):** tabs renamed *Cockpit · Signal ·
->   Threats · Settings*; the Cockpit shows the map (Maps, Record, Go to POI), a double ring (speed on an auto-ranging
->   scale, one segment per satellite: green authenticated, blue used, grey weak), compass and horizon, then tiles.
->   Themes *Auto · Day · Dark · Night* (red on black) in *Settings › Appearance* or with the button in the top bar.
+> - Published APK: v2.7.0 (2026-12-24), debug-signed with the same key as before. Its icon has a light background; the
+>   Google Play build keeps the dark one, to tell them apart on a phone that has both.
 > - **Builds from 2026-12-21 (unit tests and emulator build only, not on a phone):** one log file per run, visible log
 >   state, replay to the end of the log, and USB "receiving" shown apart from "link open" with Wi-Fi fallback (§3, §6).
 
@@ -59,7 +61,7 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 ### From the website (no build)
 
 1. On the phone, open <https://trisat.jreyes13.net>, tab **Downloads**, and download `trisat-latest.apk` (the same file
-   as `TRISAT-v2.6.1-debug.apk`). The page shows its SHA-256.
+   as `TRISAT-v2.7.0-debug.apk`). The page shows its SHA-256.
 2. Allow your browser to install unknown apps when Android asks, and install it. It is a debug build, so Google Play
    Protect may warn; the website build is signed with the same key for every version, so it updates in place.
 
@@ -84,7 +86,23 @@ on: the TESLA keys are checked against the phone's clock, and a clock off by mor
 
 ## 3. Choose a source
 
-In **Settings**, pick the receiver mode:
+### Where things are (since v2.7.0)
+
+| Tab | What it has |
+| :--- | :--- |
+| **Home** | The map and a panel with three heights: position state, the six OSNMA lights, sky, speed, accuracy and satellites. Fully open it adds the speed and signal ring |
+| **Navigate** | *Instruments* (compass, horizon, tiles), *Routes and points* (GPX, points of interest, map background), *History* |
+| **Signal** | *Satellites*, *Bands*, *I/NAV* (what the receiver delivers) |
+| **Security** | *Summary* (one result per check), *OSNMA*, *Events* |
+| **Log** | *Session* (save it) and *Replay* |
+| **Settings** (gear) | Appearance and units, position source, OSNMA keys, RF monitor, measurements and Bluetooth, testing, about |
+
+The magnifying glass finds a function by name. Themes: *Auto · Day · Dark · Night* (red on black) *· Sun* (highest contrast).
+The label in the header says what the position is: FIX, NO FIX, NETWORK, AUTH FIX, FAILED, PREDICTED, SIMULATED or REPLAY.
+
+### Receiver mode
+
+In **Settings → Position source**, pick the receiver mode:
 
 | Mode | Source | OSNMA verification | Authenticated position |
 | :--- | :--- | :--- | :--- |
@@ -133,21 +151,23 @@ and never feeds the position or the OSNMA status.
 4. Keep the band clean for the first 20 s while TRISAT learns the baseline; *Re-learn baseline* after moving the
    antenna. Levels: ELEVATED at ≥ 3 dB wideband rise, ≥ 6 dB narrowband peak or ≥ 0.5 % clipping; INTERFERENCE at
    ≥ 6 dB, ≥ 12 dB or ≥ 2 %. The dB values are relative and uncalibrated.
-5. *Threats* shows the RF card (level, spectrum, values). With no GNSS satellites the standby screen stays and the
+5. *Security* shows the RF card (level, spectrum, values). With no GNSS satellites the standby screen stays and the
    RF card appears above it. State changes go to the session log as `[RF]` lines.
 
 An INTERFERENCE level turns the jamming result into an alert, and ELEVATED into a caution, in any mode (unit tests only).
 
-### Threats tab: what each result means
+### Security tab: what each result means
 
 - **Jamming:** the levels (*WEAK SIGNALS* below a mean of 24 dB-Hz), the receiver's gain if it reports it, and the RTL-SDR.
 - **Spoofing:** the OSNMA result, a mock location, and levels that are nearly equal or too high (*UNUSUAL LEVELS*, which
   chance or a good antenna can also cause). Doppler and satellite directions are not compared with the orbits.
-- **Receiver clock:** *HIGH DRIFT* above 100 ns/s. An ordinary phone oscillator may exceed it: not yet checked on the S22.
+- **Receiver clock:** *SUDDEN CHANGE* when the drift moves more than 250 ns/s from the seconds before. The drift itself
+  is not judged: each phone has its own (about -2900 ns/s on the S22, +75 ns/s on the Pixel 6). Limit set from a few
+  minutes on those two phones, not tested against false signals.
 
 ## 4. Load the public key
 
-In **Settings → OSNMA Trust Anchors (public key)**:
+In **Settings → Galileo OSNMA keys**:
 
 - **Download from trisat.jreyes13.net** (internet once): the files are accepted only if the public key is a leaf of
   the Merkle tree **and** the tree root equals the root built into the app. The website mirror is never a trust anchor.
@@ -158,11 +178,11 @@ The keys stay on the phone until **Forget keys**. More on keys and their renewal
 ## 5. Reach the authenticated position
 
 1. Go outdoors with a clear view of the sky (the antenna outside, not behind a window).
-2. Watch **Signal → Galileo OSNMA Authentication**: six start lights (key, four satellites, position) with a
+2. Watch the lights on **Home** (details in **Security → OSNMA**): six start lights (key, four satellites, position) with a
    timer and a line that says what is missing. A satellite light stays green while its authenticated navigation
    data is still usable for the position (up to 4 h), even between tags.
 3. Expect the DSM-KROOT a few minutes after the first Galileo pages, then TESLA keys and tags every 30 s.
-4. The **Signal → OSNMA-Authenticated Position** card and the strip at the top answer "is my position
+4. **Home** and the **Security → OSNMA** cards answer "is my position
    authenticated?":
    - **green** `OSNMA-AUTHENTICATED POSITION`: an authenticated fix at most 10 s old, consistent ranges, PDOP ≤ 10. With
      4 satellites nothing checks the pseudoranges, and with 5 the check is limited: an error of 100 m can go unnoticed.
@@ -173,7 +193,7 @@ The keys stay on the phone until **Forget keys**. More on keys and their renewal
    - **grey** `POSITION NOT AUTHENTICATED`: no authenticated fix yet; the second line says what is missing.
    If Galileo broadcasts the OSNMA status "Don't use", everything authenticated before is discarded and the position
    stops being authenticated (F19; tested with the official vectors, never seen live).
-5. **Receiver Configuration → Weakest signal for the authenticated position**: a slider from 20 (default) to 35 dB-Hz in 1 dB steps, red at 20,
+5. **Settings → Position source → Weakest signal for the authenticated position**: a slider from 20 (default) to 35 dB-Hz in 1 dB steps, red at 20,
    orange towards the strong threshold and green from it (since 2.5.3; before, buttons 20/25/30/35 with 25 by default). Only
    strong signals (35 dB-Hz with an external receiver, 30 with the phone's antenna) can give green; weaker ones give an
    orange, approximate fix. Fixes with PDOP above 20 are discarded.
@@ -184,9 +204,9 @@ from authenticated navigation data".
 ### Does my phone's own chip work?
 
 It depends on the chipset and its firmware, not the Android version. Check the GPSTest device database (column
-**Navigation messages**) and the reference table in [`USER_MANUAL.md`](USER_MANUAL.md) §5. Then use **Signal Processing →
+**Navigation messages**) and the reference table in [`USER_MANUAL.md`](USER_MANUAL.md) §5. Then use **Signal → I/NAV →
 Galileo I/NAV & OSNMA Receiver Test** outdoors: `OSNMA BITS RECEIVED` means the chip can feed OSNMA; `OSNMA ZERO` means
-the firmware strips the field. The Exynos S22 works; the Snapdragon S22 does not expose navigation messages.
+the firmware strips the field. The Exynos S22 works, the Pixel 6 delivers pages with OSNMA since v2.7.0; the Snapdragon S22 does not expose navigation messages.
 
 ## 6. Session logs
 
@@ -194,7 +214,7 @@ Every run writes `YYYYMMDD_HHMMSS_TRISAT.log` (local start time in the name, UTC
 storage (`no_backup/Logs/`). In builds from 2026-12-21 each run gets a new file (`YYYYMMDD_HHMMSS_2_TRISAT.log` if a run started in
 the same second) with a session id in its header; older files that mix two runs are flagged in the replay (audit F30).
 The Session Logs card shows where the log is being written and when data last reached it; if writing fails it shows
-**STOPPED** with the reason and a **Start a new log file** button, and saving that log says it is incomplete (F31). **Settings → Session Logs → Save a session log…** saves a copy where you choose; the
+**STOPPED** with the reason and a **Start a new log file** button, and saving that log says it is incomplete (F31). **Log → Session → Save a session log…** saves a copy where you choose; the
 website's **Logs** tab analyses it in the browser without uploading it. Logs contain your position.
 
 To list them over USB debugging (debug builds only):
@@ -211,7 +231,7 @@ too large for the phone's memory is refused with a message instead of closing th
 
 ### Replay a session on the phone
 
-**Settings → Session Log Replay** (since 2.5.3) plays a log back on the phone: pick one with **Saved log…** or **Open
+**Log → Replay** (since 2.5.3) plays a log back on the phone: pick one with **Saved log…** or **Open
 file…** (any TRISAT log, also from iPad, Mac or Windows), choose where to start and the speed (1×, 4×, 16×, 60×), then
 **Play**. The replay runs to the last dated line of the log, not only to the last measurement, so a silence at the end
 ages the state as it did live; the card says how long that silence was (builds from 2026-12-21, audit F33).
@@ -252,5 +272,5 @@ fix of the session`, and `[AUTH-PVT] NO FIX · …` (says why there is no fix).
 - The ESP32 path has no pseudoranges on Android, and over BLE it forwards about 1 in 5 pages (Android has no BLE
   receiver client anyway).
 - Not implemented: MACSEQ, CMAC, DSM-PKR (public key renewal over the air): renew keys by downloading new files.
-- Only debug builds are published; there is no Play Store release.
-- The phone's own chip has not completed a DSM-KROOT in any field log yet.
+- The website publishes debug builds. On Google Play there is only an internal test.
+- *GNSS Raw Measurements* and *Detection Sensitivity Level* in Settings do nothing yet.
