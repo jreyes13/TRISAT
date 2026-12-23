@@ -94,22 +94,40 @@ import kotlin.math.abs
 private const val ARRIVAL_RADIUS_M = 100.0
 private const val FIX_MAX_AGE_MS = 10_000L
 
-/**
- * Cockpit-style dashboard: ground speed, track, GNSS altitude, accuracy and the OSNMA state, with the
- * compass, the map with the GPX route and the go-to guidance. Every value says where it comes from.
- * A supplementary aid, not certified for navigation.
- */
-@Composable
-fun CockpitDashboard(
-    navigation: NavigationController,
-    location: LocationData,
-    satellites: List<SatelliteDetail>,
-    positionTrust: PositionTrust,
-    isSimulated: Boolean,
-    authenticatedSvids: Set<Int> = emptySet(),
-    authenticationLights: AuthenticationLights? = null,
-    osnmaStandby: Boolean = false
+/** What Home and Navigate show about the position, computed once from the receiver and the phone's sensors. */
+internal class CockpitState(
+    val navigation: NavigationController,
+    val location: LocationData,
+    val prefs: NavPreferences,
+    val orientation: com.example.myapplication.data.nav.OrientationState,
+    val trail: List<com.example.myapplication.data.nav.TrailPoint>,
+    val pois: List<Poi>,
+    val target: ActiveTarget?,
+    val recording: com.example.myapplication.data.nav.RecordingState,
+    val geoid: Double?,
+    val now: Long,
+    val fresh: Boolean,
+    val speedMps: Double?,
+    val trackDeg: Double?,
+    val mslM: Double?,
+    val altM: Double?,
+    val declination: Double?,
+    val headingTrue: Double?,
+    val verticalSpeedMps: Double?,
 ) {
+    val speedText: String get() = speedMps?.let { String.format(Locale.US, "%.0f", it * prefs.speedUnit.perMps) } ?: "---"
+    val altitudeText: String get() = altM?.let { String.format(Locale.US, "%.0f", it * prefs.altitudeUnit.perMeter) } ?: "---"
+    val altitudeLabel: String get() = if (altM != null && mslM == null) "Altitude · ellipsoid" else "Altitude · MSL"
+    val accuracyText: String
+        get() = if (fresh && location.accuracy > 0) String.format(Locale.US, "±%.0f", location.accuracy * prefs.altitudeUnit.perMeter) else "---"
+
+    fun nextSpeedUnit() = navigation.updatePreferences { it.copy(speedUnit = it.speedUnit.next()) }
+    fun nextAltitudeUnit() = navigation.updatePreferences { it.copy(altitudeUnit = it.altitudeUnit.next()) }
+    fun toggleTiles() = navigation.updatePreferences { it.copy(mapTiles = !it.mapTiles) }
+}
+
+@Composable
+internal fun rememberCockpitState(navigation: NavigationController, location: LocationData): CockpitState {
     val prefs by navigation.preferences.collectAsState()
     val orientation by navigation.sensors.state.collectAsState()
     val trail by navigation.trail.collectAsState()
@@ -153,70 +171,38 @@ fun CockpitDashboard(
         val (t1, a1) = altHistory.last()
         if (t1 - t0 >= 4_000L) (a1 - a0) / ((t1 - t0) / 1000.0) else null
     } else null
-
-    val colors = Trisat.colors
-    var showPois by remember { mutableStateOf(false) }
-    var showMaps by remember { mutableStateOf(false) }
-    if (showPois) PoiDialog(navigation, pois, location, fresh, prefs, onDismiss = { showPois = false })
-    var showRoutes by remember { mutableStateOf(false) }
-    if (showRoutes) RoutesDialog(navigation, onDismiss = { showRoutes = false })
-    if (showMaps) MapsDialog(
-        prefs.mapTiles,
-        onToggleTiles = { navigation.updatePreferences { it.copy(mapTiles = !it.mapTiles) } },
-        onRoutes = { showMaps = false; navigation.refreshRoutes(); showRoutes = true },
-        onDismiss = { showMaps = false }
+    return CockpitState(
+        navigation, location, prefs, orientation, trail, pois, target, recording, geoid, now, fresh, speedMps, trackDeg, mslM, altM, declination, headingTrue, verticalSpeedMps
     )
+}
 
+/** Speed and signal ring with the OSNMA state in the centre. */
+@Composable
+internal fun CockpitRing(state: CockpitState, satellites: List<SatelliteDetail>, trust: PositionTrust, isSimulated: Boolean, authenticatedSvids: Set<Int>, modifier: Modifier) {
+    val colors = Trisat.colors
+    val prefs = state.prefs
     val (osnmaLabel, osnmaColor, osnmaBg) = when {
         isSimulated -> Triple("SIMULATED", colors.computed, colors.computedBg)
-        positionTrust.level == PositionTrustLevel.AUTHENTICATED -> Triple("OSNMA · AUTH FIX", colors.authenticated, colors.authenticatedBg)
-        positionTrust.level == PositionTrustLevel.CAUTION -> Triple("OSNMA · CAUTION", colors.caution, colors.cautionBg)
-        positionTrust.level == PositionTrustLevel.ALERT -> Triple("OSNMA · FAILED", colors.alert, colors.cautionBg)
+        trust.level == PositionTrustLevel.AUTHENTICATED -> Triple("OSNMA · AUTH FIX", colors.authenticated, colors.authenticatedBg)
+        trust.level == PositionTrustLevel.CAUTION -> Triple("OSNMA · CAUTION", colors.caution, colors.cautionBg)
+        trust.level == PositionTrustLevel.ALERT -> Triple("OSNMA · FAILED", colors.alert, colors.cautionBg)
         else -> Triple("NOT AUTHENTICATED", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceVariant)
     }
+    SpeedSignalRing(
+        speedMps = state.speedMps, unit = prefs.speedUnit, satellites = satellites, authenticatedSvids = authenticatedSvids,
+        osnmaLabel = osnmaLabel, osnmaColor = osnmaColor, osnmaBg = osnmaBg,
+        altitudeText = state.altitudeText,
+        altitudeUnit = prefs.altitudeUnit.label + if (state.altM != null && state.mslM == null) " ellipsoid" else "",
+        accuracyText = state.accuracyText, accuracyUnit = prefs.altitudeUnit.label,
+        modifier = modifier.clickable(onClickLabel = "Change the speed unit") { state.nextSpeedUnit() }
+    )
+}
 
-    val mapCard: @Composable (Modifier) -> Unit = { mod ->
-        Column(mod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TrackMap(
-                trail = trail,
-                current = if (fresh) location.latitude to location.longitude else null,
-                courseDeg = trackDeg,
-                pois = pois,
-                target = target?.poi,
-                showTiles = prefs.mapTiles,
-                onToggleTiles = { navigation.updatePreferences { it.copy(mapTiles = !it.mapTiles) } },
-                modifier = Modifier.fillMaxWidth().height(300.dp)
-            )
-            MapActions(
-                recording = recording,
-                hasTarget = target != null,
-                onMaps = { showMaps = true },
-                onRecord = { if (recording.active) navigation.stopRecording() else navigation.startRecording() },
-                onGoTo = { showPois = true }
-            )
-            if (recording.active) RecordBar(recording)
-        }
-    }
-    val ring: @Composable (Modifier) -> Unit = { mod ->
-        SpeedSignalRing(
-            speedMps = speedMps,
-            unit = prefs.speedUnit,
-            satellites = satellites,
-            authenticatedSvids = authenticatedSvids,
-            osnmaLabel = osnmaLabel,
-            osnmaColor = osnmaColor,
-            osnmaBg = osnmaBg,
-            altitudeText = altM?.let { String.format(Locale.US, "%.0f", it * prefs.altitudeUnit.perMeter) } ?: "---",
-            altitudeUnit = prefs.altitudeUnit.label + if (altM != null && mslM == null) " ellipsoid" else "",
-            accuracyText = if (fresh && location.accuracy > 0) String.format(Locale.US, "±%.0f", location.accuracy * prefs.altitudeUnit.perMeter) else "---",
-            accuracyUnit = prefs.altitudeUnit.label,
-            modifier = mod.clickable(onClickLabel = "Change the speed unit") {
-                navigation.updatePreferences { it.copy(speedUnit = it.speedUnit.next()) }
-            }
-        )
-    }
-    val tiles: @Composable () -> Unit = {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+/** Track, vertical speed, altitude, vertical accuracy, pressure and load, each with its source. */
+@Composable
+internal fun CockpitTiles(state: CockpitState) = with(state) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CockpitTile(
                 "TRK · true track",
                 trackDeg?.let { String.format(Locale.US, "%03.0f", it) } ?: "---",
@@ -285,84 +271,10 @@ fun CockpitDashboard(
             }
         }
     }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-    ) {
-        BoxWithConstraints(Modifier.padding(12.dp)) {
-            val wide = maxWidth >= 640.dp
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatusStrip(positionTrust, isSimulated, location, fresh, satellites, now)
-                if (wide) {
-                    // Landscape and tablets: map on the right, ring and instruments on the left
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ring(Modifier.fillMaxWidth().widthIn(max = 380.dp).align(Alignment.CenterHorizontally))
-                            CockpitOsnmaCard(positionTrust, authenticationLights, osnmaStandby)
-                            InstrumentsPanel(navigation, prefs, orientation, headingTrue, declination, trackDeg, target, location, fresh)
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            mapCard(Modifier.fillMaxWidth())
-                            if (target != null) GoToPanel(navigation, prefs, target, pois, location, fresh, speedMps, trackDeg, headingTrue, altM, mslM != null)
-                            tiles()
-                        }
-                    }
-                } else {
-                    // Phone: map, then the speed and signal ring, then compass and horizon
-                    mapCard(Modifier.fillMaxWidth())
-                    if (target != null) GoToPanel(navigation, prefs, target, pois, location, fresh, speedMps, trackDeg, headingTrue, altM, mslM != null)
-                    ring(Modifier.fillMaxWidth().widthIn(max = 420.dp).align(Alignment.CenterHorizontally))
-                    CockpitOsnmaCard(positionTrust, authenticationLights, osnmaStandby)
-                    InstrumentsPanel(navigation, prefs, orientation, headingTrue, declination, trackDeg, target, location, fresh)
-                    tiles()
-                }
-                Text(
-                    "Supplementary aid, not certified for navigation. Speed, track and altitude come from the GNSS receiver " +
-                        "and are not authenticated; the OSNMA state says whether an authenticated Galileo position confirms it.",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-/** The map's three functions: maps (background and offline use), record a GPX route, go to a point of interest. */
-@Composable
-private fun MapActions(
-    recording: com.example.myapplication.data.nav.RecordingState,
-    hasTarget: Boolean,
-    onMaps: () -> Unit,
-    onRecord: () -> Unit,
-    onGoTo: () -> Unit
-) {
-    val colors = Trisat.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onMaps, modifier = Modifier.weight(1f), contentPadding = ButtonDefaults.TextButtonContentPadding) {
-            Icon(Icons.Rounded.Layers, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Maps", fontSize = 12.sp, maxLines = 1)
-        }
-        Button(
-            onClick = onRecord,
-            modifier = Modifier.weight(1f),
-            contentPadding = ButtonDefaults.TextButtonContentPadding,
-            colors = ButtonDefaults.buttonColors(containerColor = if (recording.active) colors.alert else MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = if (recording.active) MaterialTheme.colorScheme.surface else colors.alert)
-        ) {
-            Icon(if (recording.active) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(if (recording.active) "Stop" else "Record", fontSize = 12.sp, maxLines = 1)
-        }
-        OutlinedButton(onClick = onGoTo, modifier = Modifier.weight(1f), contentPadding = ButtonDefaults.TextButtonContentPadding) {
-            Icon(Icons.Rounded.Navigation, null, Modifier.size(18.dp), tint = if (hasTarget) colors.computed else LocalContentColor.current)
-            Spacer(Modifier.width(4.dp)); Text("Go to POI", fontSize = 12.sp, maxLines = 1)
-        }
-    }
 }
 
 @Composable
-private fun MapsDialog(showTiles: Boolean, onToggleTiles: () -> Unit, onRoutes: () -> Unit, onDismiss: () -> Unit) {
+internal fun MapsDialog(showTiles: Boolean, onToggleTiles: () -> Unit, onRoutes: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
@@ -392,45 +304,7 @@ private fun MapsDialog(showTiles: Boolean, onToggleTiles: () -> Unit, onRoutes: 
 }
 
 @Composable
-private fun StatusStrip(
-    trust: PositionTrust,
-    isSimulated: Boolean,
-    location: LocationData,
-    fresh: Boolean,
-    satellites: List<SatelliteDetail>,
-    now: Long
-) {
-    val color = when {
-        isSimulated -> Trisat.colors.computed
-        trust.level == PositionTrustLevel.AUTHENTICATED -> Trisat.colors.authenticated
-        trust.level == PositionTrustLevel.CAUTION -> Trisat.colors.caution
-        trust.level == PositionTrustLevel.ALERT -> Trisat.colors.alert
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val utc = remember { SimpleDateFormat("HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") } }
-    val sats = satellites.distinctBy { it.constellation to it.svid }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (isSimulated) "SIMULATED DATA" else if (trust.level == PositionTrustLevel.AUTHENTICATED) "OSNMA · POSITION CONFIRMED" else trust.title,
-                color = color, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1
-            )
-            Text(
-                when {
-                    !location.hasFix -> "No position"
-                    location.isNetworkLocation -> "Network location, not satellites"
-                    !fresh -> "Position lost (last one ${(now - location.timestampMillis) / 1000} s ago)"
-                    else -> "${sats.count { it.usedInFix }} satellites in fix of ${sats.size} tracked"
-                },
-                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
-            )
-        }
-        Text(utc.format(Date(now)), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-    }
-}
-
-@Composable
-private fun InstrumentsPanel(
+internal fun InstrumentsPanel(
     navigation: NavigationController,
     prefs: NavPreferences,
     orientation: com.example.myapplication.data.nav.OrientationState,
@@ -477,7 +351,7 @@ private fun InstrumentsPanel(
 }
 
 @Composable
-private fun GoToPanel(
+internal fun GoToPanel(
     navigation: NavigationController,
     prefs: NavPreferences,
     target: ActiveTarget?,
@@ -570,7 +444,7 @@ private fun NavLine(label: String, value: String) {
 }
 
 @Composable
-private fun RecordBar(recording: com.example.myapplication.data.nav.RecordingState) {
+internal fun RecordBar(recording: com.example.myapplication.data.nav.RecordingState) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Recording GPX route", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Trisat.colors.alert)
         Text(
@@ -581,7 +455,7 @@ private fun RecordBar(recording: com.example.myapplication.data.nav.RecordingSta
 }
 
 @Composable
-private fun RoutesDialog(navigation: NavigationController, onDismiss: () -> Unit) {
+internal fun RoutesDialog(navigation: NavigationController, onDismiss: () -> Unit) {
     val routes by navigation.routes.collectAsState()
     val recording by navigation.recording.collectAsState()
     val scope = rememberCoroutineScope()
@@ -625,7 +499,7 @@ private fun RoutesDialog(navigation: NavigationController, onDismiss: () -> Unit
 }
 
 @Composable
-private fun PoiDialog(
+internal fun PoiDialog(
     navigation: NavigationController,
     pois: List<Poi>,
     location: LocationData,
@@ -745,47 +619,22 @@ private fun AddPoiDialog(
     )
 }
 
-/**
- * OSNMA start lights under the speed ring, as on iPhone and iPad. With the TLE-predicted sky there are no
- * Galileo navigation messages, so the card shows unlit lamps and says how to start the checks.
- */
+/** Unlit lamps for the TLE-predicted sky: it carries no Galileo navigation messages, so there is nothing to check. */
 @Composable
-private fun CockpitOsnmaCard(trust: PositionTrust, lights: AuthenticationLights?, standby: Boolean) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
-            .padding(12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Shield, contentDescription = null, tint = Trisat.colors.gnss, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Galileo OSNMA Authentication", style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            if (standby) {
-                Text("STANDBY", fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp))
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        if (standby) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                repeat(6) {
+internal fun OsnmaStandbyLights() {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth()) {
+            listOf("Key", "Sat 1", "Sat 2", "Sat 3", "Sat 4", "Position").forEach { label ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
+                    Spacer(Modifier.height(4.dp))
+                    Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(
-                "The predicted sky carries no Galileo navigation messages, so nothing can be authenticated. " +
-                    "Use the phone's receiver, a USB receiver or the UDP bridge to start the OSNMA checks.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-        } else {
-            AuthenticationLightsRow(trust, lights)
         }
+        Text(
+            "OSNMA standby: a predicted sky has no messages to check",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)
+        )
     }
 }

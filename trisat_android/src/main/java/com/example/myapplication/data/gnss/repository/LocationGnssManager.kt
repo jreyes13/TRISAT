@@ -78,6 +78,7 @@ class LocationGnssManager(private val context: Context) {
 
     private val mockGnssGenerator = MockGnssGenerator()
     private val trustScoringEngine = TrustScoringEngine()
+    private val clockJumps = com.example.myapplication.data.gnss.engine.ClockJumpDetector()
     private val osnmaEngine = OsnmaVerificationEngine()
     private val assistedOsnmaClient = AssistedOsnmaClient()
     private var networkClockOffsetMillis: Long = 0L
@@ -349,8 +350,12 @@ class LocationGnssManager(private val context: Context) {
             }
 
             if (_receiverMode.value == GnssReceiverMode.INTERNAL_TLE) {
+                val driftUncertainty = if (clock.hasDriftUncertaintyNanosPerSecond()) clock.driftUncertaintyNanosPerSecond else null
+                val driftChange = clockJumps.add(android.os.SystemClock.elapsedRealtimeNanos(), driftNanosPerSecond, driftUncertainty, discontinuity)
                 val newMeas = GnssMeasurementsData(
                     clockTimeNanos = clockTimeNanos,
+                    driftUncertaintyNanosPerSecond = driftUncertainty,
+                    driftChange = driftChange,
                     clockHardwareClockDiscontinuityCount = discontinuity,
                     biasNanos = biasNanos,
                     driftNanosPerSecond = driftNanosPerSecond,
@@ -358,6 +363,10 @@ class LocationGnssManager(private val context: Context) {
                     timestampMillis = System.currentTimeMillis()
                 )
                 _gnssMeasurementsData.value = newMeas
+                liveOsnma.logPhoneClock(
+                    driftNanosPerSecond, driftUncertainty, discontinuity,
+                    jumpNsPerS = driftChange?.takeIf { it.jumped }?.nanosPerSecond
+                )
                 feedPhonePseudoranges(event)
                 reevaluateTrust(newMeasurements = newMeas)
             }
@@ -443,6 +452,9 @@ class LocationGnssManager(private val context: Context) {
                     locData.timestampMillis - current.timestampMillis < 30_000L
                 ) return
                 _locationData.value = locData
+                if (locData.hasSatelliteFix && !locData.isMock && locData.hasSpeed) {
+                    liveOsnma.logPhoneSpeed(locData.speed, locData.speedAccuracyMetersPerSecond.takeIf { it > 0f }, locData.accuracy)
+                }
                 if (locData.hasSatelliteFix) {
                     _positionHistory.value = (_positionHistory.value + locData).takeLast(200)
                 }
@@ -743,7 +755,7 @@ class LocationGnssManager(private val context: Context) {
             if (event.type == GnssNavigationMessage.TYPE_GAL_I) {
                 ingestGalileoInavPage(
                     svid = event.svid,
-                    data = event.data,
+                    data = GalileoINavBitParser.alignAndroid228(event.data),
                     submessageId = event.submessageId,
                     messageId = event.messageId,
                     status = event.status

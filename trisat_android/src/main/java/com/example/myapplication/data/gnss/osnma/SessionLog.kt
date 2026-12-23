@@ -299,6 +299,17 @@ class SessionLog(
 
         private fun local(format: String) = SimpleDateFormat(format, Locale.US)
 
+        fun phoneClockLine(driftNsPerS: Double?, uncertaintyNsPerS: Double?, discontinuities: Int, jumpNsPerS: Double? = null): String =
+            (if (driftNsPerS == null) "drift not reported" else String.format(Locale.US, "drift %+.1f ns/s", driftNsPerS)) +
+                (if (uncertaintyNsPerS == null) " · uncertainty unknown" else String.format(Locale.US, " · uncertainty %.1f ns/s", uncertaintyNsPerS)) +
+                " · discontinuities $discontinuities" +
+                (if (jumpNsPerS == null) "" else String.format(Locale.US, " · DRIFT JUMP %+.1f ns/s", jumpNsPerS))
+
+        fun phoneSpeedLine(speedMps: Float, speedAccuracyMps: Float?, accuracyM: Float): String =
+            String.format(Locale.US, "speed %.2f m/s", speedMps) +
+                (if (speedAccuracyMps == null) " · uncertainty unknown" else String.format(Locale.US, " · uncertainty %.2f m/s", speedAccuracyMps)) +
+                String.format(Locale.US, " · position accuracy %.1f m", accuracyM)
+
         fun inavLine(page: ParsedGalileoINavPage, payloadHex: String): String = String.format(
             Locale.US, "E%02d GAL_E1 WT%d %s %s", page.svid, page.wordType, if (page.crcValid) "CRC OK" else "CRC FAIL", payloadHex
         )

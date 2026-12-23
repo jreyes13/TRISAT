@@ -43,6 +43,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -98,7 +100,11 @@ fun TrackMap(
     target: Poi?,
     showTiles: Boolean,
     onToggleTiles: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(16.dp),
+    /** Parts of the map covered by the header and by the panel: buttons and attribution stay clear of them. */
+    topInset: Dp = 0.dp,
+    bottomInset: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -125,7 +131,7 @@ fun TrackMap(
 
     Box(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(shape)
             .background(background)
             .onSizeChanged { size = it }
             .pointerInput(zoom) {
@@ -144,16 +150,12 @@ fun TrackMap(
     ) {
         if (hasCenter && size.width > 0 && showTiles) {
             val n = 1 shl zoom
-            // Day: tiles as they are. Dark: dimmed. Night: dim red only, to keep night vision.
+            // Day: tiles as they are. Dark: light roads on navy. Night: the same in dim red, to keep night vision.
             val dark = remember(dayTheme, colors.isNight) {
                 when {
                     dayTheme -> null
-                    colors.isNight -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-                        0.15f, 0.25f, 0.05f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 0f
-                    )))
-                    else -> ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.4f) }.also {
-                        it.timesAssign(ColorMatrix(floatArrayOf(0.6f, 0f, 0f, 0f, 0f, 0f, 0.6f, 0f, 0f, 0f, 0f, 0f, 0.6f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
-                    })
+                    colors.isNight -> invertedTiles(18f, 5f, 4f, 1.15f, 0.36f, 0.30f)
+                    else -> invertedTiles(5f, 25f, 46f, 0.72f, 0.98f, 1.15f)
                 }
             }
             for (tx in floor(ox / tilePx).toInt()..floor((ox + size.width) / tilePx).toInt()) {
@@ -207,7 +209,7 @@ fun TrackMap(
         if (!hasCenter) {
             Text("Waiting for a position", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.Center))
         }
-        Column(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+        Column(Modifier.align(Alignment.TopEnd).padding(top = topInset).padding(8.dp)) {
             MapButton({ if (zoom < MAX_ZOOM) zoom++ }) { Icon(Icons.Rounded.Add, "Zoom in") }
             MapButton({ if (zoom > MIN_ZOOM) zoom-- }) { Icon(Icons.Rounded.Remove, "Zoom out") }
             MapButton({ follow = true }) { Icon(Icons.Rounded.MyLocation, "Follow my position", tint = if (follow) colors.gnss else Color.Unspecified) }
@@ -221,9 +223,15 @@ fun TrackMap(
                 if (mPerDp * 100 >= 1000) String.format(Locale.US, "%.1f km", mPerDp / 10) else "${(mPerDp * 100).toInt()} m"),
             fontSize = 9.sp,
             color = onMap,
-            modifier = Modifier.align(Alignment.BottomStart).background(background.copy(alpha = 0.75f)).padding(horizontal = 6.dp, vertical = 2.dp)
+            modifier = Modifier.align(Alignment.BottomStart).padding(bottom = bottomInset).background(background.copy(alpha = 0.75f)).padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
+}
+
+/** Tiles inverted over a base colour: paper becomes the base or darker, text and lines become light. */
+private fun invertedTiles(r: Float, g: Float, b: Float, kr: Float, kg: Float, kb: Float): ColorFilter {
+    fun row(k: Float, base: Float) = floatArrayOf(-k * 0.30f, -k * 0.59f, -k * 0.11f, 0f, base + k * 236f)
+    return ColorFilter.colorMatrix(ColorMatrix(row(kr, r) + row(kg, g) + row(kb, b) + floatArrayOf(0f, 0f, 0f, 1f, 0f)))
 }
 
 @Composable

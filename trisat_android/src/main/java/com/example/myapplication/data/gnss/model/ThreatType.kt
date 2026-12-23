@@ -14,8 +14,8 @@ enum class ThreatType(
         description = "The receiver lowered its gain (AGC). Strong interference does this; so can other radio equipment nearby."
     ),
     CLOCK_DRIFT_ANOMALY(
-        title = "Clock drift above the limit",
-        description = "The receiver clock drifts by more than 100 ns/s. False signals can cause it, but an ordinary phone oscillator can drift this much too."
+        title = "Sudden clock change",
+        description = "The drift of the receiver clock changed at once. False signals can cause it; so can a sudden change of temperature or a poor signal."
     ),
     UNAUTHENTICATED_SIGNAL(
         title = "Galileo OSNMA check failed",

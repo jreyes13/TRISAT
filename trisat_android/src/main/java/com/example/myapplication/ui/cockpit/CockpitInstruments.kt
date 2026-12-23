@@ -259,5 +259,5 @@ fun GuidanceArrow(relativeDeg: Double?, color: Color, modifier: Modifier = Modif
 
 @Composable
 fun SmallCaption(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    Text(text, fontSize = 11.sp, color = color, modifier = Modifier.padding(top = 4.dp))
+    Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = color, modifier = Modifier.padding(top = 4.dp))
 }

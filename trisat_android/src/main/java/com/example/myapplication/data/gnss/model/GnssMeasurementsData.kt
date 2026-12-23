@@ -8,6 +8,8 @@ data class GnssMeasurementsData(
     val biasUncertaintyNanos: Double? = null,
     val driftNanosPerSecond: Double? = null,
     val driftUncertaintyNanosPerSecond: Double? = null,
+    /** How the drift compares with the seconds before; null while there is nothing to compare. */
+    val driftChange: ClockDriftChange? = null,
     val measurements: List<GnssMeasurementDetail> = emptyList(),
     val isMock: Boolean = false,
     val timestampMillis: Long = System.currentTimeMillis()
@@ -24,3 +26,6 @@ data class GnssMeasurementsData(
             } else null
         }
 }
+
+/** Change of the receiver clock drift against the seconds before; [jumped] when it passed the limit in the last minute. */
+data class ClockDriftChange(val nanosPerSecond: Double, val jumped: Boolean)

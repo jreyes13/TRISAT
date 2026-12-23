@@ -76,6 +76,48 @@ class AssistedOsnmaTest {
         assertEquals(null, GalileoINavBitParser.parseAndroidNavMessage(2, ByteArray(20)))
     }
 
+    /** 82 pages of E28 as a Pixel 6 (Broadcom BCM4776) delivered them: the 4 spare bits come first. */
+    @Test
+    fun pixel6Pages_withSpareBitsFirst_areAllReadCorrectly() {
+        val pages = javaClass.getResource("/pixel6_inav_right_aligned.txt")!!.readText().trim().lines().map { it.split(' ') }
+        assertEquals(82, pages.size)
+        var asDelivered = 0
+        for ((sv, hex) in pages) {
+            val svid = sv.drop(1).toInt()
+            val data = com.example.myapplication.data.gnss.osnma.OsnmaHex.decode(hex)!!
+            if (GalileoINavBitParser.parseAndroid228(svid, data)!!.crcValid) asDelivered++
+            val page = GalileoINavBitParser.parseAndroidNavMessage(svid, data)!!
+            assertTrue(hex, page.crcValid)
+            assertTrue("word type ${page.wordType}", page.wordType in 0..10 || page.wordType in 16..20)
+            // Aligning is final: doing it twice changes nothing
+            val aligned = GalileoINavBitParser.alignAndroid228(data)
+            assertTrue(aligned.contentEquals(GalileoINavBitParser.alignAndroid228(aligned)))
+        }
+        // Two of them pass the CRC in the wrong place too, so the CRC cannot choose the layout
+        assertEquals(2, asDelivered)
+    }
+
+    @Test
+    fun documentedLayout_isLeftUntouched() {
+        for (tow in 345600..345900 step 2) {
+            val page = GalileoINavBitParser.toAndroid228(
+                GalileoINavBitParser.buildFull240BitNominalPage(
+                    data128 = GalileoINavBitParser.buildWordType5(wn = 1248, tow = tow),
+                    hkrootByte = 0x82.toByte(), mack4 = byteArrayOf(0x7B, 0xB2.toByte(), 0x38, 0xC8.toByte())
+                )
+            )
+            assertTrue(page.contentEquals(GalileoINavBitParser.alignAndroid228(page)))
+        }
+    }
+
+    @Test
+    fun phoneClockAndSpeedLines_sayWhatIsUnknown() {
+        val log = com.example.myapplication.data.gnss.osnma.SessionLog
+        assertEquals("drift -412.5 ns/s · uncertainty 3.0 ns/s · discontinuities 2", log.phoneClockLine(-412.5, 3.0, 2))
+        assertEquals("drift not reported · uncertainty unknown · discontinuities 0", log.phoneClockLine(null, null, 0))
+        assertEquals("speed 1.80 m/s · uncertainty unknown · position accuracy 29.0 m", log.phoneSpeedLine(1.8f, null, 29f))
+    }
+
     @Test
     fun testOsnmaVerificationEngine_AssistedBitwiseAndSpoofingTransitions() {
         val engine = OsnmaVerificationEngine()

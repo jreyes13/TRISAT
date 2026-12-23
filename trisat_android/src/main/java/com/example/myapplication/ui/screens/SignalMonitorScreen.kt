@@ -1,5 +1,26 @@
 package com.example.myapplication.ui.screens
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.example.myapplication.data.gnss.model.GnssReceiverMode
+import com.example.myapplication.navigation.AppNavigator
+import com.example.myapplication.navigation.SettingsSection
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.Trisat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,121 +108,184 @@ data class FrequencyBandSummary(
     val peakCn0DbHz: Float
 )
 
-@Suppress("DEPRECATION")
 @Composable
-fun SignalMonitorScreen(
-    gnssViewModel: GnssViewModel = viewModel(),
-    onNavigateToSettings: () -> Unit = {}
-) {
+fun SignalMonitorScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewModel()) {
     val gnssStatus by gnssViewModel.gnssStatusState.collectAsState()
     val gnssMeasurements by gnssViewModel.gnssMeasurementsState.collectAsState()
     val locationData by gnssViewModel.locationState.collectAsState()
-    val trustReport by gnssViewModel.trustReportState.collectAsState()
     val isMockMode by gnssViewModel.isMockMode.collectAsState()
     val inavMessages by gnssViewModel.inavMessagesState.collectAsState()
     val hasInavSupport by gnssViewModel.hasInavSupportState.collectAsState()
     val inavDiagnostics by gnssViewModel.inavDiagnosticsState.collectAsState()
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
-
     val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
+    val udpState by gnssViewModel.udpReceiverState.collectAsState()
+    val usbState by gnssViewModel.usbReceiverState.collectAsState()
     val satellites = gnssStatus.satellites
+    val predicted = receiverMode == GnssReceiverMode.SIMULATION_TLE
     val (positionTrust, authenticationLights) = rememberAuthentication(
         liveOsnma, isMockMode, locationData,
         galileoInFix = satellites.filter { it.usedInFix && it.constellation == ConstellationType.GALILEO }.map { it.svid }.toSet()
     )
-    // Simulated satellites never get a lock; nor do live bars from a replayed log's authentication
+    // Simulated satellites are never marked; nor are live ones from a replayed log's authentication
     val authenticatedSvids = if (isMockMode || liveOsnma.replayClockMillis != null) emptySet()
         else liveOsnma.summary.usableSvids.toSet()
 
     // Standby view if awaiting live satellite hardware data
-    val isStandby = satellites.isEmpty() && !isMockMode && receiverMode != com.example.myapplication.data.gnss.model.GnssReceiverMode.SIMULATION_TLE
-    if (isStandby) {
-        SignalStandbyView(positionTrust, onNavigateToSettings = onNavigateToSettings, authenticationLights = authenticationLights)
+    if (satellites.isEmpty() && !isMockMode && !predicted) {
+        SignalStandbyView(positionTrust, onNavigateToSettings = { navigator.openSettings(SettingsSection.SOURCE) }, authenticationLights = authenticationLights)
         return
     }
 
-    // One constellation filter for the skyplot, the bars and the position below them
-    var selectedConstellation by rememberSaveable { mutableStateOf<ConstellationType?>(null) }
-    val udpState by gnssViewModel.udpReceiverState.collectAsState()
-    val usbState by gnssViewModel.usbReceiverState.collectAsState()
+    var constellation by rememberSaveable { mutableStateOf<ConstellationType?>(null) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val isWifiBridge = udpState.status == com.example.myapplication.data.gnss.net.UdpReceiverStatus.STREAMING &&
         !usbState.isReceiving(System.currentTimeMillis())
-    val skySatellites = if (selectedConstellation == null) satellites else satellites.filter { it.constellation == selectedConstellation }
-    val inavSvidSet = remember(inavMessages) { inavMessages.filter { it.isGalileoInav }.map { it.svid }.toSet() }
 
-    // Skyplot, bars, start lights and the position for the chosen constellation, in that order
-    val mainCards: LazyListScope.() -> Unit = {
-        item { com.example.myapplication.ui.components.SkyplotCard(satellites = skySatellites, inavSvidSet = inavSvidSet) }
-        item { SignalStrengthCard(satellites, authenticatedSvids, selectedConstellation) { selectedConstellation = it } }
-        item { OsnmaAuthenticationCard(positionTrust, authenticationLights) }
-        item {
-            com.example.myapplication.ui.components.FilteredPositionCard(
-                selected = selectedConstellation,
-                satellites = satellites,
-                location = locationData,
-                liveOsnma = liveOsnma,
-                positionTrust = positionTrust,
-                receiverMode = receiverMode,
-                isWifiBridge = isWifiBridge
-            )
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { ScreenTitle("Signal", "Source") { navigator.openSettings(SettingsSection.SOURCE) } }
+        item { DesignTabs(listOf("Satellites", "Bands", "I/NAV"), navigator.signalTab) { navigator.signalTab = it } }
+        when (navigator.signalTab) {
+            0 -> {
+                item {
+                    SignalOverview(
+                        gnssStatus.strongestSignals, satellites, authenticatedSvids, constellation, selected,
+                        source = when {
+                            predicted -> "Predicted sky · C/N0 estimated"
+                            isMockMode -> "Simulated"
+                            else -> null
+                        },
+                        onConstellation = { constellation = it; selected = null }, onSelect = { selected = it }
+                    )
+                }
+                item {
+                    HeroCard {
+                        Kicker(if (predicted) "Sky · predicted" else if (isMockMode) "Sky · simulated" else "Sky")
+                        SkyView(
+                            gnssStatus.strongestSignals.filter { constellation == null || it.constellation == constellation },
+                            authenticatedSvids, Modifier.fillMaxWidth().padding(vertical = 10.dp), selected
+                        ) { selected = it }
+                        SkyLegend(showAuthenticated = authenticatedSvids.isNotEmpty())
+                    }
+                }
+                item {
+                    FilteredPositionCard(
+                        selected = constellation, satellites = satellites, location = locationData, liveOsnma = liveOsnma,
+                        positionTrust = positionTrust, receiverMode = receiverMode, isWifiBridge = isWifiBridge
+                    )
+                }
+                item {
+                    ExpandRow("How to read C/N0") {
+                        Note(
+                            "The height of a bar is the signal's strength over the noise, in dB-Hz. A satellite can be strong and still not take " +
+                                "part in the position. Green: OSNMA authenticated its navigation data, which says nothing about its strength."
+                        )
+                    }
+                }
+                item { MapAndLocationActionCard(location = locationData) }
+            }
+            1 -> {
+                item { Cn0BandDistributionCard(satellites = satellites) }
+                item { ConstellationReceptionCard(satellites = satellites) }
+                item { SignalStrengthCard(satellites, authenticatedSvids, constellation) { constellation = it } }
+                item { RawClockAndAgcCard(gnssMeasurements = gnssMeasurements) }
+            }
+            else -> {
+                item { GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics) }
+                item { GalileoInavDiagnosticCard(hasInavSupport = hasInavSupport, inavMessages = inavMessages, diagnostics = inavDiagnostics) }
+            }
         }
     }
-    val detailCards: LazyListScope.() -> Unit = {
-        item {
-            HeaderStatsCard(
-                gnssStatus = gnssStatus,
-                hdop = trustReport.dop?.hdop,
-                isMockMode = isMockMode,
-                onToggleMockMode = { gnssViewModel.toggleMockMode(it) }
-            )
-        }
-        item { ConstellationReceptionCard(satellites = satellites) }
-        item { Cn0BandDistributionCard(satellites = satellites) }
-        item { RawClockAndAgcCard(gnssMeasurements = gnssMeasurements) }
-        item { GalileoOsnmaReceptionCard(satellites = satellites, diagnostics = inavDiagnostics) }
-        item {
-            GalileoInavDiagnosticCard(
-                hasInavSupport = hasInavSupport,
-                inavMessages = inavMessages,
-                diagnostics = inavDiagnostics
-            )
-        }
-        item { MapAndLocationActionCard(location = locationData) }
-    }
+}
 
-    val windowAdaptiveInfo = currentWindowAdaptiveInfo()
-    val isWideScreen = windowAdaptiveInfo.windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
-
-    if (isWideScreen) {
-        // Wide Adaptive Split View Layout (Tablet / Foldable)
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                content = mainCards
-            )
-            LazyColumn(
-                modifier = Modifier.weight(1.2f).fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                content = detailCards
-            )
+/** Every satellite as one bar, its strongest signal: filled = in use, hollow = tracked only, green = OSNMA-authenticated data. */
+@Composable
+private fun SignalOverview(
+    strongest: List<SatelliteDetail>,
+    allSignals: List<SatelliteDetail>,
+    authenticatedSvids: Set<Int>,
+    constellation: ConstellationType?,
+    selected: String?,
+    source: String?,
+    onConstellation: (ConstellationType?) -> Unit,
+    onSelect: (String?) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val colors = Trisat.colors
+    val shown = strongest.filter { constellation == null || it.constellation == constellation }
+        .sortedWith(compareBy({ !it.usedInFix }, { it.constellation != ConstellationType.GALILEO }, { it.constellation.ordinal }, { it.svid }))
+    val index = shown.indexOfFirst { it.formattedSvid == selected }
+    fun step(by: Int) { if (shown.isNotEmpty()) onSelect(shown[if (index < 0) 0 else (index + by + shown.size) % shown.size].formattedSvid) }
+    HeroCard {
+        if (source != null) Kicker(source, colors.computed)
+        Row {
+            Column(Modifier.weight(1f)) {
+                Text("${shown.count { it.usedInFix }} / ${shown.size}", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = scheme.primary)
+                Text(if (source?.startsWith("Predicted") == true) "In use / predicted" else "In use / tracked", fontSize = 13.sp, color = scheme.onSurfaceVariant)
+            }
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(top = 8.dp)) {
+                Text(
+                    if (shown.isEmpty()) "--" else String.format(Locale.US, "%.1f dB-Hz", shown.map { it.cn0DbHz }.average()),
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold
+                )
+                Text("Mean C/N0", fontSize = 13.sp, color = scheme.onSurfaceVariant)
+            }
         }
-    } else {
-        // Compact Screen Layout (Phones)
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            mainCards()
-            detailCards()
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (listOf<ConstellationType?>(null) + ConstellationType.entries.filter { c -> strongest.any { it.constellation == c } }).forEach { c ->
+                FilterChip(
+                    selected = c == constellation, onClick = { onConstellation(c) },
+                    label = { Text("${c?.displayName ?: "All"} ${strongest.count { c == null || it.constellation == c }}") }
+                )
+            }
+        }
+        if (shown.isNotEmpty()) {
+            val current by rememberUpdatedState(shown)
+            Canvas(
+                Modifier.fillMaxWidth().height(96.dp)
+                    .semantics { contentDescription = "Signal strength of ${shown.size} satellites. Use the buttons below to go through them." }
+                    .pointerInput(Unit) {
+                        detectTapGestures { p -> current.getOrNull((p.x / size.width * current.size).toInt())?.let { onSelect(it.formattedSvid) } }
+                    }
+            ) {
+                val slot = size.width / shown.size
+                val bar = (slot * 0.7f).coerceAtMost(22.dp.toPx())
+                val line = 1.5.dp.toPx()
+                shown.forEachIndexed { i, sat ->
+                    val h = (size.height * (sat.cn0DbHz / 55f).coerceIn(0.03f, 1f))
+                    val x = slot * i + (slot - bar) / 2f
+                    val color = if (sat.constellation == ConstellationType.GALILEO && sat.svid in authenticatedSvids) colors.authenticated else colors.gnss
+                    val radius = CornerRadius(3.dp.toPx())
+                    if (sat.usedInFix) drawRoundRect(color, Offset(x, size.height - h), Size(bar, h), radius)
+                    else drawRoundRect(color, Offset(x + line / 2, size.height - h + line / 2), Size(bar - line, h - line), radius, style = Stroke(line))
+                    if (i == index) drawRoundRect(colors.caution, Offset(slot * i, 0f), Size(slot, size.height), radius, style = Stroke(line))
+                }
+            }
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalIconButton(onClick = { step(-1) }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous satellite") }
+                val sat = shown.getOrNull(index)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        sat?.let { "${it.formattedSvid} · ${String.format(Locale.US, "%.0f dB-Hz", it.cn0DbHz)}" } ?: "Tap a satellite",
+                        fontWeight = FontWeight.Bold, color = scheme.primary
+                    )
+                    Text(
+                        when {
+                            sat == null -> "0–55 dB-Hz · filled = in use"
+                            sat.constellation == ConstellationType.GALILEO && sat.svid in authenticatedSvids -> "Data authenticated by OSNMA"
+                            sat.usedInFix -> "In use"
+                            else -> "Tracked, not in use"
+                        },
+                        fontSize = 12.sp, color = scheme.onSurfaceVariant
+                    )
+                }
+                FilledTonalIconButton(onClick = { step(1) }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next satellite") }
+            }
+            if (selected != null) allSignals.filter { it.formattedSvid == selected }.forEach { SatelliteDetailCard(satellite = it) }
         }
     }
 }
@@ -223,78 +307,6 @@ fun OsnmaAuthenticationCard(positionTrust: PositionTrust, authenticationLights: 
                 fontWeight = FontWeight.Bold
             )
             AuthenticationLightsRow(positionTrust, authenticationLights, Modifier.padding(top = 12.dp))
-        }
-    }
-}
-
-@Composable
-fun HeaderStatsCard(
-    gnssStatus: GnssStatusData,
-    hdop: Double?,
-    isMockMode: Boolean,
-    onToggleMockMode: (Boolean) -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "GNSS Raw Signal Monitor",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${gnssStatus.satellites.distinctBy { it.constellation to it.svid }.size} Satellites Tracked",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Avg C/N0: ${String.format(Locale.US, "%.1f", gnssStatus.averageCn0DbHz)} dB-Hz • HDOP: ${hdop?.let { String.format(Locale.US, "%.2f", it) } ?: "--"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusBadge(
-                    text = if (isMockMode) "SIMULATION MODE" else "REAL HARDWARE",
-                    level = if (isMockMode) StatusLevel.WARNING else StatusLevel.SECURE
-                )
-
-                OutlinedButton(
-                    onClick = { onToggleMockMode(!isMockMode) },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
-                        text = if (isMockMode) "Use Real Hardware" else "Use Simulation",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
         }
     }
 }
@@ -451,8 +463,8 @@ fun GalileoOsnmaReceptionCard(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "These counters show what the receiver delivers. The OSNMA-authenticated position is on the " +
-                    "Dashboard, and the verification events are in Threat Analysis.",
+                text = "These counters show what the receiver delivers. The OSNMA-authenticated position is on " +
+                    "Home, and the verification events are in Security.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -799,11 +811,6 @@ fun Cn0BandDistributionCard(satellites: List<SatelliteDetail>) {
                         fontWeight = FontWeight.Bold
                     )
                 }
-
-                StatusBadge(
-                    text = "L1/L5/E1/E5a BANDS",
-                    level = StatusLevel.INFO
-                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -931,7 +938,12 @@ fun RawClockAndAgcCard(gnssMeasurements: GnssMeasurementsData) {
                 RawMetricTile(
                     label = "Clock Drift",
                     value = if (drift != null) "${String.format(Locale.US, "%.1f", drift)} ns/s" else "--",
-                    subtitle = if (drift == null) "Not reported" else if (kotlin.math.abs(drift) > 100.0) "Above 100 ns/s" else "Within 100 ns/s",
+                    subtitle = when {
+                        gnssMeasurements.driftChange?.jumped == true -> "Sudden change"
+                        drift == null -> "Not reported"
+                        gnssMeasurements.driftChange == null -> "Not compared yet"
+                        else -> "No jumps"
+                    },
                     icon = Icons.Rounded.Timer,
                     modifier = Modifier.weight(1f)
                 )
@@ -1245,10 +1257,3 @@ fun SignalStandbyView(
     }
 }
 
-@Preview(showBackground = true)
-@Composable
-fun SignalMonitorScreenPreview() {
-    TRISATTheme {
-        SignalMonitorScreen()
-    }
-}

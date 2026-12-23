@@ -2,6 +2,7 @@ package com.example.myapplication
 
 import com.example.myapplication.data.gnss.engine.TrustScoringEngine
 import com.example.myapplication.data.gnss.mock.MockGnssGenerator
+import com.example.myapplication.data.gnss.model.ClockDriftChange
 import com.example.myapplication.data.gnss.model.ConstellationType
 import com.example.myapplication.data.gnss.model.GeometryDop
 import com.example.myapplication.data.gnss.model.GnssMeasurementDetail
@@ -50,11 +51,11 @@ class TrustScoringEngineTest {
     )
 
     private fun received(
-        sats: List<SatelliteDetail> = sky, osnma: OsnmaStatus? = null, agc: Double? = null, drift: Double? = null, location: LocationData = LocationData()
+        sats: List<SatelliteDetail> = sky, osnma: OsnmaStatus? = null, agc: Double? = null, drift: Double? = null, change: ClockDriftChange? = drift?.let { ClockDriftChange(0.0, false) }, location: LocationData = LocationData()
     ) = engine.evaluateTrust(
         GnssStatusData(satellites = sats),
         GnssMeasurementsData(
-            driftNanosPerSecond = drift,
+            driftNanosPerSecond = drift, driftChange = change,
             measurements = sats.map {
                 GnssMeasurementDetail(
                     svid = it.svid, constellation = it.constellation, state = 0, receivedSvTimeNanos = 1L, cn0DbHz = it.cn0DbHz.toDouble(),
@@ -111,8 +112,11 @@ class TrustScoringEngineTest {
         assertEquals("GAIN REDUCED", received(agc = -16.5).overall.status)
         assertEquals("WEAK SIGNALS", received(sky.map { it.copy(cn0DbHz = it.cn0DbHz - 20f) }).overall.status)
         assertEquals("UNUSUAL LEVELS", received(sky.map { it.copy(cn0DbHz = 44f) }).overall.status)
-        assertEquals("HIGH DRIFT", received(drift = -380.0).overall.status)
-        for (report in listOf(received(agc = -16.5), received(sky.map { it.copy(cn0DbHz = 44f) }), received(drift = -380.0))) {
+        val jump = ClockDriftChange(-380.0, jumped = true)
+        assertEquals("SUDDEN CHANGE", received(drift = -380.0, change = jump).overall.status)
+        // A large but constant drift is normal: the S22 has about -2900 ns/s
+        assertTrue(received(drift = -2900.0).threatsDetected.isEmpty())
+        for (report in listOf(received(agc = -16.5), received(sky.map { it.copy(cn0DbHz = 44f) }), received(drift = -380.0, change = jump))) {
             assertEquals(Tone.CAUTION, report.overall.tone)
             assertEquals(1, report.threatsDetected.size)
         }
@@ -137,7 +141,7 @@ class TrustScoringEngineTest {
             ThreatScenario.NOMINAL to "SIMULATED",
             ThreatScenario.SPOOFING_SIMULATOR to "SIMULATED SPOOFING",
             ThreatScenario.RF_JAMMING to "SIMULATED JAMMING",
-            ThreatScenario.CLOCK_DRIFT_ATTACK to "SIMULATED CLOCK DRIFT"
+            ThreatScenario.CLOCK_DRIFT_ATTACK to "SIMULATED CLOCK JUMP"
         )
         for ((scenario, status) in expected) {
             val report = simulated(scenario)

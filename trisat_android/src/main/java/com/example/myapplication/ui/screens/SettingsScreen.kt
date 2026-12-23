@@ -1,5 +1,15 @@
 package com.example.myapplication.ui.screens
 
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Palette
+import com.example.myapplication.navigation.AppNavigator
+import com.example.myapplication.navigation.Screen
+import com.example.myapplication.navigation.SettingsSection
+import com.example.myapplication.ui.components.EntryRow
+import com.example.myapplication.ui.components.ScreenTitle
 import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -92,9 +102,7 @@ import java.util.Locale
 private const val PRIVACY_POLICY_URL = "https://trisat.jreyes13.net/privacy.html"
 
 @Composable
-fun SettingsScreen(
-    gnssViewModel: GnssViewModel = viewModel()
-) {
+fun SettingsScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewModel()) {
     val context = LocalContext.current
     val packageInfo = remember(context) {
         try {
@@ -173,179 +181,21 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 0. TRISAT Brand Banner Card
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.trisat_logo),
-                        contentDescription = "TRISAT Logo",
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                        contentScale = ContentScale.Fit
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = "SETTINGS",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-            }
+        val section = navigator.section
+        if (section == null) {
+            item { ScreenTitle("Settings") }
+            items(SettingsSection.entries) { s -> EntryRow(s.icon(), s.title, s.summary) { navigator.section = s } }
+            item { EntryRow(Screen.Log.icon, "Session logs", "Save or replay them in Log") { navigator.open(Screen.Log, 0) } }
+        } else {
+            item { ScreenTitle(section.title, "All settings") { navigator.section = null } }
         }
-
-        // Appearance: theme and units
-        item {
-            Text(
-                text = "Appearance",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp)
-            )
+        if (section == SettingsSection.APPEARANCE) {
+            item { AppearanceCard(gnssViewModel.navigation) }
         }
-        item { AppearanceCard(gnssViewModel.navigation) }
-
-        // Section 1: Operating Mode (Unified Architecture)
-        item {
-            Text(
-                text = "GNSS Operating Mode (Operating Engine)",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    GnssReceiverMode.entries.forEachIndexed { index, mode ->
-                        val isSelected = receiverMode == mode
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { gnssViewModel.setReceiverMode(mode) }
-                                .padding(vertical = 10.dp, horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (isSelected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
-                                contentDescription = null,
-                                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = mode.title,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-                                    ) {
-                                        Text(
-                                            text = mode.badge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = mode.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        if (index < GnssReceiverMode.entries.size - 1) {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Section 1b: External receivers (visible in EXTERNAL_HARDWARE mode)
-        if (receiverMode == GnssReceiverMode.EXTERNAL_HARDWARE) {
-            item {
-                UsbReceiverCard(state = usbState, onConnect = { gnssViewModel.reconnectUsbReceiver() })
-            }
-            item {
-                WifiReceiverCard(
-                    state = udpState,
-                    overriddenByUsb = usbState.isReceiving(System.currentTimeMillis())
-                )
-            }
-        }
-
-        if (receiverMode != GnssReceiverMode.SIMULATION_TLE) {
-            item {
-                com.example.myapplication.ui.components.ReceiverConfigurationCard(
-                    state = liveOsnma,
-                    usb = usbState.takeIf { receiverMode == GnssReceiverMode.EXTERNAL_HARDWARE },
-                    galileoOnly = galileoOnly,
-                    onMinCno = { gnssViewModel.setAuthenticatedPositionMinCno(it) },
-                    onGalileoOnly = { gnssViewModel.setGalileoOnly(it) },
-                    onRestart = { gnssViewModel.restartUsbReceiver() }
-                )
-            }
-        }
-
-        // RTL-SDR interference monitor: available in every mode (RTL-SDR alone or next to a u-blox)
-        item {
-            val rf by gnssViewModel.rfMonitorState.collectAsState()
-            com.example.myapplication.ui.components.RfInterferenceSettingsCard(
-                state = rf,
-                onHost = { h -> gnssViewModel.rfMonitor.updateSettings { it.copy(host = h) } },
-                onPort = { p -> gnssViewModel.rfMonitor.updateSettings { it.copy(port = p) } },
-                onGainTenthsDb = { g -> gnssViewModel.rfMonitor.updateSettings { it.copy(gainTenthsDb = g) } },
-                onBiasTee = { b -> gnssViewModel.rfMonitor.updateSettings { it.copy(biasTee = b) } },
-                onConnect = { gnssViewModel.rfMonitor.connect() },
-                onDisconnect = { gnssViewModel.rfMonitor.disconnect() },
-                onRelearn = { gnssViewModel.rfMonitor.resetBaseline() }
-            )
-        }
-
-        // Section 2: CelesTrak TLE Catalog Manager (Visible when Mode 2 is Active)
-        if (receiverMode == GnssReceiverMode.SIMULATION_TLE) {
+        if (section == SettingsSection.SOURCE) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -355,347 +205,415 @@ fun SettingsScreen(
                     )
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SatelliteAlt,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "CelesTrak 4-Constellation TLE Catalog",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Button(
-                                onClick = { gnssViewModel.fetchTleOrbits() },
-                                enabled = !isTleDownloading,
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        GnssReceiverMode.entries.forEachIndexed { index, mode ->
+                            val isSelected = receiverMode == mode
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { gnssViewModel.setReceiverMode(mode) }
+                                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Download,
+                                    imageVector = if (isSelected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isTleDownloading) "Updating..." else "Download TLEs",
-                                    style = MaterialTheme.typography.labelMedium
-                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = mode.title,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Text(
+                                        text = mode.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Text(
-                            text = tleStatusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // 4-Constellation Satellite Badges
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ConstellationTleBadge(name = "Galileo", count = galileoCount, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                            ConstellationTleBadge(name = "GPS", count = gpsCount, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
-                            ConstellationTleBadge(name = "GLONASS", count = glonassCount, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                            ConstellationTleBadge(name = "BeiDou", count = beidouCount, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f))
+                            if (index < GnssReceiverMode.entries.size - 1) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            }
                         }
                     }
                 }
             }
-        }
-        item {
-            Text(
-                text = "GNSS Measurements & Export",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    SettingSwitchRow(
-                        title = "GNSS Raw Measurements",
-                        subtitle = "Stream pseudoranges, doppler, and carrier phase telemetry",
-                        icon = Icons.Rounded.Terminal,
-                        checked = rawGnssLogging,
-                        onCheckedChange = { rawGnssLogging = it }
+            if (receiverMode == GnssReceiverMode.EXTERNAL_HARDWARE) {
+                item {
+                    UsbReceiverCard(state = usbState, onConnect = { gnssViewModel.reconnectUsbReceiver() })
+                }
+                item {
+                    WifiReceiverCard(
+                        state = udpState,
+                        overriddenByUsb = usbState.isReceiving(System.currentTimeMillis())
                     )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    Row(
+                }
+            }
+            if (receiverMode != GnssReceiverMode.SIMULATION_TLE) {
+                item {
+                    com.example.myapplication.ui.components.ReceiverConfigurationCard(
+                        state = liveOsnma,
+                        usb = usbState.takeIf { receiverMode == GnssReceiverMode.EXTERNAL_HARDWARE },
+                        galileoOnly = galileoOnly,
+                        onMinCno = { gnssViewModel.setAuthenticatedPositionMinCno(it) },
+                        onGalileoOnly = { gnssViewModel.setGalileoOnly(it) },
+                        onRestart = { gnssViewModel.restartUsbReceiver() }
+                    )
+                }
+            }
+            if (receiverMode == GnssReceiverMode.SIMULATION_TLE) {
+                item {
+                    Card(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Save,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(24.dp)
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
                         )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column {
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SatelliteAlt,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "CelesTrak 4-Constellation TLE Catalog",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Button(
+                                    onClick = { gnssViewModel.fetchTleOrbits() },
+                                    enabled = !isTleDownloading,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isTleDownloading) "Updating..." else "Download TLEs",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
                             Text(
-                                text = "RINEX Observation Export",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Export unavailable in this version",
+                                text = tleStatusText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // 4-Constellation Satellite Badges
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ConstellationTleBadge(name = "Galileo", count = galileoCount, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                                ConstellationTleBadge(name = "GPS", count = gpsCount, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
+                                ConstellationTleBadge(name = "GLONASS", count = glonassCount, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                                ConstellationTleBadge(name = "BeiDou", count = beidouCount, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
         }
-
-        item {
-            Text(
-                text = "TRISAT Wireless BLE Bridge (Sensor Pod)",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp, top = 8.dp)
-            )
-        }
-
-        item {
-            val isBleActive by gnssViewModel.isBleServerActive.collectAsState()
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+        if (section == SettingsSection.KEYS) {
+            item {
+                com.example.myapplication.ui.components.OsnmaTrustAnchorsCard(
+                    state = liveOsnma,
+                    message = keyMessage,
+                    isDownloading = isDownloadingKeys,
+                    onDownload = { gnssViewModel.downloadEuspaKeys() },
+                    onFilesSelected = { gnssViewModel.importEuspaKeys(it) },
+                    onForget = { gnssViewModel.forgetEuspaKeys() }
                 )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    SettingSwitchRow(
-                        title = "Broadcast BLE Sensor Stream (Bridge Mode)",
-                        subtitle = "Broadcast raw Galileo TYPE_GAL_I frames & sat status over Bluetooth to iOS / external clients",
-                        icon = Icons.Rounded.Bluetooth,
-                        checked = isBleActive,
-                        onCheckedChange = { setBleBridge(it) }
+            }
+        }
+        if (section == SettingsSection.RF) {
+            item {
+                val rf by gnssViewModel.rfMonitorState.collectAsState()
+                com.example.myapplication.ui.components.RfInterferenceSettingsCard(
+                    state = rf,
+                    onHost = { h -> gnssViewModel.rfMonitor.updateSettings { it.copy(host = h) } },
+                    onPort = { p -> gnssViewModel.rfMonitor.updateSettings { it.copy(port = p) } },
+                    onGainTenthsDb = { g -> gnssViewModel.rfMonitor.updateSettings { it.copy(gainTenthsDb = g) } },
+                    onBiasTee = { b -> gnssViewModel.rfMonitor.updateSettings { it.copy(biasTee = b) } },
+                    onConnect = { gnssViewModel.rfMonitor.connect() },
+                    onDisconnect = { gnssViewModel.rfMonitor.disconnect() },
+                    onRelearn = { gnssViewModel.rfMonitor.resetBaseline() }
+                )
+            }
+        }
+        if (section == SettingsSection.MEASUREMENTS) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        SettingSwitchRow(
+                            title = "GNSS Raw Measurements",
+                            subtitle = "Stream pseudoranges, doppler, and carrier phase telemetry",
+                            icon = Icons.Rounded.Terminal,
+                            checked = rawGnssLogging,
+                            onCheckedChange = { rawGnssLogging = it }
+                        )
 
-                    if (isBleActive) {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
+                                imageVector = Icons.Rounded.Save,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(24.dp)
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
                             Column {
                                 Text(
-                                    text = "BLE Sensor Pod Name:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "RINEX Observation Export",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = gnssViewModel.gnssManager.bleServer.deviceName,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    text = "Export unavailable in this version",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                val isBleActive by gnssViewModel.isBleServerActive.collectAsState()
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        SettingSwitchRow(
+                            title = "Broadcast BLE Sensor Stream (Bridge Mode)",
+                            subtitle = "Broadcast raw Galileo TYPE_GAL_I frames & sat status over Bluetooth to iOS / external clients",
+                            icon = Icons.Rounded.Bluetooth,
+                            checked = isBleActive,
+                            onCheckedChange = { setBleBridge(it) }
+                        )
+
+                        if (isBleActive) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "BLE Sensor Pod Name:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = gnssViewModel.gnssManager.bleServer.deviceName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (section == SettingsSection.TESTING) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Security,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "Detection Sensitivity Level",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
+                                Text(
+                                    text = "${(sensitivityThreshold * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Higher sensitivity flags subtle C/N0 power variations and AGC drops quicker",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 32.dp)
+                            )
+                            Slider(
+                                value = sensitivityThreshold,
+                                onValueChange = { sensitivityThreshold = it },
+                                valueRange = 0.50f..0.99f,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
             }
-        }
-
-        item {
-            Text(
-                text = "Security & Anti-Spoofing Configuration",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp, top = 8.dp)
-            )
-        }
-
-        item {
-            com.example.myapplication.ui.components.OsnmaTrustAnchorsCard(
-                state = liveOsnma,
-                message = keyMessage,
-                isDownloading = isDownloadingKeys,
-                onDownload = { gnssViewModel.downloadEuspaKeys() },
-                onFilesSelected = { gnssViewModel.importEuspaKeys(it) },
-                onForget = { gnssViewModel.forgetEuspaKeys() }
-            )
-        }
-
-        item {
-            val replay by gnssViewModel.replayState.collectAsState()
-            com.example.myapplication.ui.components.SessionLogReplayCard(
-                state = replay,
-                loadLogs = { gnssViewModel.savedSessionLogs() },
-                onLoadSaved = { gnssViewModel.loadReplay(it) },
-                onLoadDocument = { gnssViewModel.loadReplay(it) },
-                onStartOffset = { gnssViewModel.setReplayStart(it) },
-                onSpeed = { gnssViewModel.setReplaySpeed(it) },
-                onPlay = { gnssViewModel.playReplay() },
-                onPause = { gnssViewModel.pauseReplay() },
-                onStop = { gnssViewModel.stopReplay() }
-            )
-        }
-
-        item {
-            com.example.myapplication.ui.components.SessionLogCard(
-                message = logMessage,
-                loadLogs = { gnssViewModel.savedSessionLogs() },
-                onExport = { log, target -> gnssViewModel.exportSessionLog(log, target) },
-                recordingStatus = { gnssViewModel.sessionLogStatus() },
-                isRecording = { gnssViewModel.isSessionLogRecording() },
-                onNewFile = { gnssViewModel.startNewSessionLog() }
-            )
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Security,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "Detection Sensitivity Level",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                            Text(
-                                text = "${(sensitivityThreshold * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Higher sensitivity flags subtle C/N0 power variations and AGC drops quicker",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 32.dp)
-                        )
-                        Slider(
-                            value = sensitivityThreshold,
-                            onValueChange = { sensitivityThreshold = it },
-                            valueRange = 0.50f..0.99f,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = "Emulator & Testing Controls",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp, top = 8.dp)
-            )
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    SettingSwitchRow(
-                        title = "Force Mock GNSS Stream",
-                        subtitle = "Override hardware callbacks with synthetic multi-constellation data stream",
-                        icon = Icons.Rounded.BugReport,
-                        checked = isMockMode,
-                        onCheckedChange = { forceMock ->
-                            gnssViewModel.toggleMockMode(forceMock)
-                        }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        SettingSwitchRow(
+                            title = "Force Mock GNSS Stream",
+                            subtitle = "Override hardware callbacks with synthetic multi-constellation data stream",
+                            icon = Icons.Rounded.BugReport,
+                            checked = isMockMode,
+                            onCheckedChange = { forceMock ->
+                                gnssViewModel.toggleMockMode(forceMock)
+                            }
+                        )
+                    }
                 }
             }
         }
-
-        item {
-            Text(
-                text = "System Information & Build Details",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp, top = 8.dp)
-            )
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    InfoRow(label = "Application Name", value = "TRISAT - Earth Intelligence")
-                    InfoRow(label = "Build Version", value = "v$versionName (Code $versionCode)")
-                    InfoRow(label = "Compilation Date", value = buildDate)
-                    InfoRow(label = "Galileo OSNMA Engine", value = "ECDSA P-256 + TESLA, ADKD 0 and 4")
-                    InfoRow(label = "Supported Satellites", value = "GPS, Galileo, BeiDou, GLONASS, QZSS, SBAS")
-                    InfoRow(label = "OSNMA Trust Anchor", value = liveOsnma.anchors?.let { "Public key PKID ${it.publicKeyId}" } ?: "Not loaded")
-                    val uriHandler = LocalUriHandler.current
-                    TextButton(onClick = {
-                        // openUri throws when no browser is installed.
-                        runCatching { uriHandler.openUri(PRIVACY_POLICY_URL) }
-                            .onFailure { Toast.makeText(context, PRIVACY_POLICY_URL, Toast.LENGTH_LONG).show() }
-                    }) { Text("Privacy policy") }
+        if (section == SettingsSection.ABOUT) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.trisat_logo),
+                            contentDescription = "TRISAT Logo",
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Fit
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "v$versionName",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        InfoRow(label = "Application Name", value = "TRISAT - Earth Intelligence")
+                        InfoRow(label = "Build Version", value = "v$versionName (Code $versionCode)")
+                        InfoRow(label = "Compilation Date", value = buildDate)
+                        InfoRow(label = "Galileo OSNMA Engine", value = "ECDSA P-256 + TESLA, ADKD 0 and 4")
+                        InfoRow(label = "Supported Satellites", value = "GPS, Galileo, BeiDou, GLONASS, QZSS, SBAS")
+                        InfoRow(label = "OSNMA Trust Anchor", value = liveOsnma.anchors?.let { "Public key PKID ${it.publicKeyId}" } ?: "Not loaded")
+                        val uriHandler = LocalUriHandler.current
+                        TextButton(onClick = {
+                            // openUri throws when no browser is installed.
+                            runCatching { uriHandler.openUri(PRIVACY_POLICY_URL) }
+                                .onFailure { Toast.makeText(context, PRIVACY_POLICY_URL, Toast.LENGTH_LONG).show() }
+                        }) { Text("Privacy policy") }
+                    }
                 }
             }
         }
     }
+}
+
+private fun SettingsSection.icon(): ImageVector = when (this) {
+    SettingsSection.APPEARANCE -> Icons.Rounded.Palette
+    SettingsSection.SOURCE -> Icons.Rounded.SatelliteAlt
+    SettingsSection.KEYS -> Icons.Rounded.Key
+    SettingsSection.RF -> Icons.Rounded.GraphicEq
+    SettingsSection.MEASUREMENTS -> Icons.Rounded.Bluetooth
+    SettingsSection.TESTING -> Icons.Rounded.BugReport
+    SettingsSection.ABOUT -> Icons.Rounded.Info
 }
 
 @Composable
@@ -746,7 +664,7 @@ fun InfoRow(label: String, value: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
             text = label,
@@ -755,6 +673,8 @@ fun InfoRow(label: String, value: String) {
         )
         Text(
             text = value,
+            modifier = Modifier.weight(1f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -795,7 +715,6 @@ fun ConstellationTleBadge(
     }
 }
 
-@Preview(showBackground = true)
 @Composable
 private fun AppearanceCard(navigation: com.example.myapplication.data.nav.NavigationController) {
     val themeMode by ThemePreference.mode.collectAsState()
@@ -817,7 +736,7 @@ private fun AppearanceCard(navigation: com.example.myapplication.data.nav.Naviga
                 }
             }
             Text(
-                "Auto follows the phone. Night is red on black, to keep night vision. Tapping the TRISAT logo also changes it.",
+                "Auto follows the phone. Night is red on black, to keep night vision. Sun has the highest contrast, for use outdoors.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -844,13 +763,6 @@ private fun AppearanceCard(navigation: com.example.myapplication.data.nav.Naviga
                 }
             }
         }
-    }
-}
-
-@Composable
-fun SettingsScreenPreview() {
-    TRISATTheme {
-        SettingsScreen()
     }
 }
 
@@ -914,7 +826,7 @@ fun UsbReceiverCard(state: UsbReceiverState, onConnect: () -> Unit) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Plug the receiver into the USB-C port with an OTG cable or adapter. Galileo I/NAV pages " +
-                    "appear in the Signal Monitor I/NAV diagnostics card. With the public key loaded, TRISAT verifies OSNMA " +
+                    "appear in Signal, I/NAV tab. With the public key loaded, TRISAT verifies OSNMA " +
                     "on this device and computes the authenticated position from the receiver's raw pseudoranges.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

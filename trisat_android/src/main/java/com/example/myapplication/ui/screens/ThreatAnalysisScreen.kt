@@ -1,5 +1,15 @@
 package com.example.myapplication.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.Color
+import com.example.myapplication.data.gnss.model.ConstellationType
+import com.example.myapplication.data.gnss.model.GnssReceiverMode
+import com.example.myapplication.navigation.AppNavigator
+import com.example.myapplication.navigation.SettingsSection
+import com.example.myapplication.ui.components.*
+import com.example.myapplication.ui.theme.Trisat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,12 +70,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@Suppress("DEPRECATION")
 @Composable
-fun ThreatAnalysisScreen(
-    gnssViewModel: GnssViewModel = viewModel(),
-    onNavigateToSettings: () -> Unit = {}
-) {
+fun ThreatAnalysisScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewModel()) {
     val trustReport by gnssViewModel.trustReportState.collectAsState()
     val activeScenario by gnssViewModel.activeScenarioState.collectAsState()
     val gnssStatus by gnssViewModel.gnssStatusState.collectAsState()
@@ -76,82 +82,70 @@ fun ThreatAnalysisScreen(
     val assistedOsnma by gnssViewModel.assistedOsnmaState.collectAsState()
     val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
     val rfMonitor by gnssViewModel.rfMonitorState.collectAsState()
+    val udpState by gnssViewModel.udpReceiverState.collectAsState()
+    val usbState by gnssViewModel.usbReceiverState.collectAsState()
+    val openSource = { navigator.openSettings(SettingsSection.SOURCE) }
 
-    val isStandby = gnssStatus.satellites.isEmpty() && !isMockMode && receiverMode != com.example.myapplication.data.gnss.model.GnssReceiverMode.SIMULATION_TLE
-    if (isStandby) {
+    val predicted = receiverMode == GnssReceiverMode.SIMULATION_TLE
+    // A replay verifies recorded pages with no live satellites, so its OSNMA results stay visible
+    if (gnssStatus.satellites.isEmpty() && !isMockMode && !predicted && liveOsnma.replayClockMillis == null) {
         // The RTL-SDR measures the RF band itself, so its card is shown even without GNSS telemetry
         // (RTL-SDR plugged in alone). It never feeds the position or the OSNMA status.
-        if (rfMonitor.isConnected) {
-            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
-                com.example.myapplication.ui.components.RfInterferenceCard(
-                    state = rfMonitor,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
-                )
-                ThreatStandbyView(onNavigateToSettings = onNavigateToSettings, modifier = Modifier.weight(1f))
-            }
-        } else {
-            ThreatStandbyView(onNavigateToSettings = onNavigateToSettings)
+        Column(Modifier.fillMaxSize()) {
+            if (rfMonitor.isConnected) RfInterferenceCard(state = rfMonitor, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+            ThreatStandbyView(onNavigateToSettings = openSource, modifier = Modifier.weight(1f))
         }
         return
     }
 
+    val (positionTrust, authenticationLights) = rememberAuthentication(
+        liveOsnma, isMockMode, locationData,
+        galileoInFix = gnssStatus.satellites.filter { it.usedInFix && it.constellation == ConstellationType.GALILEO }.map { it.svid }.toSet()
+    )
     val findings = com.example.myapplication.data.gnss.engine.TrustScoringEngine.withRfMonitor(
         trustReport.findings, if (rfMonitor.isConnected) rfMonitor.level else com.example.myapplication.data.rf.RfLevel.OFF, rfMonitor.levelDetail
     )
-    val overall = ThreatFinding.overall(findings)
-    val osnmaStatus = trustReport.osnmaStatus
+    val isWifiBridge = udpState.status == com.example.myapplication.data.gnss.net.UdpReceiverStatus.STREAMING &&
+        !usbState.isReceiving(System.currentTimeMillis())
 
-    val windowAdaptiveInfo = currentWindowAdaptiveInfo()
-    val isWideScreen = windowAdaptiveInfo.windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
-
-    if (isWideScreen) {
-        // Wide Screen Layout (Tablet / Foldable)
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Left Pane: Anti-Spoofing Overview & Interactive Controls & DOP / OSNMA
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { ScreenTitle("Security", "Keys") { navigator.openSettings(SettingsSection.KEYS) } }
+        item { DesignTabs(listOf("Summary", "OSNMA", "Events"), navigator.securityTab) { navigator.securityTab = it } }
+        when (navigator.securityTab) {
+            0 -> {
+                item { SecurityOverview(findings, trustReport.isSimulated) }
                 item {
-                    AntiSpoofingOverviewCard(
-                        overall = overall,
-                        activeScenario = activeScenario,
-                        onSelectScenario = { scenario -> gnssViewModel.selectThreatScenario(scenario) }
-                    )
+                    EntryRow(
+                        Icons.Rounded.Key, "Galileo OSNMA",
+                        if (predicted) "Standby: the predicted sky has no messages" else positionTrust.title.lowercase(Locale.US).replaceFirstChar { it.uppercase() }.replace("osnma", "OSNMA").replace("Osnma", "OSNMA")
+                    ) { navigator.securityTab = 1 }
                 }
-
-                items(findings) { finding ->
-                    ThreatFindingCard(finding = finding)
-                }
-
                 item {
-                    DopGeometryBreakdownCard(
-                        dop = trustReport.dop,
-                        isSimulated = trustReport.isSimulated
-                    )
-                }
-
-                item {
-                    OsnmaAuthenticationCard(osnmaStatus = osnmaStatus)
-                }
-
-                if (!isMockMode) {
-                    item {
-                        com.example.myapplication.ui.components.OsnmaLiveEventsCard(state = liveOsnma)
+                    Column {
+                        findings.forEach { finding ->
+                            ExpandRow(
+                                finding.title, finding.status.sentence(), dot = finding.tone.color(),
+                                hollowDot = finding.tone == ThreatFinding.Tone.NOT_CHECKED
+                            ) { Note(finding.details) }
+                        }
+                        ExpandRow("Satellite geometry", trustReport.dop?.let { String.format(Locale.US, "HDOP %.2f", it.hdop) } ?: "No data") {
+                            DopGeometryBreakdownCard(dop = trustReport.dop, isSimulated = trustReport.isSimulated)
+                        }
+                        ExpandRow("Receiver clock and gain") { RawClockAndAgcCard(gnssMeasurements = gnssMeasurements) }
                     }
                 }
-
-                item {
-                    com.example.myapplication.ui.components.RfInterferenceCard(state = rfMonitor)
-                }
-
+                item { RfInterferenceCard(state = rfMonitor) }
+                item { EntryRow(Icons.Rounded.Shield, "RF interference monitor", "Set up the RTL-SDR") { navigator.openSettings(SettingsSection.RF) } }
+                if (isMockMode) item { ScenarioCard(activeScenario) { gnssViewModel.selectThreatScenario(it) } }
+            }
+            1 -> {
+                item { OsnmaAuthenticationCard(positionTrust, authenticationLights) }
+                item { AuthenticatedPositionCard(state = liveOsnma, receiverMode = receiverMode, isWifiBridge = isWifiBridge) }
+                item { OsnmaAuthenticationCard(osnmaStatus = trustReport.osnmaStatus) }
                 if (com.example.myapplication.data.gnss.engine.AssistedOsnmaFeature.ENABLED) item {
                     AssistedOsnmaControlCard(
                         state = assistedOsnma,
@@ -159,238 +153,55 @@ fun ThreatAnalysisScreen(
                         onToggleConnect = { gnssViewModel.toggleAssistedOsnma() }
                     )
                 }
-
             }
-
-            // Right Pane: Live Threat Logs
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1.1f)
-                    .fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    Text(
-                        text = "Check Log (${trustReport.intelligenceLogs.size} Events)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                items(trustReport.intelligenceLogs.reversed()) { log ->
-                    IntelligenceLogCard(entry = log)
-                }
-            }
-        }
-    } else {
-        // Compact Phone Layout
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item {
-                AntiSpoofingOverviewCard(
-                    overall = overall,
-                    activeScenario = activeScenario,
-                    onSelectScenario = { scenario -> gnssViewModel.selectThreatScenario(scenario) }
-                )
-            }
-
-            items(findings) { finding ->
-                ThreatFindingCard(finding = finding)
-            }
-
-            item {
-                com.example.myapplication.ui.screens.EarthIntelligenceLocationCard(
-                    location = locationData,
-                    satelliteCount = gnssStatus.satelliteCount,
-                    constellationCount = gnssStatus.constellationCounts.size
-                )
-            }
-
-            item {
-                com.example.myapplication.ui.screens.Cn0BandDistributionCard(satellites = gnssStatus.satellites)
-            }
-
-            item {
-                com.example.myapplication.ui.screens.RawClockAndAgcCard(gnssMeasurements = gnssMeasurements)
-            }
-
-            item {
-                Text(
-                    text = "Satellite Geometry",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-                )
-            }
-
-            item {
-                DopGeometryBreakdownCard(
-                    dop = trustReport.dop,
-                    isSimulated = trustReport.isSimulated
-                )
-            }
-
-            item {
-                OsnmaAuthenticationCard(osnmaStatus = osnmaStatus)
-            }
-
-            if (!isMockMode) {
-                item {
-                    com.example.myapplication.ui.components.OsnmaLiveEventsCard(state = liveOsnma)
-                }
-            }
-
-            item {
-                com.example.myapplication.ui.components.RfInterferenceCard(state = rfMonitor)
-            }
-
-            if (com.example.myapplication.data.gnss.engine.AssistedOsnmaFeature.ENABLED) item {
-                AssistedOsnmaControlCard(
-                    state = assistedOsnma,
-                    onUrlChanged = { gnssViewModel.updateAssistedOsnmaUrl(it) },
-                    onToggleConnect = { gnssViewModel.toggleAssistedOsnma() }
-                )
-            }
-
-            item {
-                Text(
-                    text = "Check Log",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, top = 8.dp)
-                )
-            }
-
-            items(trustReport.intelligenceLogs.reversed()) { log ->
-                IntelligenceLogCard(entry = log)
+            else -> {
+                if (!isMockMode) item { OsnmaLiveEventsCard(state = liveOsnma) }
+                item { Kicker("Check log · ${trustReport.intelligenceLogs.size} events") }
+                items(trustReport.intelligenceLogs.reversed()) { log -> IntelligenceLogCard(entry = log) }
             }
         }
     }
 }
 
-private fun ThreatFinding.Tone.statusLevel(): StatusLevel = when (this) {
-    ThreatFinding.Tone.CLEAR -> StatusLevel.SECURE
-    ThreatFinding.Tone.CAUTION -> StatusLevel.WARNING
-    ThreatFinding.Tone.ALERT -> StatusLevel.ALERT
-    ThreatFinding.Tone.NOT_CHECKED, ThreatFinding.Tone.SIMULATED -> StatusLevel.INFO
-}
+/** "NO SIGN FOUND" -> "No sign found", keeping the acronyms. */
+private fun String.sentence(): String =
+    lowercase(Locale.US).replaceFirstChar { it.uppercase() }.replace(Regex("\\b(osnma|rf|agc|gnss)\\b", RegexOption.IGNORE_CASE)) { it.value.uppercase(Locale.US) }
 
 @Composable
-fun ThreatFindingCard(finding: ThreatFinding) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = finding.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            StatusBadge(text = finding.status, level = finding.tone.statusLevel())
-            Text(
-                text = finding.details,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+private fun ThreatFinding.Tone.color(): Color = when (this) {
+    ThreatFinding.Tone.CLEAR -> Trisat.colors.authenticated
+    ThreatFinding.Tone.CAUTION -> Trisat.colors.caution
+    ThreatFinding.Tone.ALERT -> Trisat.colors.alert
+    ThreatFinding.Tone.SIMULATED -> Trisat.colors.computed
+    ThreatFinding.Tone.NOT_CHECKED -> MaterialTheme.colorScheme.outline
+}
+
+/** The most serious result, with one segment per check: the unlit ones had no data. */
+@Composable
+private fun SecurityOverview(findings: List<ThreatFinding>, simulated: Boolean) {
+    val overall = ThreatFinding.overall(findings)
+    val checked = findings.count { it.tone != ThreatFinding.Tone.NOT_CHECKED && it.tone != ThreatFinding.Tone.SIMULATED }
+    HeroCard {
+        Kicker(if (simulated) "Checks · simulated" else "Checks", if (simulated) Trisat.colors.computed else MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(4.dp))
+        Text(overall.status.sentence(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            findings.forEach { Box(Modifier.weight(1f).height(5.dp).background(it.tone.color(), RoundedCornerShape(3.dp))) }
         }
-    }
-}
-
-@Composable
-fun AntiSpoofingOverviewCard(
-    overall: ThreatFinding,
-    activeScenario: ThreatScenario,
-    onSelectScenario: (ThreatScenario) -> Unit
-) {
-    val isAlert = overall.tone == ThreatFinding.Tone.ALERT
-    val textColor = if (isAlert) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isAlert) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer
+        Text(
+            (if (simulated) "Simulated data: nothing was checked on real signals. " else "$checked of ${findings.size} checks had data. ") +
+                "This does not say whether the position is authenticated: see OSNMA.",
+            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = when (overall.tone) {
-                        ThreatFinding.Tone.CLEAR -> Icons.Rounded.GppGood
-                        ThreatFinding.Tone.ALERT -> Icons.Rounded.GppBad
-                        ThreatFinding.Tone.CAUTION -> Icons.Rounded.Warning
-                        else -> Icons.Rounded.Shield
-                    },
-                    contentDescription = null,
-                    tint = when (overall.tone) {
-                        ThreatFinding.Tone.CLEAR -> MaterialTheme.colorScheme.tertiary
-                        ThreatFinding.Tone.ALERT -> MaterialTheme.colorScheme.onErrorContainer
-                        ThreatFinding.Tone.CAUTION -> MaterialTheme.colorScheme.secondary
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(38.dp)
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = overall.status,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = textColor
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Most serious result of the checks below. It does not say whether the position is authenticated: see the Cockpit.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isAlert) textColor else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+    }
+}
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Simulated scenario (simulation mode only):",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (isAlert) textColor else MaterialTheme.colorScheme.primary
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(ThreatScenario.entries) { scenario ->
-                    val isSelected = activeScenario == scenario
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectScenario(scenario) },
-                        label = { Text(scenario.displayName, fontSize = 12.sp) },
-                        leadingIcon = if (isSelected) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        } else null
-                    )
-                }
-            }
+@Composable
+private fun ScenarioCard(active: ThreatScenario, onSelect: (ThreatScenario) -> Unit) {
+    HeroCard {
+        Kicker("Simulated scenario", Trisat.colors.computed)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThreatScenario.entries.forEach { FilterChip(selected = it == active, onClick = { onSelect(it) }, label = { Text(it.displayName) }) }
         }
     }
 }
@@ -791,10 +602,3 @@ fun ThreatStandbyView(
     }
 }
 
-@Preview(showBackground = true)
-@Composable
-fun ThreatAnalysisScreenPreview() {
-    TRISATTheme {
-        ThreatAnalysisScreen()
-    }
-}

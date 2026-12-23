@@ -119,6 +119,14 @@ synchronised (desktop) and when somebody moves it:
 | Older Android, iPhone, iPad, Mac | Always `unknown`: the system does not tell the app |
 | Windows, Linux | From **Sync SNTP / GST Clock** (half the round trip); `unknown` before a sync |
 
+Android also writes, every 10 seconds, what the phone's own receiver says about its clock and speed. They are only for
+diagnosis: the replay ignores them, and they carry no position.
+
+```text
+[PHONE-CLOCK] drift <+ns/s|not reported> · uncertainty <ns/s|unknown> · discontinuities <n>[ · DRIFT JUMP <+ns/s>]
+[PHONE-SPEED] speed <m/s> · uncertainty <m/s|unknown> · position accuracy <m>
+```
+
 "Unknown" is written as such and shown in the replay notes and in the web certifier's evidence (`log_clock`). Nothing
 here has been compared with a reference clock.
 

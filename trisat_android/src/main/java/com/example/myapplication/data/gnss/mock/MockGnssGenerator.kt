@@ -1,5 +1,6 @@
 package com.example.myapplication.data.gnss.mock
 
+import com.example.myapplication.data.gnss.model.ClockDriftChange
 import com.example.myapplication.data.gnss.model.ConstellationType
 import com.example.myapplication.data.gnss.model.GnssMeasurementDetail
 import com.example.myapplication.data.gnss.model.GnssMeasurementsData
@@ -176,6 +177,7 @@ class MockGnssGenerator {
                     biasUncertaintyNanos = 2.4,
                     driftNanosPerSecond = clockDrift,
                     driftUncertaintyNanosPerSecond = 0.15,
+                    driftChange = ClockDriftChange(clockDrift + 12.4, jumped = scenario == ThreatScenario.CLOCK_DRIFT_ATTACK),
                     measurements = rawMeasurements,
                     isMock = true,
                     timestampMillis = now

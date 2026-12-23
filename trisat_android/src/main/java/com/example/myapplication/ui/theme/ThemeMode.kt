@@ -10,9 +10,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** App theme chosen by the user. AUTO follows the system; NIGHT is the red palette that keeps night vision. */
+/** App theme chosen by the user. AUTO follows the system; NIGHT is the red palette that keeps night vision, OUTDOOR the high-contrast one for direct sun. */
 enum class ThemeMode(val label: String) {
-    AUTO("Auto"), DAY("Day"), DARK("Dark"), NIGHT("Night");
+    AUTO("Auto"), DAY("Day"), DARK("Dark"), NIGHT("Night"), OUTDOOR("Sun");
 
     fun next(): ThemeMode = entries[(ordinal + 1) % entries.size]
 }
@@ -60,30 +60,64 @@ data class TrisatColors(
 )
 
 val DayTrisatColors = TrisatColors(
-    authenticated = Color(0xFF11703F), authenticatedBg = Color(0xFFDDF3E6),
-    gnss = Color(0xFF0A6A9C), gnssBg = Color(0xFFDCEFF9),
-    weak = Color(0xFFB4C0CA),
-    caution = Color(0xFF9A4A06), cautionBg = Color(0xFFFCEBD6),
-    computed = Color(0xFF5B21B6), computedBg = Color(0xFFEDE5FB),
-    alert = Color(0xFFB91C1C), track = Color(0xFFE3E9EE), isNight = false
+    authenticated = Color(0xFF00755F),
+    authenticatedBg = Color(0xFFDDF3EC),
+    gnss = Color(0xFF0756C9),
+    gnssBg = Color(0xFFE1ECFC),
+    weak = Color(0xFF9DB0C2),
+    caution = Color(0xFF9A4A06),
+    cautionBg = Color(0xFFFCEBD6),
+    computed = Color(0xFF5B21B6),
+    computedBg = Color(0xFFEDE5FB),
+    alert = Color(0xFFB91C1C),
+    track = Color(0xFFD3DFEA),
+    isNight = false
 )
 
 val DarkTrisatColors = TrisatColors(
-    authenticated = Color(0xFF3DDC84), authenticatedBg = Color(0xFF0E2A1B),
-    gnss = Color(0xFF38BDF8), gnssBg = Color(0xFF0A2433),
-    weak = Color(0xFF3A4A5A),
-    caution = Color(0xFFFBBF24), cautionBg = Color(0xFF2E2208),
-    computed = Color(0xFFC4B5FD), computedBg = Color(0xFF221A38),
-    alert = Color(0xFFF87171), track = Color(0xFF1F2B38), isNight = false
+    authenticated = Color(0xFF4FE0B0),
+    authenticatedBg = Color(0xFF0E3A35),
+    gnss = Color(0xFF62DCFF),
+    gnssBg = Color(0xFF12384F),
+    weak = Color(0xFF56718A),
+    caution = Color(0xFFFFB86B),
+    cautionBg = Color(0xFF3A2A18),
+    computed = Color(0xFFC4B5FD),
+    computedBg = Color(0xFF2A2450),
+    alert = Color(0xFFFF8A80),
+    track = Color(0xFF24405A),
+    isNight = false
 )
 
 val NightTrisatColors = TrisatColors(
-    authenticated = Color(0xFF8FB05A), authenticatedBg = Color(0xFF141A0A),
-    gnss = Color(0xFFE0533F), gnssBg = Color(0xFF1C0707),
-    weak = Color(0xFF3A1210),
-    caution = Color(0xFFD98A3D), cautionBg = Color(0xFF1E1006),
-    computed = Color(0xFFD9708A), computedBg = Color(0xFF1E0A10),
-    alert = Color(0xFFFF4A3D), track = Color(0xFF1C0707), isNight = true
+    authenticated = Color(0xFFC9A24A),
+    authenticatedBg = Color(0xFF241A08),
+    gnss = Color(0xFFFF8369),
+    gnssBg = Color(0xFF33110D),
+    weak = Color(0xFF74342B),
+    caution = Color(0xFFFFAD75),
+    cautionBg = Color(0xFF2A1409),
+    computed = Color(0xFFE58AA0),
+    computedBg = Color(0xFF2A0F17),
+    alert = Color(0xFFFF5A45),
+    track = Color(0xFF3A1713),
+    isNight = true
+)
+
+/** Direct sun: dark, saturated colours on pure white. */
+val OutdoorTrisatColors = TrisatColors(
+    authenticated = Color(0xFF004F38),
+    authenticatedBg = Color(0xFFD5EFE5),
+    gnss = Color(0xFF003BA6),
+    gnssBg = Color(0xFFDCE7FF),
+    weak = Color(0xFF6B8190),
+    caution = Color(0xFF8D2600),
+    cautionBg = Color(0xFFFFE9DC),
+    computed = Color(0xFF4A148C),
+    computedBg = Color(0xFFEDE3FA),
+    alert = Color(0xFFA00012),
+    track = Color(0xFFB7C5D1),
+    isNight = false
 )
 
 val LocalTrisatColors = staticCompositionLocalOf { DarkTrisatColors }

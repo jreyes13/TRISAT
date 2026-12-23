@@ -258,6 +258,28 @@ class LiveOsnmaSession(
         }
     }
 
+    /** The phone's own clock drift, to judge the jump limit with real data. A jump is written at once. */
+    fun logPhoneClock(driftNsPerS: Double?, uncertaintyNsPerS: Double?, discontinuities: Int, jumpNsPerS: Double? = null) = synchronized(lock) {
+        val now = System.nanoTime()
+        val newJump = jumpNsPerS != null && !clockJumpLogged
+        clockJumpLogged = jumpNsPerS != null
+        if (!newJump && lastPhoneClockLog?.let { now - it < PHONE_LOG_INTERVAL_NS } == true) return@synchronized
+        lastPhoneClockLog = now
+        log.write("PHONE-CLOCK", SessionLog.phoneClockLine(driftNsPerS, uncertaintyNsPerS, discontinuities, jumpNsPerS))
+    }
+
+    /** The phone's own speed with its error margin. The position is left out on purpose. */
+    fun logPhoneSpeed(speedMps: Float, speedAccuracyMps: Float?, accuracyM: Float) = synchronized(lock) {
+        val now = System.nanoTime()
+        if (lastPhoneSpeedLog?.let { now - it < PHONE_LOG_INTERVAL_NS } == true) return@synchronized
+        lastPhoneSpeedLog = now
+        log.write("PHONE-SPEED", SessionLog.phoneSpeedLine(speedMps, speedAccuracyMps, accuracyM))
+    }
+
+    private var lastPhoneClockLog: Long? = null
+    private var clockJumpLogged = false
+    private var lastPhoneSpeedLog: Long? = null
+
     private fun logClock() {
         clockEvidence?.next()?.let { (at, line) -> log.write("CLOCK", line, at) }
     }
@@ -288,6 +310,7 @@ class LiveOsnmaSession(
     companion object {
         /** Start of the `[OSNMA-DSM]` log line that carries the signed DSM-KROOT of a warm start, in hex. */
         const val DSM_KROOT_PREFIX = "DSM-KROOT "
+        private const val PHONE_LOG_INTERVAL_NS = 10_000_000_000L
         private const val MAX_EVENTS = 300
         private const val MAX_FIX_AGE_MS = 30_000L
 

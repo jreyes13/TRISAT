@@ -1,5 +1,6 @@
 package com.example.myapplication.data.gnss.engine
 
+import com.example.myapplication.data.gnss.model.ClockDriftChange
 import com.example.myapplication.data.gnss.model.ConstellationType
 import com.example.myapplication.data.gnss.model.GeometryDop
 import com.example.myapplication.data.gnss.model.GnssMeasurementsData
@@ -13,7 +14,6 @@ import com.example.myapplication.data.gnss.model.ThreatType
 import com.example.myapplication.data.gnss.model.TrustReport
 import com.example.myapplication.data.rf.RfLevel
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -89,9 +89,9 @@ class TrustScoringEngine {
 
         // Receiver clock
         val drift = gnssMeasurements.driftNanosPerSecond
-        val driftHigh = drift != null && abs(drift) > MAX_DRIFT_NS_PER_S
+        val change = gnssMeasurements.driftChange
         log("INFO", "CLOCK_EVAL", if (drift == null) "Clock drift not reported by this receiver." else "Clock drift ${n1(drift)} ns/s, ${gnssMeasurements.clockHardwareClockDiscontinuityCount} clock discontinuities.")
-        if (driftHigh) warn(ThreatType.CLOCK_DRIFT_ANOMALY, "WARNING", "CLOCK_EVAL", "Clock drift of ${n1(drift!!)} ns/s, above ${n1(MAX_DRIFT_NS_PER_S)} ns/s.")
+        if (change?.jumped == true) warn(ThreatType.CLOCK_DRIFT_ANOMALY, "WARNING", "CLOCK_EVAL", "The clock drift changed by ${n1(change.nanosPerSecond)} ns/s at once.")
 
         // OSNMA: simulated data never carries a real status
         val osnma = when {
@@ -109,7 +109,7 @@ class TrustScoringEngine {
         val findings = listOf(
             jamming(simulated, levels.size, mean, weak, agc, agcReduced),
             spoofing(simulated, osnma, mockLocation, levelText),
-            clock(simulated, drift, driftHigh)
+            clock(simulated, drift, change)
         )
         val overall = ThreatFinding.overall(findings)
         log(
@@ -161,18 +161,18 @@ class TrustScoringEngine {
         }
     }
 
-    private fun clock(simulated: Boolean, drift: Double?, high: Boolean): ThreatFinding = when {
-        simulated && high -> ThreatFinding(CLOCK, "SIMULATED CLOCK DRIFT", Tone.SIMULATED, "Simulation: drift of ${n1(drift!!)} ns/s.")
+    private fun clock(simulated: Boolean, drift: Double?, change: ClockDriftChange?): ThreatFinding = when {
+        simulated && change?.jumped == true -> ThreatFinding(CLOCK, "SIMULATED CLOCK JUMP", Tone.SIMULATED, "Simulation: the drift changed by ${n1(change.nanosPerSecond)} ns/s at once.")
         simulated -> ThreatFinding(CLOCK, "SIMULATED", Tone.SIMULATED, SIMULATED_DATA)
+        change?.jumped == true -> ThreatFinding(CLOCK, "SUDDEN CHANGE", Tone.CAUTION, "In the last minute the drift changed by ${n1(change.nanosPerSecond)} ns/s at once; the limit is ${n1(ClockJumpDetector.LIMIT_NS_PER_S)} ns/s. False signals can cause it; so can a sudden change of temperature or a poor signal.")
         drift == null -> ThreatFinding(CLOCK, "NOT CHECKED", Tone.NOT_CHECKED, "The receiver does not report its clock drift.")
-        high -> ThreatFinding(CLOCK, "HIGH DRIFT", Tone.CAUTION, "Drift of ${n1(drift)} ns/s, above the limit of ${n1(MAX_DRIFT_NS_PER_S)} ns/s. False signals can cause it, but an ordinary phone oscillator can drift this much too.")
-        else -> ThreatFinding(CLOCK, "LOW DRIFT", Tone.CLEAR, "Drift of ${n1(drift)} ns/s, within the limit of ${n1(MAX_DRIFT_NS_PER_S)} ns/s. Signals repeated with a constant delay would not be noticed.")
+        change == null -> ThreatFinding(CLOCK, "NOT CHECKED", Tone.NOT_CHECKED, "Drift of ${n1(drift)} ns/s. It takes some seconds of data to notice changes.")
+        else -> ThreatFinding(CLOCK, "NO JUMPS", Tone.CLEAR, "Drift of ${n1(drift)} ns/s, without sudden changes. Each phone has its own drift. Slow changes, and signals repeated with a constant delay, would not be noticed.")
     }
 
     companion object {
         /** Mean C/N0 (dB-Hz) below which the signals are called weak. */
         const val WEAK_SIGNAL_CN0 = 24.0
-        const val MAX_DRIFT_NS_PER_S = 100.0
         private const val JAMMING = "Jamming & RF Interference"
         private const val SPOOFING = "Spoofing"
         private const val CLOCK = "Receiver Clock"

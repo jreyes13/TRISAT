@@ -108,9 +108,26 @@ object GalileoINavBitParser {
      * 30+ bytes is treated as a full 240-bit page including tail bits (some vendors / bridges).
      */
     fun parseAndroidNavMessage(svid: Int, data: ByteArray): ParsedGalileoINavPage? = when {
-        data.size == 29 -> parseAndroid228(svid, data)
+        data.size == 29 -> parseAndroid228(svid, alignAndroid228(data))
         data.size >= 30 -> parseFull240Bit(svid, data)
         else -> null
+    }
+
+    /**
+     * The 228 bits of a TYPE_GAL_I page leave 4 spare bits in 29 bytes. The documented place is the end, but the
+     * Broadcom BCM4776 (Pixel 6) puts them at the start. Such a page is moved to the documented layout.
+     *
+     * The spare bits tell the two apart, not the CRC: about one shifted page in 16 also passes the CRC-24Q read in
+     * the wrong place. The documented layout always ends in 4 zero bits. A shifted page starts with them and ends
+     * with the page's secondary synchronisation pattern (04, 2B or 2F), which is never zero there.
+     */
+    fun alignAndroid228(data: ByteArray): ByteArray {
+        if (data.size != 29) return data
+        val shifted = (data[0].toInt() and 0xF0) == 0 && (data[28].toInt() and 0x0F) != 0
+        if (!shifted) return data
+        val out = ByteArray(29)
+        copyBits(data, 4, out, 0, 228)
+        return out
     }
 
     /** Packs a 240-bit page (with tails) into the 29-byte Android TYPE_GAL_I layout. */
