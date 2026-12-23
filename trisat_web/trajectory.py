@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from osnma_verifier import AUTHENTICATION_VALIDITY_S, EPHEMERIS_VALIDITY_S, EuspaTrustAnchors, OsnmaLiveVerifier, load_euspa_trust_anchors, parse_inav_page
@@ -286,6 +287,46 @@ WEAK_SVS_RE = re.compile(r"weak signals used: ([E\d,]+)")
 SETTINGS_FLOOR_RE = re.compile(r"minimum E1 C/N0[^\d]{0,40}(\d+) dB-Hz", re.IGNORECASE)
 
 
+PHONE_CNO_RE = re.compile(r"\bE(\d{1,2}) sig 0 [\d.]+ m ([\d.]+) dB-Hz")
+
+
+def e1_cno_from_rawx(msg: str) -> list[tuple[str, float]]:
+    """Galileo E1 C/N0 of one [RAWX] line: the phone's text, a UBX-RXM-RAWX frame or its bare payload in hex."""
+    if msg.startswith("PHONE "):
+        return [(f"E{int(sv):02d}", float(cno)) for sv, cno in PHONE_CNO_RE.findall(msg)]
+    hex_part = msg.strip()
+    if len(hex_part) % 2 or not re.fullmatch(r"[0-9A-Fa-f]{32,}", hex_part):
+        return []
+    data = bytes.fromhex(hex_part)
+    if data[:4] == b"\xb5\x62\x02\x15":
+        size = int.from_bytes(data[4:6], "little")
+        if len(data) != size + 8:
+            return []
+        ck_a = ck_b = 0
+        for byte in data[2:-2]:
+            ck_a = (ck_a + byte) & 0xFF
+            ck_b = (ck_b + ck_a) & 0xFF
+        if data[-2:] != bytes((ck_a, ck_b)):
+            return []
+        data = data[6:-2]
+    if len(data) < 16 or len(data) != 16 + 32 * data[11]:
+        return []
+    out = []
+    for k in range(16, len(data), 32):
+        gnss_id, svid, sig_id, cno = data[k + 20], data[k + 21], data[k + 22], data[k + 26]
+        if gnss_id == 2 and sig_id in (0, 1) and 1 <= svid <= 36 and cno > 0:
+            out.append((f"E{svid:02d}", float(cno)))
+    return out
+
+
+def _cno_summary(samples: dict[str, list[float]]) -> dict[str, dict[str, float]]:
+    """Per satellite: median, lowest and highest E1 C/N0 of the session, as the receiver reported them."""
+    return {
+        prn: {"median": round(median(v), 1), "min": round(min(v), 1), "max": round(max(v), 1), "epochs": len(v)}
+        for prn, v in sorted(samples.items())
+    }
+
+
 def classify_fix(message: str, pdop: float | None) -> str:
     """Classify fix per PositionTrust.kt rules."""
     if re.search(r"residual check FAILED", message, re.IGNORECASE):
@@ -357,6 +398,7 @@ def parse_trajectory_log(
     # Audit F18: what the app wrote about the clock that stamped the log ([CLOCK] lines, apps from 2026-12-22)
     clock: dict[str, Any] = {"recorded": False, "sources": [], "max_uncertainty_s": None, "max_offset_s": None, "jumps": 0}
 
+    cno_samples: dict[str, list[float]] = {}
     raw_fixes: list[dict[str, Any]] = []
     settings_floor: int | None = None
     gga_points: list[dict[str, Any]] = []
@@ -401,6 +443,9 @@ def parse_trajectory_log(
                 page = parse_inav_page(svid, hex_part)
                 if page is not None:
                     verifier.ingest(page, utc_s)
+        elif cat == "RAWX":
+            for prn, cno in e1_cno_from_rawx(msg):
+                cno_samples.setdefault(prn, []).append(cno)
         elif cat == "RX":
             s = msg.strip()
             if s.startswith("$"):
@@ -702,4 +747,5 @@ def parse_trajectory_log(
         "receiver_track": gga_points,
         "osnma_transitions": osnma_transitions,
         "sky_tracks": sky_tracks,
+        "sv_cno_dbhz": _cno_summary(cno_samples),
     }

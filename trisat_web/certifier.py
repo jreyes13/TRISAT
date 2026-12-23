@@ -16,13 +16,15 @@ from typing import Any
 
 import qrcode
 from reportlab.lib.utils import simpleSplit
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
+
+from trajectory_i18n import TRAJECTORY_I18N
 
 BASE_DIR = Path(__file__).resolve().parent
 LOGO_PATH = BASE_DIR / "static" / "trisat_logo.png"
@@ -494,14 +496,25 @@ def _draw_cn0_bars(c: canvas.Canvas, x: float, y: float, width: float, height: f
     c.restoreState()
 
 
+# Left, bottom, right and top of the signature frame, in points. The shape is that of the stamp image (372x136).
+SIGNATURE_BOX = (411, 28, 561, 83)
+
+
+def _draw_signature_frame(c: canvas.Canvas) -> None:
+    x0, y0, x1, y1 = SIGNATURE_BOX
+    c.roundRect(x0, y0, x1 - x0, y1 - y0, 4, fill=1, stroke=1)
+
+
 def _draw_draft_label(c: canvas.Canvas, tr: dict[str, str]) -> None:
     """Audit F03: written in the empty signature frame, so a file without a signature says so itself."""
+    x0, y0, x1, y1 = SIGNATURE_BOX
+    middle = (x0 + x1) / 2
     c.setFillColor(colors.HexColor("#B45309"))
-    c.setFont(FONT_BOLD, 11)
-    c.drawCentredString(468, 72, tr["draft_label"])
-    c.setFont(FONT_REG, 6.4)
-    for i, line in enumerate(textwrap.wrap(tr["draft_note"], width=50)[:3]):
-        c.drawCentredString(468, 57 - 9 * i, line)
+    c.setFont(FONT_BOLD, 10)
+    c.drawCentredString(middle, y1 - 16, tr["draft_label"])
+    c.setFont(FONT_REG, 6)
+    for i, line in enumerate(simpleSplit(tr["draft_note"], FONT_REG, 6, x1 - x0 - 12)):
+        c.drawCentredString(middle, y1 - 27 - 7.6 * i, line)
 
 
 def build_certificate_pdf(
@@ -599,6 +612,7 @@ def build_certificate_pdf(
     # QR Code inside right card
     qr_size = 98
     c.drawImage(ImageReader(qr_buf), 444.5, 634, width=qr_size, height=qr_size)
+    c.linkURL(verify_url, (444.5, 634, 444.5 + qr_size, 634 + qr_size))
     c.setFillColor(colors.HexColor("#0F172A"))
     c.setFont(FONT_BOLD, 7.5)
     c.drawCentredString(493.5, 622, f"CSV: {csv_code}")
@@ -729,7 +743,7 @@ def build_certificate_pdf(
     # Reserved frame on bottom-right for the visible signature
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.setStrokeColor(colors.HexColor("#94A3B8"))
-    c.roundRect(375, 28, 186, 68, 4, fill=1, stroke=1)
+    _draw_signature_frame(c)
     if draft:
         _draw_draft_label(c, tr)
 
@@ -747,48 +761,41 @@ def build_certificate_pdf(
     return pdf_buf.getvalue()
 
 
-def _redundancy_text(evidence: dict) -> str:
+def _redundancy_text(evidence: dict, tr: dict[str, str] = TRAJECTORY_I18N["en"]) -> str:
     """How many green fixes had satellites to spare for the residual test: none with four, a weak test with five (F05)."""
     total = evidence.get("auth_fix_count")
     unchecked = evidence.get("auth_fix_unchecked_count")
     if total is None or unchecked is None:
-        return "not recorded (certificate issued before 2026-12-21)"
+        return tr["not_recorded"]
     limited = evidence.get("auth_fix_limited_check_count")
     if limited is None:
-        return (f"{total - unchecked} of {total} authenticated fixes cross-checked (5+ satellites); "
-                f"{unchecked} with 4 satellites, no redundancy check")
-    return (f"{total - unchecked - limited} of {total} authenticated fixes cross-checked (6+ satellites); "
-            f"{limited} with 5 satellites, limited check (an error of 100 m can go unnoticed); "
-            f"{unchecked} with 4 satellites, no redundancy check")
+        return tr["red_basic"].format(checked=total - unchecked, total=total, four=unchecked)
+    return tr["red_full"].format(checked=total - unchecked - limited, total=total, five=limited, four=unchecked)
 
 
-def _tag_age_text(evidence: dict) -> str:
+def _tag_age_text(evidence: dict, tr: dict[str, str] = TRAJECTORY_I18N["en"]) -> str:
     """Fixes the apps showed green from an ephemeris authenticated earlier, which the certificate keeps amber (F07)."""
     earlier = evidence.get("auth_earlier_count")
     if earlier is None:
-        return "not recorded (certificate issued before 2026-12-21)"
-    window = int(evidence.get("auth_window_s", 300))
+        return tr["not_recorded"]
     unauth = int(evidence.get("unauthenticated_count", 0))
-    text = (f"Green needs a tag within {window} s for every satellite; {earlier} fix(es) used an ephemeris "
-            f"authenticated earlier (oldest tag {_fmt_duration(evidence.get('auth_earlier_max_age_s', 0))} before), shown amber")
-    if unauth:
-        text += f"; {unauth} fix(es) used a satellite with no verified tag, shown red"
-    return text
+    text = tr["age"].format(window=int(evidence.get("auth_window_s", 300)), n=earlier,
+                            oldest=_fmt_duration(evidence.get("auth_earlier_max_age_s", 0)))
+    return text + (tr["age_unauth"].format(n=unauth) if unauth else "")
 
 
-def _cno_floor_text(evidence: dict) -> str:
+def _cno_floor_text(evidence: dict, tr: dict[str, str] = TRAJECTORY_I18N["en"]) -> str:
     """C/N0 floor the app applied and the fixes that used weak signals, from the log itself (audit F11)."""
     if "cno_floors_dbhz" not in evidence:
-        return "not recorded (certificate issued before 2026-12-21)"
+        return tr["not_recorded"]
     strong = int(evidence.get("strong_cno_dbhz", 35))
     floors = evidence.get("cno_floors_dbhz") or []
-    floor_txt = ("/".join(str(f) for f in floors) + " dB-Hz") if floors else "not reported by the app"
-    parts = [f"Floor {floor_txt}"]
+    parts = [tr["floor_v"].format(floor=("/".join(str(f) for f in floors) + " dB-Hz") if floors else tr["floor_unknown"])]
     if evidence.get("cno_floor_per_fix_count"):
-        parts.append(f"{evidence.get('weak_signal_fix_count', 0)} fix(es) used signals below {strong} dB-Hz, shown amber")
+        parts.append(tr["floor_weak"].format(n=evidence.get("weak_signal_fix_count", 0), strong=strong))
     if evidence.get("cno_floor_from_settings_count"):
-        parts.append(f"{evidence['cno_floor_from_settings_count']} fix(es) from an older app: floor taken from its settings"
-                     + (f"; below {strong} dB-Hz they are shown amber" if floors and min(floors) < strong else ""))
+        parts.append(tr["floor_old"].format(n=evidence["cno_floor_from_settings_count"])
+                     + (tr["floor_old_amber"].format(strong=strong) if floors and min(floors) < strong else ""))
     return "; ".join(parts)
 
 
@@ -801,11 +808,29 @@ def _fmt_duration(seconds: float) -> str:
     return f"{m}m {sec:02d}s"
 
 
+def _map_font(size: int) -> "ImageFont.FreeTypeFont | ImageFont.ImageFont":
+    for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"):
+        if Path(path).exists():
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default(size)
+
+
+def _round_scale_m(limit_m: float) -> int:
+    """The largest of 1, 2, 5, 10, 20, 50... metres that is not above the limit."""
+    best = 1
+    for exponent in range(8):
+        for digit in (1, 2, 5):
+            if digit * 10 ** exponent <= limit_m:
+                best = digit * 10 ** exponent
+    return best
+
+
 def _render_trajectory_map_image(
     fixes: list[dict[str, Any]],
     receiver_track: list[dict[str, Any]],
     width_px: int = 560,
     height_px: int = 430,
+    grid_label: str = TRAJECTORY_I18N["en"]["grid"],
 ) -> bytes:
     """Render an OSM map (or grid fallback) with coloured trajectory segments, breaking at >15 s gaps."""
     all_pts = [(f["lat"], f["lon"]) for f in fixes] + [(g["lat"], g["lon"]) for g in receiver_track]
@@ -816,9 +841,9 @@ def _render_trajectory_map_image(
     c_lat = (min_lat + max_lat) / 2.0
     c_lon = (min_lon + max_lon) / 2.0
 
-    # Choose zoom level 12..17 so track fits with ~20% margin
-    chosen_zoom = 16
-    for z in range(17, 11, -1):
+    # The closest zoom level where the whole track fits with ~20% margin, however long it is
+    chosen_zoom = 2
+    for z in range(17, 1, -1):
         x1, y1 = _deg2num(max_lat, min_lon, z)
         x2, y2 = _deg2num(min_lat, max_lon, z)
         span_x = abs(x2 - x1) * 256.0
@@ -899,29 +924,35 @@ def _render_trajectory_map_image(
                 for s in range(0, steps, 2):
                     a = (int(pt0[0] + dx * s / steps), int(pt0[1] + dy * s / steps))
                     b = (int(pt0[0] + dx * min(s + 1, steps) / steps), int(pt0[1] + dy * min(s + 1, steps) / steps))
-                    draw.line([a, b], fill=(100, 116, 139, 190), width=2)
+                    draw.line([a, b], fill=(51, 65, 85, 255), width=3)
         draw.ellipse([pt1[0] - 2, pt1[1] - 2, pt1[0] + 2, pt1[1] + 2], fill=col)
 
-    # Start & End markers
+    # Start (A) and end (B) markers, in dark blue: the class colours are only for the fixes
     if fixes:
-        sp = to_px(fixes[0]["lat"], fixes[0]["lon"])
-        ep = to_px(fixes[-1]["lat"], fixes[-1]["lon"])
-        draw.ellipse([sp[0] - 7, sp[1] - 7, sp[0] + 7, sp[1] + 7], fill=(15, 23, 42, 255), outline=(255, 255, 255, 255), width=2)
-        draw.text((sp[0] - 3, sp[1] - 5), "S", fill=(255, 255, 255, 255))
-        draw.ellipse([ep[0] - 7, ep[1] - 7, ep[0] + 7, ep[1] + 7], fill=(16, 185, 129, 255), outline=(255, 255, 255, 255), width=2)
-        draw.text((ep[0] - 3, ep[1] - 5), "E", fill=(255, 255, 255, 255))
+        first, last = to_px(fixes[0]["lat"], fixes[0]["lon"]), to_px(fixes[-1]["lat"], fixes[-1]["lon"])
+        apart = math.hypot(last[0] - first[0], last[1] - first[1]) > 16
+        # In one place, a single marker with both letters: B would hide A
+        for (px, py), letter in ((first, "A"), (last, "B")) if apart else ((last, "AB"),):
+            draw.ellipse([px - 11, py - 11, px + 11, py + 11], fill=(15, 23, 42, 255), outline=(255, 255, 255, 255), width=2)
+            draw.text((px, py), letter, fill=(255, 255, 255, 255), font=_map_font(14 if apart else 11), anchor="mm")
 
-    # Scale bar
+    # Scale bar: the longest round distance that takes up to a quarter of the map
     meters_per_px = 156543.03392 * math.cos(math.radians(c_lat)) / (2 ** chosen_zoom)
-    scale_m = 100 if meters_per_px * 90 >= 80 else (50 if meters_per_px * 90 >= 40 else 20)
-    scale_px = max(24, int(round(scale_m / max(0.05, meters_per_px))))
-    draw.rectangle([10, height_px - 30, 22 + scale_px + 44, height_px - 8], fill=(15, 23, 42, 190))
-    draw.line([(16, height_px - 16), (16 + scale_px, height_px - 16)], fill=(255, 255, 255, 255), width=3)
-    draw.text((20 + scale_px, height_px - 24), f"{scale_m} m", fill=(255, 255, 255, 255))
+    scale_m = _round_scale_m(meters_per_px * width_px / 4)
+    scale_px = int(round(scale_m / meters_per_px))
+    label = f"{scale_m // 1000} km" if scale_m >= 1000 else f"{scale_m} m"
+    font = _map_font(14)
+    box_w = int(max(scale_px, draw.textlength(label, font=font))) + 20
+    draw.rectangle([10, height_px - 46, 10 + box_w, height_px - 10], fill=(255, 255, 255, 225))
+    draw.line([(20, height_px - 18), (20 + scale_px, height_px - 18)], fill=(15, 23, 42, 255), width=4)
+    draw.text((20, height_px - 43), label, fill=(15, 23, 42, 255), font=font)
 
     # Attribution
-    draw.rectangle([width_px - 178, height_px - 22, width_px - 6, height_px - 6], fill=(255, 255, 255, 210))
-    draw.text((width_px - 172, height_px - 20), "© OpenStreetMap contributors" if map_tiles_enabled() else "Plain grid, no map tiles", fill=(30, 41, 59, 255))
+    note = "© OpenStreetMap contributors" if fetched_any else grid_label
+    font = _map_font(12)
+    note_w = int(draw.textlength(note, font=font))
+    draw.rectangle([width_px - note_w - 12, height_px - 20, width_px, height_px], fill=(255, 255, 255, 225))
+    draw.text((width_px - note_w - 6, height_px - 18), note, fill=(30, 41, 59, 255), font=font)
 
     combined = Image.alpha_composite(canvas_img, overlay).convert("RGB")
     out = io.BytesIO()
@@ -986,12 +1017,71 @@ def _draw_trajectory_skyplot(
     c.restoreState()
 
 
+MAX_CNO_BARS = 14
+
+
+def _draw_cno_bars(
+    c: canvas.Canvas,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    evidence: dict[str, Any],
+    tr: dict[str, str],
+) -> None:
+    """E1 C/N0 per satellite: a bar up to the median and a line from the lowest to the highest value of the session."""
+    stats = evidence.get("sv_cno_dbhz") or {}
+    c.saveState()
+    c.setFillColor(colors.HexColor("#334155"))
+    if not stats:
+        c.setFont(FONT_REG, 6.5)
+        c.drawCentredString(x + w / 2, y + h / 2, tr["cn0_none"])
+        c.restoreState()
+        return
+    used = set(evidence.get("authenticated_svs_used", []))
+    # Satellites used in authenticated fixes first, so that they are never the ones left out
+    chosen = sorted(stats, key=lambda prn: (prn not in used, -stats[prn]["median"]))[:MAX_CNO_BARS]
+    title = tr["cn0_title"]
+    if len(chosen) < len(stats):
+        title += " · " + tr["cn0_more"].format(shown=len(chosen), total=len(stats))
+    _draw_fitted(c, x, y + h - 6, title, FONT_BOLD, 6.5, w)
+    base, top = y + 9, y + h - 21
+    slot = w / max(8, len(chosen))
+    for i, prn in enumerate(chosen):
+        s = stats[prn]
+        cx = x + slot * (i + 0.5)
+
+        def at(value: float) -> float:
+            return base + (top - base) * max(0.0, min(1.0, value / 55.0))
+
+        bar_w = min(12.0, slot * 0.62)
+        c.setFillColor(colors.HexColor("#10B981" if prn in used else "#94A3B8"))
+        c.rect(cx - bar_w / 2, base, bar_w, at(s["median"]) - base, fill=1, stroke=0)
+        c.setStrokeColor(colors.HexColor("#0F172A"))
+        c.setLineWidth(0.7)
+        c.line(cx, at(s["min"]), cx, at(s["max"]))
+        c.setFillColor(colors.HexColor("#0F172A"))
+        c.setFont(FONT_BOLD, 6.2)
+        c.drawCentredString(cx, at(s["max"]) + 2.5, f"{s['median']:.0f}")
+        c.setFont(FONT_REG, 5.8)
+        c.drawCentredString(cx, y + 1.5, prn)
+    c.restoreState()
+
+
+def _draw_fitted(c: canvas.Canvas, x: float, y: float, text: str, font: str, size: float, max_w: float) -> None:
+    """One line of text, in smaller type when it would not fit: translations differ in length."""
+    size = min(size, size * max_w / max(1.0, pdfmetrics.stringWidth(text, font, size)))
+    c.setFont(font, size)
+    c.drawString(x, y, text)
+
+
 def _draw_timeline_bar(
     c: canvas.Canvas,
     x: float,
     y: float,
     w: float,
     evidence: dict[str, Any],
+    tr: dict[str, str] = TRAJECTORY_I18N["en"],
 ) -> None:
     """Draw 2-row timeline bar: Position classes (top) and OSNMA status (bottom)."""
     start_s = float(evidence.get("start_s", 0.0))
@@ -1002,7 +1092,7 @@ def _draw_timeline_bar(
     # Row 1: Position (y+14, h=9)
     c.setFont(FONT_BOLD, 6.5)
     c.setFillColor(colors.HexColor("#475569"))
-    c.drawString(x, y + 16, "PVT:")
+    _draw_fitted(c, x, y + 16, tr["row_pos"], FONT_BOLD, 6.5, 32)
     bar_x = x + 36
     bar_w = w - 36
     c.setFillColor(colors.HexColor("#E2E8F0"))
@@ -1029,17 +1119,17 @@ def _draw_timeline_bar(
 
     # Row 2: OSNMA status (y+2, h=9)
     c.setFillColor(colors.HexColor("#475569"))
-    c.drawString(x, y + 4, "OSNMA:")
+    _draw_fitted(c, x, y + 4, tr["row_osnma"], FONT_BOLD, 6.5, 32)
     c.setFillColor(colors.HexColor("#E2E8F0"))
     c.rect(bar_x, y + 2, bar_w, 9, fill=1, stroke=0)
     trans = evidence.get("osnma_transitions", [])
     tier_hex = {0: "#CBD5E1", 1: "#38BDF8", 2: "#10B981"}
-    for idx, tr in enumerate(trans):
-        t0 = float(tr["utc_s"])
+    for idx, step in enumerate(trans):
+        t0 = float(step["utc_s"])
         t1 = float(trans[idx + 1]["utc_s"]) if idx + 1 < len(trans) else end_s
         rx = bar_x + ((t0 - start_s) / span) * bar_w
         rw = max(1.0, ((t1 - t0) / span) * bar_w)
-        c.setFillColor(colors.HexColor(tier_hex.get(int(tr["tier"]), "#CBD5E1")))
+        c.setFillColor(colors.HexColor(tier_hex.get(int(step["tier"]), "#CBD5E1")))
         c.rect(rx, y + 2, rw, 9, fill=1, stroke=0)
     c.restoreState()
 
@@ -1061,13 +1151,17 @@ def build_trajectory_pdf(
     qr_img.save(qr_buf, format="PNG")
     qr_buf.seek(0)
 
+    tr = TRAJECTORY_I18N[normalize_pdf_lang(lang)]
     fixes = evidence.get("fixes", [])
     rx_track = evidence.get("receiver_track", [])
-    map_png = _render_trajectory_map_image(fixes, rx_track)
 
     pdf_buf = io.BytesIO()
     c = canvas.Canvas(pdf_buf, pagesize=A4)
     width, height = A4
+
+    # A page without its own white paper turns black where a viewer or converter shows transparency as black
+    c.setFillColor(colors.white)
+    c.rect(0, 0, width, height, fill=1, stroke=0)
 
     # 1. Header
     c.setFillColor(colors.HexColor("#0B132B"))
@@ -1078,155 +1172,198 @@ def build_trajectory_pdf(
     is_stationary = evidence.get("session_mode") == "STATIONARY"
     tx = 152
     c.setFillColor(colors.white)
-    c.setFont(FONT_BOLD, 14.5)
-    c.drawString(tx, height - 35, "Authenticated Point-Cloud Certificate" if is_stationary else "Authenticated Trajectory Certificate")
+    _draw_fitted(c, tx, height - 35, tr["title_static" if is_stationary else "title"], FONT_BOLD, 14.5, width - tx - 34)
     c.setFont(FONT_REG, 8.5)
     c.setFillColor(colors.HexColor("#94A3B8"))
-    c.drawString(tx, height - 50, "Galileo OS-NMA Session Log Evidence Report")
+    c.drawString(tx, height - 50, tr["subtitle"])
 
     c.setFillColor(colors.HexColor("#10B981"))
     c.roundRect(tx, height - 71, 148, 15, 4, fill=1, stroke=0)
     c.setFillColor(colors.HexColor("#042F2E"))
     c.setFont(FONT_BOLD, 7.2)
-    c.drawCentredString(tx + 74, height - 66, "OS-NMA POINT CLOUD" if is_stationary else "OS-NMA TRAJECTORY")
+    c.drawCentredString(tx + 74, height - 66, tr["badge_static" if is_stationary else "badge"])
     c.setFillColor(colors.HexColor("#38BDF8"))
     c.setFont(FONT_BOLD, 8.8)
     c.drawString(tx + 158, height - 66, f"CSV: {csv_code}")
 
-    # 2. Summary (left) + QR (right) (y = 584..746)
+    # 2. Summary (left) + QR (right). The text decides the height of the cards; the map below takes the rest.
     alerts = evidence.get("alerts", [])
     has_prominent = bool(evidence.get("prominent_warning"))
-    has_any_alerts = len(alerts) > 0 or evidence.get("tags_failed", 0) > 0 or evidence.get("kroot_rejected", 0) > 0 or evidence.get("tesla_keys_rejected", 0) > 0
     server_overrides = int(evidence.get("server_overrides", 0))
-    c.setFillColor(colors.HexColor("#F8FAFC"))
-    c.setStrokeColor(colors.HexColor("#CBD5E1"))
-    c.roundRect(34, 534, 392, 212, 6, fill=1, stroke=1)
-    c.roundRect(436, 534, 125, 212, 6, fill=1, stroke=1)
-
-    c.drawImage(ImageReader(qr_buf), 449.5, 632, width=98, height=98)
-    c.setFillColor(colors.HexColor("#0F172A"))
-    c.setFont(FONT_BOLD, 7.2)
-    c.drawCentredString(498.5, 618, f"CSV: {csv_code}")
-    c.setFont(FONT_REG, 6.2)
-    c.setFillColor(colors.HexColor("#64748B"))
-    c.drawCentredString(498.5, 606, "Scan QR to verify")
-
-    c.setFillColor(colors.HexColor("#0F172A"))
-    c.setFont(FONT_BOLD, 9.8)
-    c.drawString(44, 730, "1. Session Summary & OS-NMA Integrity")
+    notices = []
+    if alerts:
+        first_al = alerts[0]
+        kind = " ".join(str(v) for v in (
+            first_al.get("kind"), first_al.get("prn"),
+            f"ADKD={first_al['adkd']}" if first_al.get("adkd") is not None else None) if v)
+        notices.append(tr["alert"].format(
+            n=len(alerts), kind=kind, utc=first_al.get("utc", ""),
+            used=tr["alert_used" if first_al.get("used_in_position") else "alert_unused"]))
+    if server_overrides > 0:
+        notices.append(tr["override"].format(n=server_overrides))
 
     first_after = evidence.get("first_auth_fix_after_s")
     sv_str = ", ".join(evidence.get("authenticated_svs_used", [])) or "-"
+    kroot_txt = {
+        "assembled from broadcast pages": tr["kroot_pages"],
+        "signed message carried by the log (warm start), signature verified by the server": tr["kroot_warm"],
+        "not verified": tr["kroot_none"],
+    }
     kroot_src = evidence.get("kroot_source_label") or "assembled from broadcast pages"
+    dur = _fmt_duration
     sum_rows = [
-        ("Window (UTC)", f"{evidence.get('start_utc', '-')}  →  {evidence.get('end_utc', '-')} ({_fmt_duration(evidence.get('duration_s', 0))})"),
-        ("Fix Times", f"Auth: {_fmt_duration(evidence.get('auth_fix_s', 0))} | Approx/Weak: {_fmt_duration(evidence.get('approx_fix_s', 0))} | No fix: {_fmt_duration(evidence.get('no_fix_s', 0))}"),
-        ("First Auth Fix", f"{_fmt_duration(first_after)} after start" if first_after is not None else "-"),
-        ("Redundancy", _redundancy_text(evidence)),
-        ("Tag Age", _tag_age_text(evidence)),
-        ("Signal Floor", _cno_floor_text(evidence)),
-        ("Galileo SVs Used", f"{sv_str} ({evidence.get('ephemeris_count', 0)} broadcast eph. decoded)"),
-        ("DSM-KROOT", f"PKID {evidence.get('kroot_pkid', '-')} · {kroot_src}"),
-        ("OSNMA Events", f"Tags OK: {evidence.get('tags_authenticated', 0)} | TagFailed: {evidence.get('tags_failed', 0)} | KrootRej: {evidence.get('kroot_rejected', 0)} | TeslaRej: {evidence.get('tesla_keys_rejected', 0)}"),
-        ("App / Platform", f"{evidence.get('platform', '-')} (v{evidence.get('app_version', '-')})"),
-        ("Log SHA-256", str(evidence.get("log_sha256", "-"))),
+        (tr["window"], f"{evidence.get('start_utc', '-')}  →  {evidence.get('end_utc', '-')} ({dur(evidence.get('duration_s', 0))})"),
+        (tr["times"], tr["times_v"].format(auth=dur(evidence.get("auth_fix_s", 0)), approx=dur(evidence.get("approx_fix_s", 0)), none=dur(evidence.get("no_fix_s", 0)))),
+        (tr["first"], tr["first_v"].format(t=dur(first_after)) if first_after is not None else "-"),
+        (tr["redundancy"], _redundancy_text(evidence, tr)),
+        (tr["tag_age"], _tag_age_text(evidence, tr)),
+        (tr["floor"], _cno_floor_text(evidence, tr)),
+        (tr["svs"], tr["svs_v"].format(svs=sv_str, n=evidence.get("ephemeris_count", 0))),
+        ("DSM-KROOT", f"PKID {evidence.get('kroot_pkid', '-')} · {kroot_txt.get(kroot_src, kroot_src)}"),
+        (tr["events"], tr["events_v"].format(
+            ok=evidence.get("tags_authenticated", 0), failed=evidence.get("tags_failed", 0),
+            kroot=evidence.get("kroot_rejected", 0), tesla=evidence.get("tesla_keys_rejected", 0))),
+        (tr["app"], f"{evidence.get('platform', '-')} (v{evidence.get('app_version', '-')})"),
+        (tr["log_hash"], str(evidence.get("log_sha256", "-"))),
     ]
-    ry = 716
+    laid_out = []
     for lbl, val in sum_rows:
-        c.setFont(FONT_BOLD, 7.2)
+        font, size = (FONT_MONO, 6.6) if lbl == tr["log_hash"] else (FONT_REG, 6.8)
+        # The width of the card decides the lines: nothing about trust may be cut off
+        laid_out.append((lbl, font, size, simpleSplit(val, font, size, 292)))
+    notice_lines = [line for text in notices for line in simpleSplit(text, FONT_BOLD, 6.6, 358)]
+    notice_h = len(notice_lines) * 8.6 + 8 if notice_lines else 0
+    rows_h = sum(10.9 + 8.6 * (len(lines) - 1) for *_, lines in laid_out)
+    card_h = max(150, 30 + rows_h + (notice_h + 8 if notice_h else 0))
+    card_top = 746
+    card_y = card_top - card_h
+
+    c.setFillColor(colors.HexColor("#F8FAFC"))
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.roundRect(34, card_y, 392, card_h, 6, fill=1, stroke=1)
+    c.roundRect(436, card_y, 125, card_h, 6, fill=1, stroke=1)
+    # The QR and its two lines are 125 points high, centred in the card. The QR links to the address it holds.
+    qr_base = card_y + (card_h - 125) / 2
+    c.drawImage(ImageReader(qr_buf), 449.5, qr_base + 27, width=98, height=98)
+    c.linkURL(verify_url, (449.5, qr_base, 547.5, qr_base + 125))
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 7.2)
+    c.drawCentredString(498.5, qr_base + 13, f"CSV: {csv_code}")
+    c.setFont(FONT_REG, 6.2)
+    c.setFillColor(colors.HexColor("#64748B"))
+    c.drawCentredString(498.5, qr_base + 1, tr["scan"])
+
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(FONT_BOLD, 9.8)
+    c.drawString(44, 730, tr["sec_summary"])
+    ry = 716.0
+    for lbl, font, size, lines in laid_out:
         c.setFillColor(colors.HexColor("#475569"))
-        c.drawString(44, ry, f"{lbl}:")
-        font, size = (FONT_MONO, 6.6) if lbl == "Log SHA-256" else (FONT_REG, 6.8)
+        _draw_fitted(c, 44, ry, f"{lbl}:", FONT_BOLD, 7.2, 79)
         c.setFont(font, size)
         c.setFillColor(colors.HexColor("#0F172A"))
-        # The width of the card decides the lines: nothing about trust may be cut off
-        for n, line in enumerate(simpleSplit(val, font, size, 292)):
+        for n, line in enumerate(lines):
             if n:
                 ry -= 8.6
             c.drawString(126, ry, line)
         ry -= 10.9
 
-    if has_any_alerts or server_overrides > 0:
-        bg_col = "#FEF2F2" if has_prominent else "#FFFBEB"
-        bd_col = "#EF4444" if has_prominent else "#F59E0B"
-        fg_col = "#B91C1C" if has_prominent else "#92400E"
-        c.setFillColor(colors.HexColor(bg_col))
-        c.setStrokeColor(colors.HexColor(bd_col))
-        c.roundRect(44, 538, 372, 18, 3, fill=1, stroke=1)
-        c.setFillColor(colors.HexColor(fg_col))
+    if notice_lines:
+        c.setFillColor(colors.HexColor("#FEF2F2" if has_prominent else "#FFFBEB"))
+        c.setStrokeColor(colors.HexColor("#EF4444" if has_prominent else "#F59E0B"))
+        c.roundRect(44, card_y + 8, 372, notice_h, 3, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#B91C1C" if has_prominent else "#92400E"))
         c.setFont(FONT_BOLD, 6.6)
-        if alerts:
-            first_al = alerts[0]
-            used_txt = "USED IN FIX" if first_al.get("used_in_position") else "not used in any position"
-            al_summary = f"{len(alerts)} alert(s): e.g. {first_al.get('kind')} {first_al.get('prn') or ''} ADKD={first_al['adkd'] if first_al.get('adkd') is not None else '-'} at {first_al.get('utc', '')} ({used_txt})"
-        else:
-            al_summary = f"Server overrode {server_overrides} app fix class(es) after independent OSNMA verification."
-        c.drawString(49, 544, al_summary[:82])
+        for n, line in enumerate(notice_lines):
+            c.drawString(51, card_y + notice_h - 2.5 - 8.6 * n, line)
 
-    # 3. Map (left) + Skyplot (right) (y = 200..574)
+    # 3. Map (left) + Skyplot and C/N0 (right), from the summary down to the timeline
+    map_x, map_y, map_w = 34, 150, 294
+    map_top = card_y - 10
+    map_h = map_top - map_y
+    legend_h, title_h = 44, 24
+    img_h = map_h - legend_h - title_h
+    map_png = _render_trajectory_map_image(
+        fixes, rx_track, width_px=600, height_px=int(round(600 * img_h / map_w)), grid_label=tr["grid"])
     c.setFillColor(colors.white)
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
-    c.roundRect(34, 200, 294, 324, 6, fill=1, stroke=1)
-    c.roundRect(338, 200, 223, 324, 6, fill=1, stroke=1)
-
+    c.roundRect(map_x, map_y, map_w, map_h, 6, fill=1, stroke=1)
+    c.roundRect(338, map_y, 223, map_h, 6, fill=1, stroke=1)
     c.setFillColor(colors.HexColor("#0F172A"))
-    c.setFont(FONT_BOLD, 9.8)
-    c.drawString(44, 508, "2. Point Cloud Map (Static Session)" if is_stationary else "2. Trajectory Map (PositionTrust)")
-    c.drawImage(ImageReader(io.BytesIO(map_png)), 42, 228, width=278, height=272, preserveAspectRatio=True)
+    _draw_fitted(c, 44, map_top - 16, tr["sec_map_static" if is_stationary else "sec_map"], FONT_BOLD, 9.8, map_w - 20)
+    # The image has the shape of the space it gets, so it covers the card from side to side
+    c.drawImage(ImageReader(io.BytesIO(map_png)), map_x, map_y + legend_h, width=map_w, height=img_h)
+    c.rect(map_x, map_y + legend_h, map_w, img_h, fill=0, stroke=1)
 
-    # Map legend at bottom of map card
-    c.setFont(FONT_REG, 6.5)
-    leg_items = [("#10B981", "Auth"), ("#F59E0B", "Approx/PDOP>10"), ("#EF4444", "Res.Fail"), ("#3B82F6", "GGA")]
-    lx = 44
-    for hex_c, ltxt in leg_items:
+    legend = [
+        ("line", "#10B981", tr["leg_auth"]), ("line", "#F59E0B", tr["leg_approx"]),
+        ("line", "#EF4444", tr["leg_bad"]), ("line", "#3B82F6", tr["leg_rx"]),
+        ("ends", "#0F172A", tr["leg_ends"]), ("gap", "#334155", tr["leg_gap"]),
+    ]
+    for i, (shape, hex_c, text) in enumerate(legend):
+        lx, ly = map_x + 8 + (i % 2) * 138, map_y + 33 - (i // 2) * 12.5
+        c.setStrokeColor(colors.HexColor(hex_c))
         c.setFillColor(colors.HexColor(hex_c))
-        c.circle(lx + 4, 212, 3, fill=1, stroke=0)
-        c.setFillColor(colors.HexColor("#334155"))
-        c.drawString(lx + 10, 210, ltxt)
-        lx += 66
+        if shape == "ends":
+            for dx, letter in ((3.6, "A"), (12.4, "B")):
+                c.setFillColor(colors.HexColor(hex_c))
+                c.circle(lx + dx, ly + 2.3, 4, fill=1, stroke=0)
+                c.setFillColor(colors.white)
+                c.setFont(FONT_BOLD, 5.4)
+                c.drawCentredString(lx + dx, ly + 0.4, letter)
+        else:
+            c.saveState()
+            c.setLineWidth(1.2 if shape == "gap" else 3.2)
+            if shape == "gap":
+                c.setDash(3, 2)
+            c.line(lx, ly + 2.3, lx + 16, ly + 2.3)
+            c.restoreState()
+        c.setFillColor(colors.HexColor("#0F172A"))
+        _draw_fitted(c, lx + 20, ly, text, FONT_REG, 7, 112)
 
     c.setFillColor(colors.HexColor("#0F172A"))
     c.setFont(FONT_BOLD, 9.8)
-    c.drawString(348, 508, "3. Galileo Skyplot (Broadcast I/NAV)")
-    _draw_trajectory_skyplot(c, 449.5, 362, 88, evidence.get("sky_tracks", {}), evidence.get("authenticated_svs_used", []))
-    c.setFont(FONT_REG, 6.5)
+    c.drawString(348, map_top - 16, tr["sec_sky"])
+    cno_h = 96
+    sky_top, sky_bottom = map_top - 24, map_y + 8 + cno_h + 14
+    radius = min(91.0, (sky_top - sky_bottom - 26) / 2)
+    _draw_trajectory_skyplot(c, 449.5, (sky_top + sky_bottom) / 2, radius, evidence.get("sky_tracks", {}), evidence.get("authenticated_svs_used", []))
     c.setFillColor(colors.HexColor("#475569"))
-    c.drawCentredString(449.5, 212, "Green = used in authenticated fixes · Grey = broadcast track")
+    note_w = pdfmetrics.stringWidth(tr["sky_note"], FONT_REG, 6.5)
+    _draw_fitted(c, 449.5 - min(note_w, 207) / 2, map_y + 8 + cno_h + 5, tr["sky_note"], FONT_REG, 6.5, 207)
+    _draw_cno_bars(c, 346, map_y + 6, 207, cno_h, evidence, tr)
 
-    # 4. Timeline bar (y = 148..192)
+    # 4. Timeline bar (y = 98..142)
     c.setFillColor(colors.white)
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
-    c.roundRect(34, 148, 527, 44, 6, fill=1, stroke=1)
+    c.roundRect(34, 98, 527, 44, 6, fill=1, stroke=1)
     c.setFillColor(colors.HexColor("#0F172A"))
     c.setFont(FONT_BOLD, 8.5)
-    c.drawString(44, 180, "4. Session Timeline")
-    _draw_timeline_bar(c, 44, 152, 507, evidence)
+    c.drawString(44, 130, tr["sec_time"])
+    _draw_timeline_bar(c, 44, 102, 507, evidence, tr)
 
-    # 5. Footer: Honest wording, provenance & signature (y = 28..140)
+    # 5. Footer: Honest wording, provenance (left) & signature (right), side by side (y = 28..90)
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
-    c.line(34, 140, width - 34, 140)
+    c.line(34, 90, width - 34, 90)
     c.setFont(FONT_BOLD, 7.2)
     c.setFillColor(colors.HexColor("#0F172A"))
-    c.drawString(34, 128, f"Evidence SHA-256: {evidence_sha256[:32]}...")
-    c.setFont(FONT_REG, 6.5)
+    c.drawString(34, 77, tr["evidence"])
+    c.setFont(FONT_MONO, 6.6)
+    c.drawString(34 + pdfmetrics.stringWidth(tr["evidence"], FONT_BOLD, 7.2) + 5, 77, evidence_sha256)
     c.setFillColor(colors.HexColor("#334155"))
-    honest = (
-        "Position computed only from Galileo satellites whose navigation data was authenticated by OSNMA. "
-        "Pseudoranges are not cryptographically protected. Server re-verified OSNMA from [INAV] pages with local "
-        "EUSPA Public Key & Merkle root (DSM-KROOT, TESLA, ADKD 0/4/12)."
-        + (f" Server overrode {server_overrides} app fix class(es)." if server_overrides > 0 else "")
-    )
-    ly = 116
-    for line in textwrap.wrap(honest, width=68)[:5]:
+    c.setFont(FONT_REG, 6.5)
+    ly = 66.0
+    for line in simpleSplit(tr["legal"], FONT_REG, 6.5, SIGNATURE_BOX[0] - 34 - 10):
         c.drawString(34, ly, line)
-        ly -= 9
+        ly -= 8.6
     c.setFont(FONT_MONO, 6.5)
     c.setFillColor(colors.HexColor("#475569"))
-    c.drawString(34, 40, verify_url.split("#")[0][:62])
+    c.drawString(34, 29, verify_url.split("#")[0][:62])
+    c.linkURL(verify_url, (34, 26, 290, 37))
 
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.setStrokeColor(colors.HexColor("#94A3B8"))
-    c.roundRect(375, 28, 186, 68, 4, fill=1, stroke=1)
+    _draw_signature_frame(c)
     if draft:
         _draw_draft_label(c, PDF_I18N[normalize_pdf_lang(lang)])
 
@@ -1318,7 +1455,7 @@ def sign_pdf_pades(
 
     out_buf = io.BytesIO()
     writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes))
-    fields.append_signature_field(writer, fields.SigFieldSpec("TRISAT_Signature", box=(375, 28, 561, 96)))
+    fields.append_signature_field(writer, fields.SigFieldSpec("TRISAT_Signature", box=SIGNATURE_BOX))
     meta = signers.PdfSignatureMetadata(
         field_name="TRISAT_Signature",
         subfilter=fields.SigSeedSubFilter.PADES,

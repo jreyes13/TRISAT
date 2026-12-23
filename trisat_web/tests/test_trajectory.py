@@ -275,8 +275,57 @@ class TestTrajectory(unittest.TestCase):
         pdf = certifier.build_trajectory_pdf(ev, "TRAJTEST12345678", "https://trisat.jreyes13.net/verify/TRAJTEST12345678", "a" * 64)
         reader = PdfFileReader(io.BytesIO(pdf))
         self.assertEqual(len(reader.root["/Pages"]["/Kids"]), 1)
+        # The QR and the printed address open the certificate's page
+        links = [a.get_object()["/A"]["/URI"] for a in reader.root["/Pages"]["/Kids"][0]["/Annots"]]
+        self.assertEqual(links, ["https://trisat.jreyes13.net/verify/TRAJTEST12345678"] * 2)
+        # Every language, and evidence stored before the C/N0 per satellite was kept
+        old = {k: v for k, v in ev.items() if k != "sv_cno_dbhz"}
+        with_cno = {**ev, "sv_cno_dbhz": {"E03": {"median": 38.0, "min": 20.0, "max": 45.0, "epochs": 9}}}
+        for lang in certifier.SUPPORTED_PDF_LANGS:
+            for evidence in (old, with_cno):
+                self.assertTrue(certifier.build_trajectory_pdf(evidence, "TRAJTEST12345678", "https://x/verify/T", "a" * 64, lang=lang).startswith(b"%PDF"))
         self.assertEqual(ev["kroot_source"], "broadcast_pages")
         self.assertEqual(ev["kroot_source_label"], "assembled from broadcast pages")
+
+    def test_e1_cno_per_satellite_from_every_rawx_form(self):
+        self.assertEqual(
+            trajectory.e1_cno_from_rawx("PHONE WN 2449 TOW 1.0 · E36 sig 0 24449938.460 m 36.2 dB-Hz sigma 3.9 m · E02 sig 1 1.0 m 30.5 dB-Hz sigma 5.4 m"),
+            [("E36", 36.2)])
+
+        def block(gnss_id, svid, sig_id, cno):
+            b = bytearray(32)
+            b[20], b[21], b[22], b[26] = gnss_id, svid, sig_id, cno
+            return bytes(b)
+
+        # Galileo E1-B, Galileo E5b and GPS: only the first counts
+        payload = bytes(11) + b"\x03" + bytes(4) + block(2, 11, 1, 41) + block(2, 11, 6, 44) + block(0, 5, 0, 47)
+        body = b"\x02\x15" + len(payload).to_bytes(2, "little") + payload
+        a = b = 0
+        for byte in body:
+            a = (a + byte) & 0xFF
+            b = (b + a) & 0xFF
+        frame = b"\xb5\x62" + body + bytes((a, b))
+        self.assertEqual(trajectory.e1_cno_from_rawx(frame.hex()), [("E11", 41.0)])
+        self.assertEqual(trajectory.e1_cno_from_rawx(payload.hex()), [("E11", 41.0)])
+        for bad in (frame[:-1] + bytes(((b + 1) & 0xFF,)), frame[:-9], payload[:-1]):
+            self.assertEqual(trajectory.e1_cno_from_rawx(bad.hex()), [])
+        self.assertEqual(trajectory.e1_cno_from_rawx("SUMMARY WN 2449 TOW 1.000 · 3 measurements"), [])
+        self.assertEqual(trajectory._cno_summary({"E11": [30.0, 41.0, 40.0]}),
+                         {"E11": {"median": 40.0, "min": 30.0, "max": 41.0, "epochs": 3}})
+
+    def test_the_certificate_texts_exist_in_every_language(self):
+        import string
+        english = certifier.TRAJECTORY_I18N["en"]
+        fields = lambda text: {f for _, f, _, _ in string.Formatter().parse(text) if f}
+        self.assertEqual(set(certifier.TRAJECTORY_I18N), set(certifier.SUPPORTED_PDF_LANGS))
+        for lang, table in certifier.TRAJECTORY_I18N.items():
+            self.assertEqual(set(table), set(english), lang)
+            for key, text in table.items():
+                self.assertEqual(fields(text), fields(english[key]), f"{lang} {key}")
+
+    def test_the_map_scale_is_a_round_distance_that_fits(self):
+        for limit, expected in ((1.4, 1), (99, 50), (100, 100), (1849, 1000), (499999, 200000)):
+            self.assertEqual(certifier._round_scale_m(limit), expected)
 
     def test_the_log_clock_evidence_is_summarised(self):
         # Audit F18: sources, largest uncertainty and offset, and jumps, as the apps write them

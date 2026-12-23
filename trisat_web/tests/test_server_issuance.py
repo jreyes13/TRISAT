@@ -136,6 +136,21 @@ class IssuanceRulesTest(unittest.TestCase):
             )
         self.assertEqual(ctx.exception.status_code, 422)
 
+    def test_the_verify_address_cannot_be_chosen_by_the_uploader(self) -> None:
+        check = self.server._checked_verify_base
+        base = "http://testserver/"
+        for ok in ("https://trisat.jreyes13.net/verify", "http://testserver/verify"):
+            self.assertEqual(check(ok, base), ok)
+        self.assertIsNone(check(None, base))
+        for bad in ("https://evil.example/verify", "http://trisat.jreyes13.net/verify", "javascript:alert(1)", "//evil.example",
+                    "https://trisat.jreyes13.net@evil.example/verify", "https://trisat.jreyes13.net.evil.example/verify",
+                    "https://trisat.jreyes13.net/verify?x=1", "https://trisat.jreyes13.net/verify#k=1", "https://[bad/verify"):
+            with self.assertRaises(self.server.HTTPException, msg=bad) as caught:
+                check(bad, base)
+            self.assertEqual(caught.exception.status_code, 422)
+        with self.assertRaises(self.server.HTTPException):
+            self.server.certify_trajectory(_FakeRequest(), file=None, lang="en", verify_base_url="https://evil.example/verify")
+
     def test_demo_is_never_valid_nor_signed(self) -> None:
         # Even with a signer path configured, a demo must not reach the signer.
         os.environ["TRISAT_P12_PATH"] = str(Path(self._tmp.name) / "would_be_production.p12")

@@ -13,6 +13,7 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any, Callable
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
@@ -62,7 +63,7 @@ STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 # Audit F13/F14: every PDF variant (code, language, demo label) is registered once with the hash, date and
 # signature details of that exact file. Lookups give those registered values and check the stored copy against them.
-PDF_RENDERER_VERSION = "2026-12-21b"
+PDF_RENDERER_VERSION = "2026-12-23a"
 
 # Audit F16: the QR of a certificate carries its code and an access token after '#', which browsers never send to a
 # server by themselves. The page sends the token in this header to get the exact position and the PDF. The code alone
@@ -351,6 +352,25 @@ def _store_certificate(columns: dict[str, Any], variant: str, lang: str, pdf_byt
         raise HTTPException(status_code=500, detail="The certificate could not be stored. Try again.")
 
 
+PUBLIC_VERIFY_HOST = "trisat.jreyes13.net"
+
+
+def _checked_verify_base(value: str | None, base_url: str) -> str | None:
+    """The address in the QR of a signed PDF: this server's or the public one, never one chosen by who uploads."""
+    if not value:
+        return None
+    try:
+        url = urlsplit(value.strip())
+        own = urlsplit(base_url)
+        allowed = (url.scheme == "https" and url.netloc.lower() == PUBLIC_VERIFY_HOST) or (
+            url.scheme in ("http", "https") and url.netloc.lower() == own.netloc.lower())
+    except ValueError:
+        allowed = False
+    if not allowed or url.query or url.fragment:
+        raise HTTPException(status_code=422, detail="verify_base_url must be an address of this certifier.")
+    return value.strip()
+
+
 def _access_url(verify_url: str, token: str | None) -> str:
     """The address in the QR: the token travels after '#', so it reaches no server or proxy log."""
     return f"{verify_url}#k={token}" if token else verify_url
@@ -481,6 +501,7 @@ def _issue_certificate(req: CertifyRequest, base_url: str, demo: bool = False) -
 
     csv_code = generate_csv_code()
     issued_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    req.verify_base_url = _checked_verify_base(req.verify_base_url, base_url)
     verify_root = (req.verify_base_url or f"{base_url.rstrip('/')}/verify").rstrip("/")
     verify_url = f"{verify_root}/{csv_code}"
     norm_lang = normalize_pdf_lang(req.lang)
@@ -569,6 +590,7 @@ def certify_trajectory(
     lang: str = Form("en"),
     verify_base_url: str | None = Form(None),
 ) -> dict[str, Any]:
+    verify_base_url = _checked_verify_base(verify_base_url, str(request.base_url))
     raw_bytes = file.file.read(MAX_TRAJECTORY_LOG_BYTES + 1)
     if len(raw_bytes) > MAX_TRAJECTORY_LOG_BYTES:
         raise HTTPException(

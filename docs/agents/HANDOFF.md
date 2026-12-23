@@ -37,6 +37,20 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 - **Not verified:** on a phone, with a receiver, the Bluetooth bridge, or in Play Console. One "not responding" on the emulator while the Mac was overloaded and going to sleep: the main thread was waiting in Android's `unregisterGnssMeasurementsCallback` on a mode change. It did not happen again; watch for it on phones.
 - **Follow-ups (maintainer):** upload key, app in Play Console, privacy policy name and contact, then its deployment. CI does not build the release variant.
 
+### 2026-12-22 · Claude Code · Trajectory certificate: layout, five languages, C/N0 per satellite
+- **Changed:**
+  - `trisat_web/certifier.py`: the summary card grows with its text (the override notice covered the log SHA-256), the map fills its card, a six-item legend, A/B start and end markers, white paper. The scale bar was wrong when zoomed out (24 px were always drawn, whatever the distance) and tracks too long for zoom 12 were cut: both fixed.
+  - New `trisat_web/trajectory_i18n.py`: the trajectory PDF in EN/ES/FR/IT/CS (it was always in English). It must be uploaded with `certifier.py`.
+  - `trisat_web/trajectory.py`: `sv_cno_dbhz` (median, lowest and highest E1 C/N0 per satellite) from `[RAWX]` lines, phone text or UBX frames. Older certificates say it was not recorded.
+  - The QR is centred in its card and links to the certificate's page (so does the printed address); the signature frame is 150 x 55 points (`SIGNATURE_BOX`).
+  - `trisat_web/server.py`: `verify_base_url` must be an address of this certifier (422 otherwise). Before, whoever uploaded a log could put any address in the QR of a signed PDF. None of the 10 certificates on the server used it.
+- **Deployed** 2026-12-23 before the commit (backup `backup_2026-12-23_before_trajectory_layout/`, database included); hashes match, service active.
+- The footer text sits beside the signature, and the map, skyplot and C/N0 bars take the 50 points it leaves (renderer `2026-12-23a`). Deployed 2026-12-23 as well (backup `backup_2026-12-23_before_footer_layout/`).
+- **Verified:** 50 Python and 8 page tests; previews from an S22 and an iPad log, also with the server's DejaVu font. Existing PDFs are not made again.
+- **Not verified:** no trajectory certificate issued in production with this version.
+- **Street map:** chosen by the maintainer; `TRISAT_MAP_TILES=osm` is set in `/etc/trisat-certifier.env` since 2026-12-23, seen in the running service, and a map of an invented track was drawn on the server. OpenStreetMap now learns the area of each certificate (audit F16). The privacy notice of the upload page says so.
+- **Never empty `issued_pdfs/` on the server to refresh a layout:** it holds the signed certificates, not a cache. A deleted file comes back with another signature and hash, or as `MISSING`.
+
 ### 2026-12-22 · Claude Code · Android APK v2.6.1 on trisat.jreyes13.net
 - **Changed:** `versionCode 8` / `versionName 2.6.1`; `Downloads.tsx` no longer links to the old APK on Google Drive; guides name the new APK. Deployed with `deploy-claude` (no `--delete`; backups `index.html.bak-20261222` and `downloads/release-info.json.bak-20261222`). The upload also published the renewed TLEs of the mission planner. Certifier updated to `83e0524` the same day: only `euspa_material.py` differed (backup with the database in `backup_2026-12-22_before_83e0524/`).
 - **Verified:** Android unit tests and `assembleDebug`; same signing certificate as v2.6.0; `npm run build`; HTTP 200 on the site, the EUSPA mirror and both APK paths; the live APK has the SHA-256 of `release-info.json` (`862389c6…757a4b`, 28994493 bytes). Certifier: 46 Python and 8 page tests, file hash on the server, service active, a DEMO document issued and shown by `/verify`.
