@@ -5,11 +5,19 @@ GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticate
 described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
 
 > **Status (verified on hardware):**
+> - **v2.7.4 (2026-12-24, on the website; installed on an S22 and a Pixel 6):** the OSNMA state (*AUTH FIX*, *CAUTION*, *FAILED*, *NOT AUTHENTICATED*) is back in
+>   the centre of the speedometer.
+> - **v2.7.3 (2026-12-24):** *Home* shows each value once. The altitude has its own tile,
+>   the speed is only in a smaller speedometer (panel fully open) and in *Navigate*, and "Position confirmed by OSNMA" is no
+>   longer cut short.
+> - **v2.7.2 (2026-12-24, emulator only):** texts of the OSNMA keys and of the log.
+> - **v2.7.1 (2026-12-24, emulator only, not on the website):** Settings no longer shows *GNSS Raw Measurements* and
+>   *Detection Sensitivity Level*, two controls that did nothing, nor the note about the missing RINEX export.
 > - **v2.7.0 (2026-12-24):** new layout, on a Galaxy S22 and a Pixel 6 since 2026-12-23. The tabs are *Home · Navigate ·
 >   Signal · Security · Log*, with *Settings* behind the gear; see §3, "Where things are". It also fixes three things:
 >   - **Pixel 6 (Broadcom BCM4776):** its Galileo pages come 4 bits further on than on the S22, and the app rejected them.
->     All 82 pages of the logs of 2026-12-21 are now read, and 26 of 26 live ones on 2026-12-23, with OSNMA bits. No
->     authenticated fix on this phone yet: it has only been tried on a balcony, with weak signals.
+>     All 82 pages of the logs of 2026-12-21 are now read, and 26 of 26 live ones on 2026-12-23, with OSNMA bits.
+>     Authenticated fixes since 2026-12-24 (below).
 >   - **Receiver clock:** the warning looks at sudden changes, no longer at the drift itself (§3).
 >   - **Position history:** without samples it showed made-up values (1.20 m and 2.10 m). It now shows "--".
 > - **Google Play build:** the release build has its own ID, `net.jreyes13.trisat`, targets Android 16 (API 36) and does
@@ -34,6 +42,10 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 >   authenticated fixes. On 2026-12-17 (log `field_logs/S22/20261217_202113_TRISAT.log`, git-ignored): DSM-KROOT
 >   verified 3.5 min after the receiver was connected, first authenticated fix 1 s later, 256 fixes with 4–6 SVs, median
 >   2.5 m horizontal against the receiver's own fix (max 13.7 m, at PDOP 16), no failed tag.
+> - **The Pixel 6's own GNSS chip:** first authenticated fixes in its logs on 2026-12-24 with 2.7.3 (log
+>   `field_logs/P6/20261224_135828_TRISAT.log`, git-ignored, 33 min, cold start): DSM-KROOT verified after 12 min, first
+>   fix after 16 min, 510 fixes, median 7.6 m from the phone's own position (95 % under 27 m). A second session that day
+>   (8.5 min, warm start) verified TESLA keys but no ephemeris; the cause has not been looked into.
 > - **The S22's own GNSS chip:** OSNMA verified on the phone and Galileo-only authenticated fixes. On 2026-12-18 (log
 >   `field_logs/S22/20261218_184211_TRISAT.log`, 34 min, outdoors and moving): warm start from the saved DSM-KROOT, a new
 >   DSM-KROOT verified over the air at 17:51:58 UTC, first authenticated fix after 9 min, 772 fixes with 4–5 SVs, most
@@ -43,7 +55,7 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 >   measurements (and `RAW:` UBX frames from `f9p_bridge.py`) for the authenticated position, and register with the
 >   bridge so an iPhone or PC on the same network no longer stops the stream (audits F22, F23). Unit tests only: not
 >   yet tried with the ESP32.
-> - Published APK: v2.7.0 (2026-12-24), debug-signed with the same key as before. Its icon has a light background; the
+> - Published APK: v2.7.4 (2026-12-24), debug-signed with the same key as before. Its icon has a light background; the
 >   Google Play build keeps the dark one, to tell them apart on a phone that has both.
 > - **Builds from 2026-12-21 (unit tests and emulator build only, not on a phone):** one log file per run, visible log
 >   state, replay to the end of the log, and USB "receiving" shown apart from "link open" with Wi-Fi fallback (§3, §6).
@@ -61,7 +73,7 @@ described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the s
 ### From the website (no build)
 
 1. On the phone, open <https://trisat.jreyes13.net>, tab **Downloads**, and download `trisat-latest.apk` (the same file
-   as `TRISAT-v2.7.0-debug.apk`). The page shows its SHA-256.
+   as `TRISAT-v2.7.4-debug.apk`). The page shows its SHA-256.
 2. Allow your browser to install unknown apps when Android asks, and install it. It is a debug build, so Google Play
    Protect may warn; the website build is signed with the same key for every version, so it updates in place.
 
@@ -90,7 +102,7 @@ on: the TESLA keys are checked against the phone's clock, and a clock off by mor
 
 | Tab | What it has |
 | :--- | :--- |
-| **Home** | The map and a panel with three heights: position state, the six OSNMA lights, sky, speed, accuracy and satellites. Fully open it adds the speed and signal ring |
+| **Home** | The map and a panel with three heights: position state, the six OSNMA lights, sky, altitude, accuracy and satellites. Fully open it adds the speedometer |
 | **Navigate** | *Instruments* (compass, horizon, tiles), *Routes and points* (GPX, points of interest, map background), *History* |
 | **Signal** | *Satellites*, *Bands*, *I/NAV* (what the receiver delivers) |
 | **Security** | *Summary* (one result per check), *OSNMA*, *Events* |
@@ -240,7 +252,7 @@ ages the state as it did live; the card says how long that silence was (builds f
   reference position) are verified again with the public key loaded on the phone, on the log's own clock. The results
   written in the log (`[OSNMA]`, `[AUTH-PVT]`) are not read.
 - A replay starts as the recorded session did. A warm start writes the signed DSM-KROOT in the log (`[OSNMA-DSM]`,
-  since 2.5.3 of 2026-12-19); the replay verifies its ECDSA signature again with the local EUSPA key and its age on the
+  since 2.5.3 of 2026-12-19); the replay verifies its ECDSA signature again with the local public key and its age on the
   log's clock, then uses it. Older logs have no such line and replay cold, so their first authenticated fix can come
   later than it did in the field. A replay never saves a DSM-KROOT for the next live start.
 - It runs in its own OSNMA session: the live session keeps running and writing its log; nothing replayed is written.
@@ -273,4 +285,3 @@ fix of the session`, and `[AUTH-PVT] NO FIX · …` (says why there is no fix).
   receiver client anyway).
 - Not implemented: MACSEQ, CMAC, DSM-PKR (public key renewal over the air): renew keys by downloading new files.
 - The website publishes debug builds. On Google Play there is only an internal test.
-- *GNSS Raw Measurements* and *Detection Sensitivity Level* in Settings do nothing yet.

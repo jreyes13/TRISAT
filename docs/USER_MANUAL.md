@@ -63,7 +63,7 @@ On Windows and Linux, a strip at the top of every screen answers it:
 * **Limit.** OSNMA protects the navigation data, not the pseudoranges.
 
 ### 🧭 Cockpit Tab (iPad, iPhone, Mac; since 2026-12-20)
-Android has another layout since 2.7.0, with *Home*, *Navigate*, *Signal*, *Security* and *Log*: see [`ANDROID_GUIDE.md`](ANDROID_GUIDE.md) §3. The maps, colours and instruments below are the same.
+Android has another layout since 2.7.0, with *Home*, *Navigate*, *Signal*, *Security* and *Log*: see [`ANDROID_GUIDE.md`](ANDROID_GUIDE.md) §3. The maps and colours below are the same. Since 2.7.3 it has a speedometer instead of the speed and signal ring: the mean signal is in *Signal*. Since 2.7.4 the speedometer also shows the OSNMA state under the speed.
 
 Called *Dashboard* before 2026-12-20. From top to bottom:
 1. **Map** with the track coloured by trust (green authenticated, blue not authenticated, orange caution, purple simulated) and three buttons: **Maps** (map background, what works offline, saved GPX routes), **Record** (GPX route) and **Go to POI**. Areas already viewed stay in the map cache and may show without a connection; TRISAT does not download whole areas (the OpenStreetMap tile policy does not allow it, and Apple Maps does not offer it to apps).
@@ -330,8 +330,8 @@ Use `trisat_ios/TRISAT.xcodeproj` for iPhone and iPad, and `trisat_mac/TRISAT.xc
 2. **Independent GST Clock Guard (Anti-Time-Spoofing):**
    * Synchronizes independent network UTC time via **SNTP (RFC 4330 UDP `:123`)** with HTTPS `Date` fallback (or from an Assisted OSNMA server's `/api/osnma/gst` endpoint) and converts it to GST.
    * Continuously monitors `Δt = GST_receiver − GST_network`. If `|Δt| > 5 s`, TRISAT raises a **Time-Spoofing / Meaconing Alert**; if `|Δt| > 30 s`, TESLA key acceptance is blocked per the Galileo OSNMA Receiver Guidelines.
-3. **Live Subframe Reassembly & EUSPA Public XML Verification (`trisat_win`):**
-   * Reassembles 30-second OSNMA subframes (`15 × 2 s` pages → `120-bit HKROOT` + `480-bit MACK`), parses the `NMA Header` (`NMAS`, `CID`, `CPKS`), reassembles multi-block `DSM-KROOT` messages, and verifies **ECDSA P-256**, SHA-256 `P_DK` padding, TESLA chains, and HMAC-SHA-256 tags using official public EUSPA GSC XML files (`MerkleTree.xml` and `PublicKey.xml`).
+3. **Live Subframe Reassembly & Public Key XML Verification (`trisat_win`):**
+   * Reassembles 30-second OSNMA subframes (`15 × 2 s` pages → `120-bit HKROOT` + `480-bit MACK`), parses the `NMA Header` (`NMAS`, `CID`, `CPKS`), reassembles multi-block `DSM-KROOT` messages, and verifies **ECDSA P-256**, SHA-256 `P_DK` padding, TESLA chains, and HMAC-SHA-256 tags using official public GSC XML files (`MerkleTree.xml` and `PublicKey.xml`).
 4. **Assisted OSNMA Reference Server & 2-Second Bitwise Cross-Check:**
    * A reference node (e.g. `trisat_win` connected to a stationary u-blox ZED-F9P) starts the built-in **Assisted OSNMA** HTTP JSON server on port `8095` from the **Threat Analysis** tab.
    * Remote clients on **Windows**, **macOS**, **iOS**, and **Android** enter the reference server URL (e.g. `http://<host-ip>:8095`) in the **Threat Analysis** tab and click **Connect**:

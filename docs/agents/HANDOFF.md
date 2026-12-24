@@ -9,6 +9,40 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-24 · Claude Code · Android 2.7.4: the OSNMA state is back in the speedometer
+- **Changed (Android only):** 2.7.3 had removed the OSNMA state from the centre of the speedometer as a repeated value; the maintainer wants it there. `Speedometer.kt` shows it under the speed. `versionCode 14` / `versionName 2.7.4`.
+- **Verified:** 130 Android tests (2 skipped); debug, release and bundle build. On the Pixel 9 emulator, at 360 dp: not authenticated, caution and authenticated (replay of the log of 2026-12-15); the optimized release build opens every tab without closing.
+- **Not verified:** the new speedometer with a position on a phone. On the S22 (updated from 2.6.2) it starts and shows the new Home, without satellites at that moment. On the Pixel 6 (updated from 2.7.3) it starts and keeps its logs; the screen was locked, so the Home was not seen.
+- **Field logs of 2026-12-24 (each phone's own chip):** Pixel 6 with 2.7.3, 510 authenticated fixes, the first in its logs; S22, 1465 and 244. In the second session (16:36) the S22 got fixes and the Pixel 6 verified no ephemeris: open.
+- **Follow-ups:** the maintainer signs and uploads the bundle (code 14, instead of 13).
+- **Deployed 2026-12-24** at the maintainer's request: `TRISAT-v2.7.4-debug.apk`, `trisat-latest.apk` and `release-info.json` (backup `-20261224d`); live hashes checked.
+
+### 2026-12-24 · Claude Code · Android 2.7.3: Home without repeated values
+- **Changed (Android only), at the maintainer's request:** `SpeedSignalRing.kt` became `Speedometer.kt` (200 dp, speed only). The altitude left the position row for its own tile, in place of the speed; tapping it changes the unit. The position title has the full width, so "Position confirmed by OSNMA" is no longer cut. Fully open, the panel stops below the warning, which used to cover that title. The replay badge has two lines (on 360 dp "REPLAY · AUTH FIX" was cut). `versionCode 13` / `versionName 2.7.3`.
+- **No longer on Home:** the mean C/N0 (it is in *Signal*) and the number of authenticated satellites in the ring (the lights and the line under them say it). With the panel at half height the speed is not visible: open it fully or use *Navigate*.
+- **Not changed:** iOS, Mac, Windows and Linux keep the ring.
+- **Verified:** 130 Android tests (2 skipped); debug, release and bundle build. On the Pixel 9 emulator, the optimized release build: every tab, simulated location at 83 km/h, large text, no crash. The debug build at 360 dp with a replay of the log of 2026-12-15: whole title in one line, green state.
+- **Not verified:** on a phone.
+- **Deployed 2026-12-24** at the maintainer's request: `TRISAT-v2.7.3-debug.apk`, `trisat-latest.apk` and `release-info.json` (backup `-20261224c`); live hashes checked.
+- **Follow-ups:** the maintainer signs and uploads the bundle (code 13). The store screenshots and the video still show Home as it was in 2.7.2.
+- **Also:** the redundant worktree `TRISAT-cenit` and its branch `cenit-trial` were deleted at the maintainer's request; everything in them was in `main`.
+
+### 2026-12-24 · Claude Code · EUSPA no longer named in texts people read; promotional video
+- **Changed:** the maintainer asked to remove EUSPA everywhere and to write a rule: `AGENTS.md`, project rule 8, with what keeps the old name and why. It completes the change of 2026-12-20: Android, Mac, Windows/Linux city list, SDR pages, website, the certifier's pages (all languages), errors and trajectory PDF text (renderer `2026-12-24a`), guides, store listing. The origin of the keys is now given as "GSC".
+- **Log lines:** `[EUSPA] Trust anchors …` is now `[KEYS] Trust anchors …`, and the `[OSNMA-DSM]` line ends in "local public key". No reader in the repository uses those words, so older logs still work.
+- **Android 2.7.2 (code 12):** 2.7.1 plus the texts. It replaces the 2.7.1 bundle.
+- **Video:** `docs/google-play/video/trisat-promo-en.mp4` (85 s, English, about 37 MB, not committed). Voice: Kokoro-82M `af_bella`, Apache 2.0. Replayed, test and predicted data are labelled; the green position is a replay of the S22 + receiver log of 2026-12-15, verified again by the app; the receiver scene names no brand.
+- **Verified:** Android tests (130, 2 skipped) and debug, release and bundle builds; 50 Python tests of the certifier; `npm run build`; 29 SDR tests; 109 .NET tests; the Mac app builds.
+- **Not verified:** 2.7.2 on a phone (on the Pixel 9 emulator the debug and the optimized release build open every tab without closing, 2.7.2 keeps the data of 2.7.1, and the keys download from the live mirror); the iOS and WPF builds (texts and comments only); the video has not been listened to by the agent.
+- **Deployed 2026-12-24** at the maintainer's request: site, `manifest.json` of the key mirror and certifier (texts only; backup `backup_2026-12-24_before_official_key_texts/`, database included). Checked live: 11 addresses answer 200 without the name, files equal to the build, key hashes match the manifest, service active. Later the same day: `TRISAT-v2.7.2-debug.apk`, `trisat-latest.apk`, `release-info.json` and the page, which now says "Android 7.0 or later (API 24+)" (backups `-20261224b`); live hashes checked. The maintainer signed 2.7.2; the signature was checked.
+
+### 2026-12-24 · Claude Code · Android 2.7.1: two Settings controls that did nothing are gone
+- **Changed (Android only):** *GNSS Raw Measurements* and *Detection Sensitivity Level* removed from Settings, with the note about the missing RINEX export that shared a card with the first. The sections are now *Bluetooth bridge* and *Testing*. `versionCode 11` / `versionName 2.7.1`; it replaces the 2.7.0 bundle.
+- **Why removed, not connected:** the authenticated position needs the raw measurements, and the alarm limits of `TrustScoringEngine` have not been calibrated with real interference.
+- **Verified:** 130 Android tests (2 skipped); debug, release and bundle build. On the Pixel 9 emulator, the optimized release build: both sections and the five tabs, no crash; the debug build starts.
+- **Not verified:** on a phone. The website still has v2.7.0.
+- **Follow-ups:** the maintainer signs and uploads the bundle (code 11).
+
 ### 2026-12-24 · Claude Code · Android 2.7.0: new layout, Pixel 6, APK on the website
 - **Changed (Android only):**
   - Tabs *Home · Navigate · Signal · Security · Log*, Settings behind the gear, function search, *Sun* theme. The guide is a design by Raúl; no code of it was used. The TRISAT logo and the English texts stay.

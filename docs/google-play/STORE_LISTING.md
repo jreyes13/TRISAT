@@ -16,7 +16,7 @@ Draft texts for the maintainer to paste into Play Console. Nothing here has been
 > OSNMA, the open authentication service of Galileo.
 >
 > WHAT IT DOES
-> • Verifies OSNMA on your phone, with the public key published by EUSPA: signature, TESLA key chain and tags.
+> • Verifies OSNMA on your phone, with the official public key: signature, TESLA key chain and tags.
 > • Computes a Galileo-only position from authenticated navigation data, and shows it apart from the ordinary position.
 > • Shows satellites, signal levels, a sky plot, speed, heading and a map.
 > • Looks for signs of jamming and spoofing. Each check gives its own result, and says "not checked" when there is no data.
@@ -32,7 +32,7 @@ Draft texts for the maintainer to paste into Play Console. Nothing here has been
 > • TRISAT is not certified for navigation. Do not use it where safety depends on it.
 > • It includes a simulation mode, always marked as such.
 >
-> No accounts, no ads, no analytics. TRISAT is an independent project, not an official app of EUSPA, ESA or the European Union.
+> No accounts, no ads, no analytics. TRISAT is an independent project, not an official app of any public body.
 > Map data © OpenStreetMap contributors.
 
 **Category:** Tools. **Images** in [`images/`](images/): icon, feature graphic and four phone screenshots (1080 × 1920) of v2.7.0 on

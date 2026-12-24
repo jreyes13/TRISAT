@@ -4,7 +4,7 @@ This guide is for whoever maintains the public website: the maintainer, Claude C
 (Gemini). It is not the local SDR dashboard on port 8085; that one is in
 [`WEB_SERVER_GUIDE.md`](WEB_SERVER_GUIDE.md).
 
-> **State on 2026-12-24:** the live site matches `trisat_web/` at commit `e86c19d` plus the Downloads page without the Google Drive mirror, `privacy.html` and APK 2.7.0.
+> **State on 2026-12-24:** the live site and the certifier match `trisat_web/` with the texts that no longer name EUSPA (AGENTS.md rule 8), with APK 2.7.4. Backups: `index.html.bak-20261224` and `-20261224b`, `release-info.json.bak-20261224b`, `-20261224c` and `-20261224d`, `manifest.json.bak-20261224` and the certifier's `backup_2026-12-24_before_official_key_texts/`.
 > The page was last deployed by Claude Code on 2026-12-22, the APK on 2026-12-24; the open items are in §7.
 
 ## 1. What the site is
@@ -26,26 +26,26 @@ The site has six tabs (`ActiveTab` in `src/components/Navbar.tsx`):
 | `threats` | `ThreatAnalysis.tsx` | Threat-analysis explainer |
 | `architecture` | `App.tsx` | Suite architecture |
 | `logs` | `LogAnalyzer.tsx`, `logAnalysis.ts` | **Client-side** session-log analyzer: the file never leaves the browser. It parses the `[RAWX]`, `[OSNMA]`, `[OSNMA-STATUS]` and `[AUTH-PVT]` lines written by every TRISAT client (Windows, Android, iPad/iPhone/Mac) and shows the time to KROOT, the first RAWX and the first authenticated position. `SessionPlayback.tsx` + `playbackData.ts` add a session playback (since 2026-12-18): a time slider and play button move a ball along the position track on an OpenStreetMap background that can be zoomed (+ / − buttons, mouse wheel, double click, pinch), dragged and reframed on the whole track (green authenticated, orange approximate or weak geometry, red inconsistent, blue receiver GGA), and a Galileo skyplot draws each satellite's track up to the current time. The satellite azimuth/elevation come from the broadcast ephemerides decoded in the browser from the log's own `[INAV]` pages (29-byte Android, 30-byte 240-bit and 32-byte UBX-RXM-SFRBX layouts); GPS and other constellations are not drawn because the log carries no ephemeris for them. The OSM tiles are the only network request and can be switched off. |
-| `downloads` | `Downloads.tsx` | Android APK, Windows ZIP, EUSPA trust-file mirror |
+| `downloads` | `Downloads.tsx` | Android APK, Windows ZIP, trust-file mirror |
 
-## 2. Downloads and the EUSPA mirror
+## 2. Downloads and the key mirror
 
 Everything under `trisat_web/public/` is copied unchanged into `dist/` by the build.
 
 | Path on the site | Source in the repo | Used by |
 | :--- | :--- | :--- |
 | `/privacy.html` | `public/privacy.html` | Google Play and the link in the Android app: keep this address |
-| `/downloads/TRISAT-v2.7.0-debug.apk`, `/downloads/trisat-latest.apk` | `public/downloads/` | Android users |
+| `/downloads/TRISAT-v2.7.4-debug.apk`, `/downloads/trisat-latest.apk` | `public/downloads/` | Android users |
 | `/downloads/release-info.json` | written by `scripts/stage-downloads.ps1` | Downloads page (sizes, SHA-256). On the server since 2026-12-17, Android only (§7) |
 | `/downloads/euspa/manifest.json` | `public/downloads/euspa/manifest.json` | the **"Download from trisat.jreyes13.net"** button on iPad/iPhone/Mac (`EuspaKeyDownloader.swift`) and the Downloads page |
 | `/downloads/euspa/OSNMA_PublicKey_20251210100000_newPKID_2.xml` | same folder | same |
 | `/downloads/euspa/OSNMA_MerkleTree_20251210100000_newPKID_2.xml` | same folder | same |
 
-**The EUSPA mirror is not a trust anchor** (AGENTS.md rule 3). Clients accept the files only if the Public
+**The key mirror is not a trust anchor** (AGENTS.md rule 3). Clients accept the files only if the Public
 Key verifies against the Merkle tree, and the tree's root equals the root built into the app
 (`832E15ED…F842F04E`, PKID 2).
 
-When EUSPA publishes new files:
+When the GSC publishes new files:
 1. Download them from the GSC.
 2. Replace both XML files in `public/downloads/euspa/`.
 3. Update `manifest.json`: file names, `issueDate`, `merkleRoot`, `pkid`, and `sha256` (`shasum -a 256 <file>`).
@@ -115,7 +115,7 @@ These are the same rules as the rest of the repository (AGENTS.md §1):
 - English only.
 - Simulated data is always labelled as simulated.
 - Nothing is called authenticated, verified or live unless it was cryptographically verified.
-- iPad/iPhone/Mac and Windows verify OSNMA live against the local EUSPA keys. So does the Android code since 2026-12-15, and the APK published on 2026-12-17 includes it. The Android texts say so since the site build of 2026-12-17. ADKD 12 (slow MAC) is verified on Android, iPad/iPhone/Mac and Windows/Linux since 2026-12-17 (the Windows/Linux code is not compiled or tested yet).
+- iPad/iPhone/Mac and Windows verify OSNMA live against the local public keys. So does the Android code since 2026-12-15, and the APK published on 2026-12-17 includes it. The Android texts say so since the site build of 2026-12-17. ADKD 12 (slow MAC) is verified on Android, iPad/iPhone/Mac and Windows/Linux since 2026-12-17 (the Windows/Linux code is not compiled or tested yet).
 
 ## 6. Facts the site should reflect (from the 2026-12-09 and 2026-12-11 iPad field tests)
 

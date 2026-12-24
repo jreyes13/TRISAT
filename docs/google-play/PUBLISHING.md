@@ -1,7 +1,7 @@
 # Publishing TRISAT on Google Play
 
-> **Status (2026-12-24):** v2.6.2 (code 9) is in the internal test. v2.7.0 (code 10) is built and tried on the emulator, still to be
-> signed and uploaded by the maintainer. The privacy policy is live.
+> **Status (2026-12-24):** v2.6.2 (code 9) is in the internal test. v2.7.4 (code 14) is tried on the emulator and installed (debug build) on two phones, still to be
+> signed and uploaded by the maintainer. It replaces v2.7.0 to v2.7.3 (codes 10 to 13). The privacy policy is live.
 
 | | Google Play build (`release`) | Website APK (`debug`) |
 | :--- | :--- | :--- |
