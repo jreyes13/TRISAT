@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,7 +76,7 @@ fun TRISATTopBar(
         location.isNetworkLocation -> "NETWORK"
         else -> "NO FIX"
     }
-    val prefix = if (liveOsnma.replayClockMillis != null) "REPLAY · " else ""
+    val prefix = if (liveOsnma.replayClockMillis != null) "REPLAY\n" else ""
     val (text, color, background) = when (trust.level) {
         PositionTrustLevel.AUTHENTICATED -> Triple(prefix + "AUTH FIX", colors.authenticated, colors.authenticatedBg)
         PositionTrustLevel.ALERT -> Triple(prefix + "FAILED", scheme.onErrorContainer, scheme.errorContainer)
@@ -105,7 +106,8 @@ fun TRISATTopBar(
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     Text(
-                        text, color = color, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        text, color = color, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 13.sp, maxLines = 2,
+                        textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(onClickLabel = "Open OSNMA", onClick = onStatus)

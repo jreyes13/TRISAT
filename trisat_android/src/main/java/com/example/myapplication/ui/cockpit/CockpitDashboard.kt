@@ -71,11 +71,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.myapplication.data.gnss.model.LocationData
-import com.example.myapplication.data.gnss.model.SatelliteDetail
 import com.example.myapplication.data.gnss.osnma.AuthenticationLights
-import com.example.myapplication.data.gnss.osnma.PositionTrust
 import com.example.myapplication.ui.components.AuthenticationLightsRow
-import com.example.myapplication.data.gnss.osnma.PositionTrustLevel
 import com.example.myapplication.data.nav.ActiveTarget
 import com.example.myapplication.data.nav.DistanceFormat
 import com.example.myapplication.data.nav.NavMath
@@ -173,28 +170,6 @@ internal fun rememberCockpitState(navigation: NavigationController, location: Lo
     } else null
     return CockpitState(
         navigation, location, prefs, orientation, trail, pois, target, recording, geoid, now, fresh, speedMps, trackDeg, mslM, altM, declination, headingTrue, verticalSpeedMps
-    )
-}
-
-/** Speed and signal ring with the OSNMA state in the centre. */
-@Composable
-internal fun CockpitRing(state: CockpitState, satellites: List<SatelliteDetail>, trust: PositionTrust, isSimulated: Boolean, authenticatedSvids: Set<Int>, modifier: Modifier) {
-    val colors = Trisat.colors
-    val prefs = state.prefs
-    val (osnmaLabel, osnmaColor, osnmaBg) = when {
-        isSimulated -> Triple("SIMULATED", colors.computed, colors.computedBg)
-        trust.level == PositionTrustLevel.AUTHENTICATED -> Triple("OSNMA · AUTH FIX", colors.authenticated, colors.authenticatedBg)
-        trust.level == PositionTrustLevel.CAUTION -> Triple("OSNMA · CAUTION", colors.caution, colors.cautionBg)
-        trust.level == PositionTrustLevel.ALERT -> Triple("OSNMA · FAILED", colors.alert, colors.cautionBg)
-        else -> Triple("NOT AUTHENTICATED", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceVariant)
-    }
-    SpeedSignalRing(
-        speedMps = state.speedMps, unit = prefs.speedUnit, satellites = satellites, authenticatedSvids = authenticatedSvids,
-        osnmaLabel = osnmaLabel, osnmaColor = osnmaColor, osnmaBg = osnmaBg,
-        altitudeText = state.altitudeText,
-        altitudeUnit = prefs.altitudeUnit.label + if (state.altM != null && state.mslM == null) " ellipsoid" else "",
-        accuracyText = state.accuracyText, accuracyUnit = prefs.altitudeUnit.label,
-        modifier = modifier.clickable(onClickLabel = "Change the speed unit") { state.nextSpeedUnit() }
     )
 }
 

@@ -46,9 +46,6 @@ import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SatelliteAlt
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,7 +55,6 @@ import android.os.Build
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -72,10 +68,7 @@ import androidx.compose.runtime.produceState
 import com.example.myapplication.data.gnss.usb.UsbReceiverStatus
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -130,12 +123,10 @@ fun SettingsScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewM
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(lastUpdate))
     }
 
-    var rawGnssLogging by remember { mutableStateOf(true) }
     val liveOsnma by gnssViewModel.liveOsnmaState.collectAsState()
     val keyMessage by gnssViewModel.keyMessage.collectAsState()
     val isDownloadingKeys by gnssViewModel.isDownloadingKeys.collectAsState()
     val logMessage by gnssViewModel.logMessage.collectAsState()
-    var sensitivityThreshold by remember { mutableFloatStateOf(0.80f) }
 
     val isMockMode by gnssViewModel.isMockMode.collectAsState()
     val receiverMode by gnssViewModel.receiverMode.collectAsState()
@@ -371,53 +362,7 @@ fun SettingsScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewM
                 )
             }
         }
-        if (section == SettingsSection.MEASUREMENTS) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        SettingSwitchRow(
-                            title = "GNSS Raw Measurements",
-                            subtitle = "Stream pseudoranges, doppler, and carrier phase telemetry",
-                            icon = Icons.Rounded.Terminal,
-                            checked = rawGnssLogging,
-                            onCheckedChange = { rawGnssLogging = it }
-                        )
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Save,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column {
-                                Text(
-                                    text = "RINEX Observation Export",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Export unavailable in this version",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        if (section == SettingsSection.BLUETOOTH) {
             item {
                 val isBleActive by gnssViewModel.isBleServerActive.collectAsState()
                 Card(
@@ -466,56 +411,6 @@ fun SettingsScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewM
             }
         }
         if (section == SettingsSection.TESTING) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Security,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "Detection Sensitivity Level",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.weight(1f))
-                                Text(
-                                    text = "${(sensitivityThreshold * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Higher sensitivity flags subtle C/N0 power variations and AGC drops quicker",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 32.dp)
-                            )
-                            Slider(
-                                value = sensitivityThreshold,
-                                onValueChange = { sensitivityThreshold = it },
-                                valueRange = 0.50f..0.99f,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -611,7 +506,7 @@ private fun SettingsSection.icon(): ImageVector = when (this) {
     SettingsSection.SOURCE -> Icons.Rounded.SatelliteAlt
     SettingsSection.KEYS -> Icons.Rounded.Key
     SettingsSection.RF -> Icons.Rounded.GraphicEq
-    SettingsSection.MEASUREMENTS -> Icons.Rounded.Bluetooth
+    SettingsSection.BLUETOOTH -> Icons.Rounded.Bluetooth
     SettingsSection.TESTING -> Icons.Rounded.BugReport
     SettingsSection.ABOUT -> Icons.Rounded.Info
 }

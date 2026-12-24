@@ -3,6 +3,7 @@ package com.example.myapplication.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
@@ -61,7 +61,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.SatelliteAlt
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -125,7 +125,7 @@ fun HomeScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewModel
             bottomInset = bottomInset
         )
     }
-    val panel: @Composable (Boolean) -> Unit = { full ->
+    val panel: @Composable ColumnScope.(Boolean) -> Unit = { full ->
         PositionRow(cockpit, simulated, predicted, trust, onClick = { navigator.open(Screen.Security, 1) })
         if (predicted) OsnmaStandbyLights()
         else AuthenticationLightsRow(trust, lights)
@@ -135,7 +135,7 @@ fun HomeScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewModel
                 Modifier.weight(1.08f).clickable(onClickLabel = "Open the satellites") { navigator.open(Screen.Signal, 0) }
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Metric(Icons.Rounded.Speed, "Speed", cockpit.speedText, cockpit.prefs.speedUnit.label) { cockpit.nextSpeedUnit() }
+                Metric(Icons.Rounded.Height, cockpit.altitudeLabel, cockpit.altitudeText, cockpit.prefs.altitudeUnit.label) { cockpit.nextAltitudeUnit() }
                 Metric(Icons.Rounded.MyLocation, "Accuracy", cockpit.accuracyText, cockpit.prefs.altitudeUnit.label) { navigator.open(Screen.Navigate, 2) }
                 Metric(
                     Icons.Rounded.SatelliteAlt, if (predicted) "In use / predicted" else "In use / visible",
@@ -158,7 +158,11 @@ fun HomeScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewModel
         }
         if (predicted) OrbitOffsetCard(gnssViewModel)
         if (full) {
-            CockpitRing(cockpit, satellites, trust, simulated, authenticated, Modifier.widthIn(max = 380.dp).fillMaxWidth())
+            Speedometer(
+                cockpit.speedMps, cockpit.prefs.speedUnit, trust, simulated,
+                Modifier.align(Alignment.CenterHorizontally).width(200.dp)
+                    .clickable(onClickLabel = "Change the speed unit") { cockpit.nextSpeedUnit() }
+            )
             SmallCaption(
                 "Supplementary aid, not certified for navigation. Speed, track and altitude come from the GNSS receiver " +
                     "and are not authenticated; the OSNMA state says whether an authenticated Galileo position confirms it."
@@ -178,8 +182,9 @@ fun HomeScreen(navigator: AppNavigator, gnssViewModel: GnssViewModel = viewModel
                 }
             }
         } else {
+            // Fully open it stops below the warning, which would cover the position title.
             // The middle height fits the lights and the sky, whose size follows the width
-            val anchors = listOf(108.dp, minOf(maxHeight * 0.60f, 168.dp + (maxWidth - 44.dp) * 0.52f), maxHeight - headerBottom)
+            val anchors = listOf(108.dp, minOf(maxHeight * 0.60f, 190.dp + (maxWidth - 44.dp) * 0.52f), maxHeight - headerBottom - if (warningText != null) 52.dp else 0.dp)
             var level by rememberSaveable { mutableIntStateOf(1) }
             var drag by remember { mutableFloatStateOf(0f) }
             val density = LocalDensity.current
@@ -291,12 +296,9 @@ private fun PositionRow(
         IconTile(Icons.Rounded.SatelliteAlt, tint, tint.copy(alpha = 0.16f))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
-            Text(detail, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(cockpit.altitudeLabel, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("${cockpit.altitudeText} ${cockpit.prefs.altitudeUnit.label}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            // A second line only with large text: "Position confirmed by OSNMA" must never lose its last word
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(detail, fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }

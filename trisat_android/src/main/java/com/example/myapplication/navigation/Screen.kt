@@ -37,8 +37,8 @@ enum class SettingsSection(val title: String, val summary: String) {
     SOURCE("Position source", "Phone, USB or Wi-Fi receiver, orbital simulation"),
     KEYS("Galileo OSNMA keys", "Public key and Merkle tree"),
     RF("RF interference monitor", "RTL-SDR over rtl_tcp"),
-    MEASUREMENTS("Measurements and Bluetooth", "Raw data and the BLE bridge"),
-    TESTING("Detection and testing", "Sensitivity and simulated data"),
+    BLUETOOTH("Bluetooth bridge", "Send the phone's Galileo data over BLE"),
+    TESTING("Testing", "Simulated data"),
     ABOUT("About TRISAT", "Version and privacy policy")
 }
 
