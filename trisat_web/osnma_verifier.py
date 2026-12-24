@@ -14,6 +14,8 @@ import hashlib
 import hmac
 import math
 import xml.etree.ElementTree as ET
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,7 +37,15 @@ MAX_SAVED_KROOT_AGE_S = 40 * 3600
 NAV_WORD_HISTORY_S = 15 * 60
 MAX_NAV_WORDS = 40
 MACK_BITS = 480
+NMAS_RESERVED = 0
 NMAS_DONT_USE = 3
+PAGES_PER_SUBFRAME = 15
+MACK_PAGE_BITS = 32
+# An incomplete subframe is used this long after its end, so its last pages can still arrive
+INCOMPLETE_SETTLE_S = 4
+# Page slots of the E1-B words in the 30 s subframe (Galileo OS SIS ICD, nominal I/NAV layout). WT0, WT5 and WT6 carry
+# their own time.
+_NOMINAL_SLOTS = {1: (10,), 2: (0,), 3: (11,), 4: (1,), 7: (3,), 8: (4,), 9: (3,), 10: (4,), 16: (7, 14), 17: (5,), 18: (5,), 19: (6,), 20: (6,)}
 
 GPS_EPOCH_S = datetime(1980, 1, 6, 0, 0, 0, tzinfo=timezone.utc).timestamp()
 GST_OFFSET_FROM_GPS_WEEK0 = 1024 * SECONDS_PER_WEEK  # GST week 0 = 1999-08-22 (GPS week 1024)
@@ -313,7 +323,13 @@ def parse_inav_page(svid: int, hex_str: str) -> ParsedINavPage | None:
 
 
 class OsnmaLiveVerifier:
-    """Python port of OsnmaLiveVerifier.kt for mandatory server-side verification."""
+    """
+    Python port of OsnmaLiveVerifier.kt for mandatory server-side verification.
+
+    Subframes with missing pages are used under the rules of docs/OSNMA_PROFILE.md, "Incomplete subframes": a key put
+    together with pages of several satellites counts only if it hashes to the verified chain, and a tag that does not
+    match in such a subframe is inconclusive, never a failure.
+    """
 
     def __init__(self, anchors: EuspaTrustAnchors, clock_offset_s: float = 0.0) -> None:
         self.anchors = anchors
@@ -350,6 +366,9 @@ class OsnmaLiveVerifier:
         self._verified_keys: dict[int, bytes] = {}
         self._pending_tags: dict[int, list[dict[str, Any]]] = {}
         self._last_rejected_dsm: bytes | None = None
+        self._latest_page_start: int | None = None
+        # Last key put together from several satellites that did not verify, not to hash it again with every page
+        self._last_unusable_key: bytes | None = None
 
         self.assembled_subframes = 0
         self.verified_tesla_keys = 0
@@ -486,12 +505,18 @@ class OsnmaLiveVerifier:
 
         sf_start = page_start - (page_start % SUBFRAME_SECONDS)
         idx = (page_start % SUBFRAME_SECONDS) // 2
+        placed_by_tw = page.decoded_gst is not None or page.decoded_tow_only is not None
+        # A page delivered late could fill the slot of a lost one, and its OSNMA bits would then look like tampering
+        if not placed_by_tw and idx not in _NOMINAL_SLOTS.get(page.word_type, (idx,)):
+            return page_start
         buf = self._subframes.get((page.svid, sf_start))
         if buf is None:
-            buf = {"svid": page.svid, "start": sf_start, "pages": [None] * 15, "conflicted": set(), "dsm_collected": False, "processed": False}
+            buf = {
+                "svid": page.svid, "start": sf_start, "pages": [None] * 15, "conflicted": set(), "timely": [False] * 15,
+                "dsm_collected": False, "processed": False, "incomplete_processed": False,
+            }
             self._subframes[(page.svid, sf_start)] = buf
 
-        placed_by_tw = page.decoded_gst is not None or page.decoded_tow_only is not None
         old = buf["pages"][idx]
         if old is not None:
             if placed_by_tw:
@@ -499,6 +524,8 @@ class OsnmaLiveVerifier:
             elif old.osnma40 != page.osnma40 or old.crc_valid != page.crc_valid:
                 buf["conflicted"].add(idx)
         buf["pages"][idx] = page
+        # The time rule of a whole subframe for one page: never looser, since the page ends before its subframe does
+        buf["timely"][idx] = self._time_acceptable(page_start + 2, received_s)
 
         if idx == 0:
             self.latest_nma_header = page.osnma40[0]
@@ -520,6 +547,16 @@ class OsnmaLiveVerifier:
             buf["processed"] = True
             self.assembled_subframes += 1
             self._process_subframe(buf, received_s)
+
+        if self._latest_page_start is None or page_start > self._latest_page_start:
+            self._latest_page_start = page_start
+            settled = page_start - SUBFRAME_SECONDS - INCOMPLETE_SETTLE_S
+            for other in list(self._subframes.values()):
+                if other["start"] <= settled and not other["incomplete_processed"] and any(p is None for p in other["pages"]):
+                    other["incomplete_processed"] = True
+                    self._process_incomplete_subframe(other, received_s)
+        if not buf["processed"] and idx in self._key_pages():
+            self._try_assembled_key(sf_start, received_s)
 
         # Prune old state
         for k in [k for k in self._subframes if k[1] < sf_start - 300]:
@@ -696,6 +733,9 @@ class OsnmaLiveVerifier:
             for k in keys:
                 if self._try_verify_disclosed_key(start, k, received_s):
                     break
+        self._last_unusable_key = None
+        for start in sorted({sf["start"] for sf in self._subframes.values() if sf["start"] >= self.kroot_gst}):
+            self._try_assembled_key(start, received_s)
         for sf_s in sorted(self._pending_tags.keys()):
             self._process_pending_tags(sf_s, received_s)
 
@@ -711,7 +751,8 @@ class OsnmaLiveVerifier:
             cur = self._tesla_step(cur, t)
         return cur
 
-    def _try_verify_disclosed_key(self, key_start: int, key: bytes, received_s: float) -> bool:
+    def _try_verify_disclosed_key(self, key_start: int, key: bytes, received_s: float, assembled: bool = False) -> bool:
+        """`assembled`: put together from several satellites, so a mismatch is not evidence against the signal."""
         if not self.has_verified_kroot:
             return False
         last_s = self.last_verified_key_start
@@ -721,6 +762,8 @@ class OsnmaLiveVerifier:
             steps = (key_start - self.kroot_gst) // SUBFRAME_SECONDS
             ok = 0 <= steps <= 5000 and key_start >= self.kroot_gst and self._hash_down(key, key_start, self.kroot_gst) == self.kroot
 
+        if not ok and assembled:
+            return False
         if not ok:
             self.rejected_tesla_keys += 1
             self.alerts.append({"kind": "TeslaKeyRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": f"TESLA key rejected at {_format_gst(key_start)}"})
@@ -733,21 +776,106 @@ class OsnmaLiveVerifier:
             self.last_verified_key = key
         return True
 
-    def _parse_mack(self, mack_bytes: bytes, lt: int, lk: int) -> dict[str, Any] | None:
+    def _time_acceptable(self, end_gst: int, received_s: float) -> bool:
+        """Loose time synchronisation (OSNMA SIS ICD v1.1 Section 6.6)."""
+        return abs(end_gst - utc_s_to_gst_total(received_s + self.clock_offset_s)) <= MAX_TESLA_SYNC_OFFSET_S
+
+    def _mack_layout(self) -> tuple[int, int, int] | None:
+        """Number of tags, tag bits and key bits: from the verified KROOT, or from the broadcast one before that."""
+        lt = self.tag_size_bits if self.has_verified_kroot else self.bcast_tag_size_bits
+        lk = self.key_size_bits if self.has_verified_kroot else self.bcast_key_size_bits
         nt = (MACK_BITS - lk) // (lt + 16)
-        if nt < 1 or nt * (lt + 16) + lk > MACK_BITS:
-            return None
+        return None if nt < 1 or nt * (lt + 16) + lk > MACK_BITS else (nt, lt, lk)
+
+    @staticmethod
+    def _parse_mack(mack_bytes: bytes, nt: int, lt: int, has: Callable[[int], bool] = lambda i: True) -> dict[str, Any]:
+        """`has` says whether the pages of the tag with that index arrived."""
         tags = []
         for i in range(1, nt):
-            off = i * (lt + 16)
-            info = _read_u(mack_bytes, off + lt, 16)
-            tags.append((i, _read_u(mack_bytes, off, lt), (info >> 8) & 0xFF, (info >> 4) & 0x0F, info & 0x0F))
-        key_bw = BitWriter()
-        key_bw.write_bits(mack_bytes, nt * (lt + 16), lk)
-        key = key_bw.to_bytes()
-        if all(b == 0 for b in key):
-            return None
-        return {"tag0": _read_u(mack_bytes, 0, lt), "cop0": _read_u(mack_bytes, lt + 12, 4), "tags": tags, "key": key}
+            if has(i):
+                off = i * (lt + 16)
+                info = _read_u(mack_bytes, off + lt, 16)
+                tags.append((i, _read_u(mack_bytes, off, lt), (info >> 8) & 0xFF, (info >> 4) & 0x0F, info & 0x0F))
+        return {"tag0": _read_u(mack_bytes, 0, lt) if has(0) else None, "cop0": _read_u(mack_bytes, lt + 12, 4), "tags": tags}
+
+    @staticmethod
+    def _osnma_of(sf: dict[str, Any], i: int) -> bytes | None:
+        """The 40 OSNMA bits of a slot whose content is certain, or None."""
+        return None if i in sf["conflicted"] or sf["pages"][i] is None else sf["pages"][i].osnma40
+
+    def _mack_page(self, sf: dict[str, Any], i: int) -> bytes | None:
+        """The 32 MACK bits of a slot that is certain and arrived in time, or None."""
+        osnma = self._osnma_of(sf, i) if sf["timely"][i] else None
+        return None if osnma is None else osnma[1:5]
+
+    def _nmas_in(self, sf_start: int) -> set[int]:
+        """The different NMA statuses received in a subframe, from any satellite."""
+        headers = (self._osnma_of(sf, 0) for sf in self._subframes.values() if sf["start"] == sf_start)
+        return {h[0] >> 6 for h in headers if h is not None}
+
+    def _key_pages(self) -> range:
+        """Pages that carry the TESLA key."""
+        layout = self._mack_layout()
+        if layout is None:
+            return range(0)
+        nt, lt, lk = layout
+        return range(nt * (lt + 16) // MACK_PAGE_BITS, (nt * (lt + 16) + lk - 1) // MACK_PAGE_BITS + 1)
+
+    def _try_assembled_key(self, sf_start: int, received_s: float) -> None:
+        """
+        Every satellite discloses the same key in a subframe, so its pieces can come from different ones (the most
+        repeated value of each page). Used only if it hashes to the verified chain; otherwise nothing is reported, since a
+        piece in the wrong slot gives a wrong key without any tampering.
+        """
+        if not self.has_verified_kroot or sf_start in self._verified_keys:
+            return
+        # The OSNMA status must be known, from this subframe or the one before, and allow using the MACK
+        status = self._nmas_in(sf_start) or self._nmas_in(sf_start - SUBFRAME_SECONDS)
+        layout = self._mack_layout()
+        if not status or status & {NMAS_DONT_USE, NMAS_RESERVED} or layout is None:
+            return
+        nt, lt, lk = layout
+        key_from = nt * (lt + 16)
+        sources = [sf for sf in self._subframes.values() if sf["start"] == sf_start]
+        bw = BitWriter()
+        for i in self._key_pages():
+            # Only the key bits are compared: the rest of the first and last page is different on each satellite
+            start = max(key_from - i * MACK_PAGE_BITS, 0)
+            length = min(key_from + lk - i * MACK_PAGE_BITS, MACK_PAGE_BITS) - start
+            pieces = Counter(_read_u(m, start, length) for m in (self._mack_page(sf, i) for sf in sources) if m is not None)
+            if not pieces:
+                return
+            bw.write_int(pieces.most_common(1)[0][0], length)
+        key = bw.to_bytes()
+        if key == self._last_unusable_key:
+            return
+        if self._try_verify_disclosed_key(sf_start, key, received_s, assembled=True):
+            self._process_pending_tags_around(sf_start, received_s)
+        else:
+            self._last_unusable_key = key
+
+    def _process_incomplete_subframe(self, sf: dict[str, Any], received_s: float) -> None:
+        """Queues the tags of a subframe with missing pages: those whose own pages arrived in time."""
+        own = self._osnma_of(sf, 0)
+        status = {own[0] >> 6} if own is not None else self._nmas_in(sf["start"])
+        layout = self._mack_layout()
+        if len(status) != 1 or status & {NMAS_DONT_USE, NMAS_RESERVED} or layout is None:
+            return
+        nt, lt, _ = layout
+        pages = [self._mack_page(sf, i) for i in range(PAGES_PER_SUBFRAME)]
+
+        def has(i: int) -> bool:
+            first = i * (lt + 16)
+            return all(pages[k] is not None for k in range(first // MACK_PAGE_BITS, (first + lt + 15) // MACK_PAGE_BITS + 1))
+
+        mack = self._parse_mack(b"".join(p or bytes(4) for p in pages), nt, lt, has)
+        if mack["tag0"] is None and not mack["tags"]:
+            return
+        self._pending_tags.setdefault(sf["start"], []).append({
+            "prn_a": sf["svid"], "sf_start": sf["start"], "nmas": status.pop(), "mack": mack, "time_ok": True,
+            "auth_done": False, "slow_done": False, "incomplete": True, "verified": set(),
+        })
+        self._process_pending_tags(sf["start"], received_s)
 
     def _process_subframe(self, sf: dict[str, Any], received_s: float) -> None:
         hkroot = bytearray(15)
@@ -765,26 +893,35 @@ class OsnmaLiveVerifier:
             # receiver may not have, and believing it can only take trust away
             self._discard_authentication(received_s)
             return
-        if nmas == 0:  # reserved
+        if nmas == NMAS_RESERVED:
             return
 
-        lt = self.tag_size_bits if self.has_verified_kroot else self.bcast_tag_size_bits
-        lk = self.key_size_bits if self.has_verified_kroot else self.bcast_key_size_bits
-        mack = self._parse_mack(bytes(mack_bytes), lt, lk)
-        if mack is None:
+        layout = self._mack_layout()
+        if layout is None:
             return
+        nt, lt, lk = layout
+        key_bw = BitWriter()
+        key_bw.write_bits(bytes(mack_bytes), nt * (lt + 16), lk)
+        key = key_bw.to_bytes()
+        if not any(key):
+            return
+        mack = self._parse_mack(bytes(mack_bytes), nt, lt)
 
         s = sf["start"]
         d_keys = self._disclosed_keys.setdefault(s, [])
-        if mack["key"] not in d_keys:
-            d_keys.append(mack["key"])
+        if key not in d_keys:
+            d_keys.append(key)
 
-        clock_gst = utc_s_to_gst_total(received_s + self.clock_offset_s)
-        time_ok = abs((s + SUBFRAME_SECONDS) - clock_gst) <= MAX_TESLA_SYNC_OFFSET_S
+        time_ok = self._time_acceptable(s + SUBFRAME_SECONDS, received_s)
         if self.has_verified_kroot and time_ok and s not in self._verified_keys:
-            self._try_verify_disclosed_key(s, mack["key"], received_s)
+            self._try_verify_disclosed_key(s, key, received_s)
 
-        self._pending_tags.setdefault(s, []).append({
+        # A late page can complete a subframe already used as incomplete: its verified tags are not counted twice
+        entries = self._pending_tags.setdefault(s, [])
+        earlier = next((x for x in entries if x["prn_a"] == sf["svid"]), None)
+        if earlier is not None:
+            entries.remove(earlier)
+        entries.append({
             "prn_a": sf["svid"],
             "sf_start": s,
             "nmas": nmas,
@@ -792,7 +929,13 @@ class OsnmaLiveVerifier:
             "time_ok": time_ok,
             "auth_done": False,
             "slow_done": False,
+            "incomplete": False,
+            "verified": earlier["verified"] if earlier is not None else set(),
         })
+        self._process_pending_tags_around(s, received_s)
+
+    def _process_pending_tags_around(self, s: int, received_s: float) -> None:
+        """Tags that wait for the key disclosed in `s` (ADKD 0/4 and ADKD 12), and those sent in `s`."""
         self._process_pending_tags(s - SUBFRAME_SECONDS, received_s)
         self._process_pending_tags(s, received_s)
         self._process_pending_tags(s - SLOW_MAC_KEY_DELAY_SECONDS, received_s)
@@ -818,14 +961,15 @@ class OsnmaLiveVerifier:
                         if t[3] == 12:
                             self._verify_one_tag(entry, vkey, self.tag_size_bits, t, received_s)
                 else:
-                    self._verify_one_tag(entry, vkey, self.tag_size_bits, (0, entry["mack"]["tag0"], entry["prn_a"], 0, entry["mack"]["cop0"]), received_s)
+                    if entry["mack"]["tag0"] is not None:
+                        self._verify_one_tag(entry, vkey, self.tag_size_bits, (0, entry["mack"]["tag0"], entry["prn_a"], 0, entry["mack"]["cop0"]), received_s)
                     for t in entry["mack"]["tags"]:
                         if t[3] in (0, 4):
                             self._verify_one_tag(entry, vkey, self.tag_size_bits, t, received_s)
 
     def _verify_one_tag(self, entry: dict[str, Any], key: bytes, lt: int, tag: tuple[int, int, int, int, int], received_s: float) -> None:
         idx, tag_val, prn_d, adkd, cop = tag
-        if not (1 <= prn_d <= 36):
+        if not (1 <= prn_d <= 36) or idx in entry["verified"]:
             return
         bw = BitWriter()
         if idx != 0:
@@ -857,12 +1001,13 @@ class OsnmaLiveVerifier:
             return
 
         if match:
+            entry["verified"].add(idx)
             self.verified_tags += 1
             if adkd == 12:
                 self.verified_slow_mac_tags += 1
             if adkd == 0:
                 self._record_sv_state(prn_d, received_s, True)
-        elif fresh:
+        elif fresh and not entry["incomplete"]:
             self.failed_tags += 1
             prn_str = f"E{prn_d:02d}"
             self._record_sv_state(prn_d, received_s, False)

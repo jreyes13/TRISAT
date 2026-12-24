@@ -8,6 +8,7 @@ import math
 import sys
 import unittest
 from unittest import mock
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -158,14 +159,75 @@ class TestTrajectory(unittest.TestCase):
 
         v2 = _replay_fixture(FIXTURES_DIR / "s22_zedf9p_inav_e18_dummy_tags.csv")
         self.assertTrue(v2.has_verified_kroot)
-        self.assertEqual(v2.verified_tags, 47)
+        self.assertEqual(v2.verified_tags, 51)
         self.assertEqual(v2.failed_tags, 0)
+        self.assertNotIn(18, v2.sat_auth_history)
 
         v3 = _replay_fixture(FIXTURES_DIR / "s22_zedf9p_e1b_inav_slowmac.csv")
         self.assertTrue(v3.has_verified_kroot)
-        self.assertEqual(v3.verified_tags, 70)
-        self.assertEqual(v3.verified_slow_mac_tags, 11)
+        self.assertEqual(v3.verified_tags, 97)
+        self.assertEqual(v3.verified_slow_mac_tags, 17)
         self.assertEqual(v3.failed_tags, 0)
+
+    def _replay_losing(self, lost, clock_offset_s: float = -7.7, tamper: bool = False, early=lambda svid, slot: False) -> ov.OsnmaLiveVerifier:
+        """The ZED-F9P capture, warm start, without the pages for which lost(svid, page slot) is true; those of early(...) also arrive one page before."""
+        anchors = ov.load_euspa_trust_anchors()
+        rows = [r.split(",") for r in (FIXTURES_DIR / "zedf9p_e1b_sfrbx_live.csv").read_text().splitlines() if r and r[0] != "#"]
+        pages = [(int(t) / 1000.0, ov.parse_inav_page(int(sv), hx)) for t, sv, hx in (r[:3] for r in rows)]
+        full = ov.OsnmaLiveVerifier(anchors, clock_offset_s=-7.7)
+        starts = [full.ingest(page, at) for at, page in pages]
+        v = ov.OsnmaLiveVerifier(anchors, clock_offset_s=clock_offset_s)
+        self.assertTrue(v.restore_dsm_kroot(full.active_dsm_kroot, pages[0][0]))
+        for (at, page), start in zip(pages, starts):
+            if start is not None and lost(page.svid, start % 30 // 2):
+                continue
+            if tamper and page.svid == 3 and page.word_type == 1:
+                page = replace(page, data128=page.data128[:6] + bytes([page.data128[6] ^ 1]) + page.data128[7:])
+            if start is not None and early(page.svid, start % 30 // 2):
+                v.ingest(page, at - 2)
+            v.ingest(page, at)
+        return v
+
+    @staticmethod
+    def _slot_13_or_14(svid: int, slot: int) -> bool:
+        """Both slots carry part of the key and no ephemeris word: each satellite loses one, so none is ever complete."""
+        return slot == 13 + (3, 5, 13, 15, 23, 27).index(svid) % 2 if svid in (3, 5, 13, 15, 23, 27) else slot == 13
+
+    def test_incomplete_subframes_authenticate_with_pieces_of_several_satellites(self):
+        v = self._replay_losing(self._slot_13_or_14)
+        self.assertEqual(v.assembled_subframes, 0)
+        self.assertGreaterEqual(v.verified_tesla_keys, 5)
+        self.assertGreater(v.verified_tags, 0)
+        self.assertEqual((v.failed_tags, v.rejected_tesla_keys), (0, 0))
+
+    def test_no_key_when_every_satellite_lacks_the_same_key_page(self):
+        v = self._replay_losing(lambda svid, slot: slot == 12)
+        self.assertEqual((v.verified_tesla_keys, v.verified_tags, v.failed_tags, v.rejected_tesla_keys), (0, 0, 0, 0))
+
+    def test_incomplete_subframes_never_authenticate_tampered_data(self):
+        v = self._replay_losing(self._slot_13_or_14, tamper=True)
+        self.assertGreater(v.verified_tags, 0)
+        self.assertNotIn(3, v.sat_auth_history)
+        self.assertGreater(v.inconclusive_tags, 0)
+        self.assertEqual(v.failed_tags, 0)
+        # With complete subframes the same change is a failure
+        self.assertGreater(self._replay_losing(lambda svid, slot: False, tamper=True).failed_tags, 0)
+
+    def test_incomplete_subframes_replayed_late_are_not_authenticated(self):
+        v = self._replay_losing(self._slot_13_or_14, clock_offset_s=600.0)
+        self.assertEqual((v.verified_tesla_keys, v.verified_tags), (0, 0))
+
+    def test_page_in_the_slot_of_a_lost_one_is_no_alarm(self):
+        # Slot 11 (word type 3, which has no time of its own) also delivered at the time of the lost slot 10
+        def replay():
+            return self._replay_losing(lambda svid, slot: svid == 3 and slot == 10, early=lambda svid, slot: svid == 3 and slot == 11)
+
+        v = replay()
+        self.assertGreater(v.verified_tags, 0)
+        self.assertEqual((v.failed_tags, v.rejected_tesla_keys), (0, 0))
+        with mock.patch.object(ov, "_NOMINAL_SLOTS", {}):
+            v = replay()
+        self.assertGreater(v.failed_tags + v.rejected_tesla_keys, 0)
 
     def test_refuses_simulated_or_unverified_kroot(self):
         sim_log = (

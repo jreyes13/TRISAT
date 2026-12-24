@@ -9,6 +9,14 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-24 · Claude Code · Certifier: OSNMA from subframes with missing pages
+- **Changed:** `trisat_web/osnma_verifier.py` follows the same rules as Android (entry below, `docs/OSNMA_PROFILE.md`), page-order check included. The rule for a green fix (a tag within 300 s) is unchanged. `tools/field_report.py` says that needing 15 of 15 pages applies up to app version 2.7.4.
+- **Verified:** the certifier tests, 5 of them new; the official vectors give the same counts. The committed and the new verifier side by side on the field logs: same keys and tags as Android on each phone log compared, no tag lost, none twice, no new failure. Green fixes on 2026-12-24 at 13:58: S22 877 to 1120, Pixel 6 315 to 362; iPad on 2026-12-11: 10 to 74. No other log changed.
+- **Tests changed:** the two S22 captures give 51 tags instead of 47, and 97 (17 ADKD 12) instead of 70 (11).
+- **Seen, older than this change:** two iPad logs of 2026-12-09 give 10 and 13 failed tags with both verifiers. In the one looked at, the app logged E5b pages as E1, so a new ephemeris word arrives before the E1-B subframe that starts using it.
+- **Not verified:** on the server. Not deployed. Deploy with the next Android version or before; certificates already issued keep their registered PDF.
+- **Follow-ups:** iOS/Mac and Windows/Linux still need the 15 pages.
+
 ### 2026-12-24 · Claude Code · Android: OSNMA from subframes with missing pages
 - **Changed (Android only):** `OsnmaLiveVerifier.kt` puts the TESLA key together with pages of any satellite and checks each tag as soon as its own pages are there. The rules are in `docs/OSNMA_PROFILE.md`, "Incomplete subframes": a mismatch from an incomplete subframe is inconclusive, never an alarm. New check, also for complete subframes: a page without its own time in a slot where its word type is never sent is not used (a late page in the gap of a lost one gave a false alarm in a test).
 - **Verified:** the whole Android suite, with 5 new tests (every subframe incomplete, key page missing everywhere, tampered data, signal replayed late, misplaced pages), and the debug build. The official vectors give the same keys as before. The committed and the new verifier side by side on the 13 field logs above 60 kB: no tag lost, none twice, no failure and no rejected key. Tags on 2026-12-24: Pixel 6 177 to 389 and 0 to 5, S22 390 to 709 and 22 to 53. Four satellites authenticated: S22 at 16:36 after 176 s instead of 236; Pixel 6 at 13:58 after 728 s instead of 786; S22 at 13:58 the same.
