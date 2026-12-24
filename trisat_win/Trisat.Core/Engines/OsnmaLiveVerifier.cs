@@ -24,7 +24,10 @@ namespace Trisat.Core.Engines;
 ///   6. Verifies ADKD=12 (slow MAC) tags of subframe S, over the same data as ADKD=0, with the key disclosed ten
 ///      subframes later (S+330). That key is still secret long after the data was broadcast, so a replay of the
 ///      signal delayed by up to about five minutes cannot forge these tags.
-///   7. Incorporates 2-second Bitwise cross-check verdicts from TRISAT-Assist while preserving strict provenance honesty.
+///   7. Uses subframes with missing pages (docs/OSNMA_PROFILE.md, "Incomplete subframes"): a TESLA key put together with
+///      pages of several satellites counts only if it hashes to the verified chain, and a tag that does not match in
+///      such a subframe is inconclusive, never an alarm.
+///   8. Incorporates 2-second Bitwise cross-check verdicts from TRISAT-Assist while preserving strict provenance honesty.
 ///
 /// Not implemented: MACSEQ/MAC Look-up Table checks, CMAC-AES (MF=1), DSM-PKR (public key
 /// renewal through the Merkle tree). Without a verified KROOT, tags are only checked for HMAC consistency with the
@@ -34,6 +37,19 @@ public sealed class OsnmaLiveVerifier
 {
     private const int SubframeSeconds = 30;
     private const int MackBits = 480;
+    private const int PagesPerSubframe = 15;
+    private const int MackPageBits = 32;
+    /// <summary>An incomplete subframe is used this long after its end, so its last pages can still arrive.</summary>
+    private const int IncompleteSettleSeconds = 4;
+    /// <summary>
+    /// Page slots of the E1-B words in the 30 s subframe (Galileo OS SIS ICD, nominal I/NAV layout). WT0, WT5 and WT6
+    /// carry their own time.
+    /// </summary>
+    private static readonly Dictionary<int, int[]> NominalSlots = new()
+    {
+        [1] = [10], [2] = [0], [3] = [11], [4] = [1], [7] = [3], [8] = [4], [9] = [3], [10] = [4], [16] = [7, 14],
+        [17] = [5], [18] = [5], [19] = [6], [20] = [6],
+    };
     private static readonly TimeSpan AuthenticationValidity = TimeSpan.FromMinutes(5);
     /// <summary>ADKD=12 tags of subframe S use the TESLA key disclosed in S + 330 s (ten subframes after ADKD=0).</summary>
     public const int SlowMacKeyDelaySeconds = 11 * SubframeSeconds;
@@ -70,6 +86,9 @@ public sealed class OsnmaLiveVerifier
     // Most recent verified TESLA key (cache so each new key is checked against the previous one, not the KROOT)
     private long? _lastVerifiedKeyStart;
     private string? _lastVerifiedKeyHex;
+    /// <summary>Last key put together from several satellites that did not verify, not to hash it again with every page.</summary>
+    private string? _lastUnusableKeyHex;
+    private long? _latestPageStart;
 
     // Broadcast (not yet signature-verified) DSM-KROOT parameters, used only for the unauthenticated consistency check
     private int _bcastKeySizeBits = 128;
@@ -360,6 +379,11 @@ public sealed class OsnmaLiveVerifier
             long sfStart = pageStart - Mod(pageStart, SubframeSeconds);
             int pageIdx = (int)(Mod(pageStart, SubframeSeconds) / 2);
 
+            // A page delivered late could fill the slot of a lost one, and its OSNMA bits would then look like tampering
+            bool placedByTimeWord = page.DecodedGst.HasValue || page.DecodedTowOnly.HasValue;
+            if (!placedByTimeWord && !pageGst.HasValue && NominalSlots.TryGetValue(page.WordType, out var slots) && !slots.Contains(pageIdx))
+                return effectiveGst;
+
             var key = (page.Svid, sfStart);
             if (!_subframes.TryGetValue(key, out var buf))
             {
@@ -367,7 +391,8 @@ public sealed class OsnmaLiveVerifier
                 _subframes[key] = buf;
             }
 
-            buf.SetPage(pageIdx, page, placedByTimeWord: page.DecodedGst.HasValue || page.DecodedTowOnly.HasValue);
+            // The time rule of a whole subframe for one page: never looser, since the page ends before its subframe does
+            buf.SetPage(pageIdx, page, placedByTimeWord, inTime: IsTimeAcceptable(pageStart + 2, receivedUtc));
             if (pageIdx == 0)
                 _latestNmaHeader = OsnmaNmaHeader.Parse(page.HkrootByte);
 
@@ -397,6 +422,19 @@ public sealed class OsnmaLiveVerifier
                 _assembledSubframes++;
                 ProcessCompletedSubframeLocked(buf, receivedUtc);
             }
+
+            if (_latestPageStart is not { } latestPage || pageStart > latestPage)
+            {
+                _latestPageStart = pageStart;
+                long settled = pageStart - SubframeSeconds - IncompleteSettleSeconds;
+                foreach (var other in _subframes.Values.Where(b => b.SubframeStart <= settled && !b.IncompleteProcessed && !b.IsComplete).ToList())
+                {
+                    other.IncompleteProcessed = true;
+                    ProcessIncompleteSubframeLocked(other, receivedUtc);
+                }
+            }
+            if (!buf.Processed)
+                TryAssembledKeyLocked(sfStart, pageIdx, receivedUtc);
 
             PruneLocked(sfStart);
             return effectiveGst;
@@ -631,6 +669,8 @@ public sealed class OsnmaLiveVerifier
             _latestTeslaKeyHex = null;
             _lastVerifiedKeyStart = null;
             _lastVerifiedKeyHex = null;
+            _lastUnusableKeyHex = null;
+            _latestPageStart = null;
             _nextDsmKroot = null;
             _latestSubframeStart = null;
             _lastSettledHeader = null;
@@ -823,10 +863,14 @@ public sealed class OsnmaLiveVerifier
         if (nmaHeader.Nmas is OsnmaNmasStatus.DontUse or OsnmaNmasStatus.Reserved)
             return;
 
-        int lt = _hasVerifiedKroot ? _tagSizeBits : _bcastTagSizeBits;
-        int lk = _hasVerifiedKroot ? _keySizeBits : _bcastKeySizeBits;
-        if (!TryParseMack(mack, lt, lk, out var tag0, out var cop0, out var tags, out var keyHex))
+        if (MackLayoutLocked() is not { } layout)
             return;
+        var keyBytes = new byte[layout.Lk / 8];
+        GalileoINavParser.CopyBits(mack, layout.Nt * (layout.Lt + 16), keyBytes, 0, layout.Lk);
+        if (keyBytes.All(b => b == 0))
+            return;
+        string keyHex = Convert.ToHexString(keyBytes);
+        var (tag0, cop0, tags) = ParseMack(mack, layout.Nt, layout.Lt, _ => true);
 
         long s = sf.SubframeStart;
 
@@ -840,8 +884,7 @@ public sealed class OsnmaLiveVerifier
 
         // Loose time synchronisation: the subframe must end close to the independent network GST, otherwise the
         // key may already have been public when the tags were received (OSNMA SIS ICD v1.1 Section 6.6).
-        bool timeOk = _gstClock.IsSubframeTimeAcceptable(
-            GstTime.FromTotalSeconds(s + SubframeSeconds), GstClockService.OsnmaMaxTeslaSyncOffsetSeconds, receivedUtc);
+        bool timeOk = IsTimeAcceptable(s + SubframeSeconds, receivedUtc);
 
         if (_hasVerifiedKroot && timeOk && !_verifiedKeys.ContainsKey(s))
             TryVerifyDisclosedKeyLocked(s, keyHex, receivedUtc);
@@ -852,8 +895,17 @@ public sealed class OsnmaLiveVerifier
             pendingList = new List<PendingSubframeTags>();
             _pendingTags[s] = pendingList;
         }
-        pendingList.Add(new PendingSubframeTags(sf.Svid, s, (int)nmaHeader.Nmas, tag0, cop0, tags, timeOk));
+        // A late page can complete a subframe already used as incomplete: its verified tags are not counted twice
+        var earlier = pendingList.Find(p => p.PrnA == sf.Svid);
+        if (earlier is not null)
+            pendingList.Remove(earlier);
+        pendingList.Add(new PendingSubframeTags(sf.Svid, s, (int)nmaHeader.Nmas, tag0, cop0, tags, timeOk, earlier?.AuthenticatedTags));
+        ProcessPendingTagsAroundLocked(s, receivedUtc);
+    }
 
+    /// <summary>Tags that wait for the key disclosed in <paramref name="s"/> (ADKD 0/4 and ADKD 12), and those sent in it.</summary>
+    private void ProcessPendingTagsAroundLocked(long s, DateTimeOffset receivedUtc)
+    {
         ProcessPendingTagsLocked(s - SubframeSeconds, receivedUtc);
         ProcessPendingTagsLocked(s, receivedUtc);
         ProcessPendingTagsLocked(s - SlowMacKeyDelaySeconds, receivedUtc);
@@ -895,42 +947,131 @@ public sealed class OsnmaLiveVerifier
         TryVerifyAndActivateDsmKrootLocked(assembled, isAssistedSource: false, now);
     }
 
-    private static bool TryParseMack(byte[] mack, int lt, int lk, out ulong tag0, out int cop0, out List<MackTag> tags, out string keyHex)
+    /// <summary>
+    /// Loose time synchronisation: the independent network GST must be close to the end of what was received, otherwise
+    /// the key may already have been public (OSNMA SIS ICD v1.1 Section 6.6).
+    /// </summary>
+    private bool IsTimeAcceptable(long endGst, DateTimeOffset receivedUtc) => _gstClock.IsSubframeTimeAcceptable(
+        GstTime.FromTotalSeconds(endGst), GstClockService.OsnmaMaxTeslaSyncOffsetSeconds, receivedUtc);
+
+    /// <summary>Number of tags, tag bits and key bits: from the verified KROOT, or from the broadcast one before that.</summary>
+    private (int Nt, int Lt, int Lk)? MackLayoutLocked()
     {
-        tags = new List<MackTag>();
-        tag0 = 0;
-        cop0 = 0;
-        keyHex = string.Empty;
+        int lt = _hasVerifiedKroot ? _tagSizeBits : _bcastTagSizeBits;
+        int lk = _hasVerifiedKroot ? _keySizeBits : _bcastKeySizeBits;
         if (lt <= 0 || lt > 64 || lk <= 0 || lk % 8 != 0)
-            return false;
-
-        // MACK = Tag0 (lt) | MACSEQ (12) | COP (4) | (nt-1) x [Tag (lt) | PRN_D (8) | ADKD (4) | COP (4)] | Key (lk) | pad
+            return null;
         int nt = (MackBits - lk) / (lt + 16);
-        if (nt < 1)
-            return false;
-
-        tag0 = GalileoINavParser.ReadBits(mack, 0, lt);
-        cop0 = (int)GalileoINavParser.ReadBits(mack, lt + 12, 4);
-        int off = lt + 16;
-        for (int i = 1; i < nt; i++)
-        {
-            ulong tag = GalileoINavParser.ReadBits(mack, off, lt);
-            int info = (int)GalileoINavParser.ReadBits(mack, off + lt, 16);
-            tags.Add(new MackTag(i, tag, (info >> 8) & 0xFF, (info >> 4) & 0x0F, info & 0x0F));
-            off += lt + 16;
-        }
-
-        if (off + lk > MackBits)
-            return false;
-        var key = new byte[lk / 8];
-        GalileoINavParser.CopyBits(mack, off, key, 0, lk);
-        if (key.All(b => b == 0))
-            return false;
-        keyHex = Convert.ToHexString(key);
-        return true;
+        return nt < 1 || nt * (lt + 16) + lk > MackBits ? null : (nt, lt, lk);
     }
 
-    private bool TryVerifyDisclosedKeyLocked(long keySubframeStart, string keyHex, DateTimeOffset now)
+    /// <summary>
+    /// MACK = Tag0 (lt) | MACSEQ (12) | COP (4) | (nt-1) x [Tag (lt) | PRN_D (8) | ADKD (4) | COP (4)] | Key (lk) | pad.
+    /// <paramref name="has"/> says whether the pages of the tag with that index arrived.
+    /// </summary>
+    private static (ulong? Tag0, int Cop0, List<MackTag> Tags) ParseMack(byte[] mack, int nt, int lt, Func<int, bool> has)
+    {
+        var tags = new List<MackTag>();
+        for (int i = 1; i < nt; i++)
+        {
+            if (!has(i))
+                continue;
+            int off = i * (lt + 16);
+            int info = (int)GalileoINavParser.ReadBits(mack, off + lt, 16);
+            tags.Add(new MackTag(i, GalileoINavParser.ReadBits(mack, off, lt), (info >> 8) & 0xFF, (info >> 4) & 0x0F, info & 0x0F));
+        }
+        return (has(0) ? GalileoINavParser.ReadBits(mack, 0, lt) : null, (int)GalileoINavParser.ReadBits(mack, lt + 12, 4), tags);
+    }
+
+    /// <summary>The different NMA statuses received in a subframe, from any satellite.</summary>
+    private HashSet<OsnmaNmasStatus> StatusesInLocked(long sfStart) => _subframes.Values
+        .Where(b => b.SubframeStart == sfStart).Select(b => b.CertainPage(0)).OfType<ParsedGalileoINavPage>()
+        .Select(p => OsnmaNmaHeader.Parse(p.HkrootByte).Nmas).ToHashSet();
+
+    private static bool AllowsMack(HashSet<OsnmaNmasStatus> statuses) =>
+        statuses.Count > 0 && !statuses.Contains(OsnmaNmasStatus.DontUse) && !statuses.Contains(OsnmaNmasStatus.Reserved);
+
+    /// <summary>
+    /// Every satellite discloses the same key in a subframe, so its pieces can come from different ones (the most repeated
+    /// value of each page). Used only if it hashes to the verified chain; otherwise nothing is reported, since a piece in
+    /// the wrong slot gives a wrong key without any tampering.
+    /// </summary>
+    /// <param name="newPage">Page slot that has just arrived; nothing to do if it carries no part of the key.</param>
+    private void TryAssembledKeyLocked(long sfStart, int? newPage, DateTimeOffset now)
+    {
+        if (!_hasVerifiedKroot || _verifiedKeys.ContainsKey(sfStart) || MackLayoutLocked() is not { } layout)
+            return;
+        int keyFrom = layout.Nt * (layout.Lt + 16);
+        int firstPage = keyFrom / MackPageBits, lastPage = (keyFrom + layout.Lk - 1) / MackPageBits;
+        if (newPage < firstPage || newPage > lastPage)
+            return;
+        // The OSNMA status must be known, from this subframe or the one before, and allow using the MACK
+        var statuses = StatusesInLocked(sfStart);
+        if (statuses.Count == 0)
+            statuses = StatusesInLocked(sfStart - SubframeSeconds);
+        if (!AllowsMack(statuses))
+            return;
+
+        var sources = _subframes.Values.Where(b => b.SubframeStart == sfStart).ToList();
+        var w = new BitWriter();
+        for (int i = firstPage; i <= lastPage; i++)
+        {
+            // Only the key bits are compared: the rest of the first and last page is different on each satellite
+            int from = Math.Max(keyFrom - i * MackPageBits, 0);
+            int length = Math.Min(keyFrom + layout.Lk - i * MackPageBits, MackPageBits) - from;
+            var piece = sources.Select(b => b.TimelyMack(i)).OfType<byte[]>()
+                .GroupBy(m => GalileoINavParser.ReadBits(m, from, length)).MaxBy(g => g.Count());
+            if (piece is null)
+                return;
+            w.Write(piece.Key, length);
+        }
+        string keyHex = Convert.ToHexString(w.ToArray());
+        if (keyHex == _lastUnusableKeyHex)
+            return;
+        if (TryVerifyDisclosedKeyLocked(sfStart, keyHex, now, assembled: true))
+            ProcessPendingTagsAroundLocked(sfStart, now);
+        else
+            _lastUnusableKeyHex = keyHex;
+    }
+
+    /// <summary>Queues the tags of a subframe with missing pages: those whose own pages arrived in time.</summary>
+    private void ProcessIncompleteSubframeLocked(SubframeBuffer sf, DateTimeOffset now)
+    {
+        var statuses = sf.CertainPage(0) is { } header ? [OsnmaNmaHeader.Parse(header.HkrootByte).Nmas] : StatusesInLocked(sf.SubframeStart);
+        if (statuses.Count != 1 || !AllowsMack(statuses) || MackLayoutLocked() is not { } layout)
+            return;
+
+        var mack = new byte[MackBits / 8];
+        var received = new bool[PagesPerSubframe];
+        for (int i = 0; i < PagesPerSubframe; i++)
+        {
+            if (sf.TimelyMack(i) is not { } bytes)
+                continue;
+            received[i] = true;
+            Buffer.BlockCopy(bytes, 0, mack, i * 4, 4);
+        }
+        bool Has(int tag)
+        {
+            int first = tag * (layout.Lt + 16);
+            for (int i = first / MackPageBits; i <= (first + layout.Lt + 15) / MackPageBits; i++)
+            {
+                if (!received[i])
+                    return false;
+            }
+            return true;
+        }
+
+        var (tag0, cop0, tags) = ParseMack(mack, layout.Nt, layout.Lt, Has);
+        if (tag0 is null && tags.Count == 0)
+            return;
+        if (!_pendingTags.TryGetValue(sf.SubframeStart, out var pendingList))
+            _pendingTags[sf.SubframeStart] = pendingList = new List<PendingSubframeTags>();
+        pendingList.Add(new PendingSubframeTags(sf.Svid, sf.SubframeStart, (int)statuses.First(), tag0, cop0, tags, timeOk: true) { Incomplete = true });
+        ProcessPendingTagsLocked(sf.SubframeStart, now);
+    }
+
+    /// <param name="assembled">Put together from several satellites, so a mismatch is not evidence against the signal.</param>
+    private bool TryVerifyDisclosedKeyLocked(long keySubframeStart, string keyHex, DateTimeOffset now, bool assembled = false)
     {
         if (!_hasVerifiedKroot || _krootHex is null || _alphaHex is null)
             return false;
@@ -955,6 +1096,8 @@ public sealed class OsnmaLiveVerifier
                 keyHex, g.WeekNumber, g.TowSeconds, _krootHex, _wnKroot, _tow0Kroot, _alphaHex, _keySizeBits);
         }
 
+        if (!ok && assembled)
+            return false;
         if (!ok)
         {
             _rejectedTeslaKeys++;
@@ -1001,6 +1144,9 @@ public sealed class OsnmaLiveVerifier
                     break;
             }
         }
+        _lastUnusableKeyHex = null;
+        foreach (var s in _subframes.Keys.Select(k => k.SubframeGstStart).Where(t => t >= krootGst).Distinct().OrderBy(t => t).ToList())
+            TryAssembledKeyLocked(s, newPage: null, now);
         foreach (var s in _pendingTags.Keys.OrderBy(k => k).ToList())
             ProcessPendingTagsLocked(s, now);
     }
@@ -1033,7 +1179,7 @@ public sealed class OsnmaLiveVerifier
                     if (slow) entry.SlowAuthenticationDone = true; else entry.AuthenticationDone = true;
                     VerifyTagsLocked(entry, verifiedKey, _tagSizeBits, authenticated: true, slow, now);
                 }
-                else if (verifiedKey is null && broadcastKey is not null && !consDone && _bcastMacFunction == 0)
+                else if (verifiedKey is null && broadcastKey is not null && !consDone && !entry.Incomplete && _bcastMacFunction == 0)
                 {
                     if (slow) entry.SlowConsistencyDone = true; else entry.ConsistencyDone = true;
                     VerifyTagsLocked(entry, broadcastKey, _bcastTagSizeBits, authenticated: false, slow, now);
@@ -1054,7 +1200,8 @@ public sealed class OsnmaLiveVerifier
         }
 
         // Tag0 authenticates the transmitting satellite's own ADKD=0 data (CTR = 1)
-        VerifyOneTagLocked(entry, key, lt, entry.Tag0, prnD: entry.PrnA, adkd: 0, cop: entry.Cop0, ctr: 1, isTag0: true, authenticated, now);
+        if (entry.Tag0 is { } tag0)
+            VerifyOneTagLocked(entry, key, lt, tag0, prnD: entry.PrnA, adkd: 0, cop: entry.Cop0, ctr: 1, isTag0: true, authenticated, now);
 
         foreach (var t in entry.Tags)
         {
@@ -1068,7 +1215,7 @@ public sealed class OsnmaLiveVerifier
         PendingSubframeTags entry, byte[] key, int lt, ulong expectedTag,
         int prnD, int adkd, int cop, int ctr, bool isTag0, bool authenticated, DateTimeOffset now)
     {
-        if (prnD is < 1 or > 36)
+        if (prnD is < 1 or > 36 || (authenticated && entry.AuthenticatedTags.Contains(ctr)))
             return;
 
         // m = [PRN_D (8)] || PRN_A (8) || GST_SF (32) || CTR (8) || NMAS (2) || NavData || zero padding
@@ -1120,6 +1267,7 @@ public sealed class OsnmaLiveVerifier
         if (match)
         {
             _verifiedTags++;
+            entry.AuthenticatedTags.Add(ctr);
             if (adkd == 12)
             {
                 _verifiedSlowMacTags++;
@@ -1134,7 +1282,7 @@ public sealed class OsnmaLiveVerifier
             if (adkd == 0)
                 StoreAuthenticatedEphemerisLocked(prnD, entry.SubframeStart, now);
         }
-        else if (fresh)
+        else if (fresh && !entry.Incomplete)
         {
             _failedTags++;
             tracker.FailedTags++;
@@ -1142,10 +1290,11 @@ public sealed class OsnmaLiveVerifier
         }
         else
         {
-            // The navigation data copy is older than the tag's subframe: a mismatch may just be a data update.
+            // Navigation data older than the tag's subframe can just be a data update; with missing pages, a page may be
+            // in the wrong slot. Neither is evidence of tampering.
             _inconclusiveTags++;
             RecordEventLocked(OsnmaLiveEventKind.TagInconclusive,
-                $"Tag inconclusive (navigation data older than the tag's subframe) · {tagLabel}", now);
+                $"Tag inconclusive ({(fresh ? "subframe with missing pages" : "navigation data older than the tag's subframe")}) · {tagLabel}", now);
         }
     }
 
@@ -1448,15 +1597,21 @@ public sealed class OsnmaLiveVerifier
         public bool Has(int count) => _have.AsSpan(0, count).IndexOf(false) < 0;
     }
 
-    private sealed class PendingSubframeTags(int prnA, long subframeStart, int nmas, ulong tag0, int cop0, List<MackTag> tags, bool timeOk)
+    private sealed class PendingSubframeTags(int prnA, long subframeStart, int nmas, ulong? tag0, int cop0, List<MackTag> tags, bool timeOk,
+        HashSet<int>? authenticatedTags = null)
     {
         public int PrnA { get; } = prnA;
         public long SubframeStart { get; } = subframeStart;
         public int Nmas { get; } = nmas;
-        public ulong Tag0 { get; } = tag0;
+        /// <summary>Null when its pages did not arrive.</summary>
+        public ulong? Tag0 { get; } = tag0;
         public int Cop0 { get; } = cop0;
         public List<MackTag> Tags { get; } = tags;
         public bool TimeOk { get; } = timeOk;
+        /// <summary>Some of its pages are missing: a mismatch is not evidence of tampering.</summary>
+        public bool Incomplete { get; init; }
+        /// <summary>CTR of the tags already verified.</summary>
+        public HashSet<int> AuthenticatedTags { get; } = authenticatedTags ?? new();
         public bool AuthenticationDone { get; set; }
         public bool ConsistencyDone { get; set; }
         public bool SlowAuthenticationDone { get; set; }
@@ -1498,6 +1653,9 @@ public sealed class OsnmaLiveVerifier
         public long SubframeStart { get; }
         public ParsedGalileoINavPage?[] Pages { get; } = new ParsedGalileoINavPage?[15];
         public bool Processed { get; set; }
+        /// <summary>Its tags were taken although pages are missing.</summary>
+        public bool IncompleteProcessed { get; set; }
+        private readonly bool[] _inTime = new bool[15];
         /// <summary>Its DSM-KROOT bytes were taken (when it completed, or once the satellite moved on to a later subframe).</summary>
         public bool DsmCollected { get; set; }
         /// <summary>
@@ -1515,8 +1673,14 @@ public sealed class OsnmaLiveVerifier
 
         public bool IsComplete => _receivedCount == 15;
 
+        /// <summary>The page of a slot whose content is certain, or null.</summary>
+        public ParsedGalileoINavPage? CertainPage(int index) => Conflicted.Contains(index) ? null : Pages[index];
+
+        /// <summary>The 32 MACK bits of a slot that is certain and arrived in time, or null.</summary>
+        public byte[]? TimelyMack(int index) => _inTime[index] ? CertainPage(index)?.MackBytes : null;
+
         /// <param name="placedByTimeWord">The page's own GST gave its position, so it is certainly in the right slot.</param>
-        public void SetPage(int index, ParsedGalileoINavPage page, bool placedByTimeWord)
+        public void SetPage(int index, ParsedGalileoINavPage page, bool placedByTimeWord, bool inTime)
         {
             if (Pages[index] is { } old)
             {
@@ -1530,6 +1694,7 @@ public sealed class OsnmaLiveVerifier
                 _receivedCount++;
             }
             Pages[index] = page;
+            _inTime[index] = inTime;
         }
     }
 

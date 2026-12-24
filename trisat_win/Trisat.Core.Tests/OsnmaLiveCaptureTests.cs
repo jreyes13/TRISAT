@@ -404,6 +404,98 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         return verifier;
     }
 
+    /// <summary>
+    /// The ZED-F9P capture with a KROOT from the start, without the pages for which lost(svid, page slot) is true; those of
+    /// early(...) also arrive one page before.
+    /// </summary>
+    private OsnmaLiveSummary ReplayLosing(Func<int, int, bool> lost, Func<int, int, bool>? early = null, bool tamper = false, double clockAheadSeconds = CapturePcClockAheadSeconds)
+    {
+        var clock = new GstClockService();
+        clock.ApplyExternalNetworkUtc(DateTimeOffset.UtcNow.AddSeconds(-clockAheadSeconds), "test");
+        var verifier = new OsnmaLiveVerifier(clock);
+        Assert.True(verifier.ApplyAssistMaterial(BuildTestSignedLiveDsmKroot(), isAssistedSource: false));
+        var placing = new OsnmaLiveVerifier(new GstClockService()); // gives the slot of every page of the full capture
+        DateTimeOffset last = default;
+        foreach (var (arrival, original) in LoadCapture())
+        {
+            var page = original;
+            int slot = placing.IngestPage(page, nowUtcOverride: arrival) is { } gst ? (int)(gst.TotalSeconds % 30 / 2) : -1;
+            last = arrival;
+            if (slot >= 0 && lost(page.Svid, slot))
+                continue;
+            if (tamper && page.Svid == 3 && page.WordType == 1)
+            {
+                var data = (byte[])page.Data128Bytes.Clone();
+                data[6] ^= 0x01;
+                page = GalileoINavParser.TryParseUbxSfrbxPayload(3,
+                    GalileoINavParser.BuildUbxSfrbxPayloadWords(data, page.HkrootByte, page.MackBytes, page.SarBits, page.SspByte))!;
+            }
+            if (early?.Invoke(page.Svid, slot) == true)
+                verifier.IngestPage(page, nowUtcOverride: arrival.AddSeconds(-2));
+            verifier.IngestPage(page, nowUtcOverride: arrival);
+        }
+        var s = verifier.GetSummary(hasAnyInavMessages: true, nowUtcOverride: last);
+        output.WriteLine($"subframes={s.AssembledSubframes} keys={s.VerifiedTeslaKeys} rejected={s.RejectedTeslaKeys} tags={s.VerifiedTags} failed={s.FailedTags} inconclusive={s.InconclusiveTags}");
+        return s;
+    }
+
+    /// <summary>Both slots carry part of the key and no ephemeris word: each satellite loses one, so none is ever complete.</summary>
+    private static bool Slot13Or14(int svid, int slot) => slot == 13 + Math.Max(0, Array.IndexOf([3, 5, 13, 15, 23, 27], svid)) % 2;
+
+    [Fact]
+    public void IncompleteSubframes_AuthenticateWithPiecesOfSeveralSatellites()
+    {
+        var s = ReplayLosing(Slot13Or14);
+        Assert.Equal(0, s.AssembledSubframes);
+        Assert.True(s.VerifiedTeslaKeys >= 5, $"keys {s.VerifiedTeslaKeys}");
+        Assert.True(s.VerifiedTags > 0);
+        Assert.Equal((0, 0), (s.FailedTags, s.RejectedTeslaKeys));
+    }
+
+    [Fact]
+    public void KeyPageMissingOnEverySatellite_GivesNoKey()
+    {
+        var s = ReplayLosing((_, slot) => slot == 12);
+        Assert.Equal((0, 0, 0, 0), (s.VerifiedTeslaKeys, s.VerifiedTags, s.FailedTags, s.RejectedTeslaKeys));
+    }
+
+    [Fact]
+    public void IncompleteSubframes_NeverAuthenticateTamperedData_NorRaiseTheAlarm()
+    {
+        var s = ReplayLosing(Slot13Or14, tamper: true);
+        Assert.True(s.VerifiedTags > 0);
+        Assert.DoesNotContain(3, s.AuthenticatedSvids);
+        Assert.True(s.InconclusiveTags > 0);
+        Assert.Equal(0, s.FailedTags);
+        // With complete subframes the same change is a failure
+        Assert.True(ReplayLosing((_, _) => false, tamper: true).FailedTags > 0);
+    }
+
+    [Fact]
+    public void IncompleteSubframes_ReplayedLate_AreNotAuthenticated()
+    {
+        var s = ReplayLosing(Slot13Or14, clockAheadSeconds: -600);
+        Assert.Equal((0, 0), (s.VerifiedTeslaKeys, s.VerifiedTags));
+    }
+
+    [Fact]
+    public void PageInTheSlotOfALostOne_IsNoAlarm()
+    {
+        // Slot 11 (word type 3, which has no time of its own) also delivered at the time of the lost slot 10
+        var s = ReplayLosing((svid, slot) => svid == 3 && slot == 10, early: (svid, slot) => svid == 3 && slot == 11);
+        Assert.True(s.VerifiedTags > 0);
+        Assert.Equal((0, 0), (s.FailedTags, s.RejectedTeslaKeys));
+    }
+
+    [Fact]
+    public void Captures_GiveTheSameTagsAsAndroidAndTheCertifier()
+    {
+        Assert.Equal(31, ReplayWithRealKey().GetSummary(true).VerifiedTags);
+        Assert.Equal(51, ReplayPhoneSession().Verifier.GetSummary(true).VerifiedTags);
+        var slowMac = ReplayPhoneSession(capture: "s22_zedf9p_e1b_inav_slowmac.csv").Verifier.GetSummary(true);
+        Assert.Equal((97, 17, 0), (slowMac.VerifiedTags, slowMac.VerifiedSlowMacTags, slowMac.FailedTags));
+    }
+
     [Fact]
     public void LiveCapture_TamperedEphemeris_IsDetectedAsTagFailure()
     {
@@ -536,9 +628,28 @@ public class OsnmaLiveCaptureTests(ITestOutputHelper output)
         Assert.Single(verifier.DrainEvents(), e => e.Kind == OsnmaLiveEventKind.OsnmaDontUse);
     }
 
-    /// <summary>The six ephemerides authenticated from the slow-MAC capture, used by the shared position cases.</summary>
-    internal static IReadOnlyDictionary<int, AuthenticatedEphemeris> SlowMacEphemerides() =>
-        ReplayPhoneSession(capture: "s22_zedf9p_e1b_inav_slowmac.csv").Verifier.GetAuthenticatedEphemerides();
+    /// <summary>
+    /// The six ephemerides authenticated from the slow-MAC capture, with the issues of data the shared position cases were
+    /// calculated with (IODNAV in make_pvt_cases.py). At the end of the capture the verifier has authenticated a newer one
+    /// of E15.
+    /// </summary>
+    internal static IReadOnlyDictionary<int, AuthenticatedEphemeris> SlowMacEphemerides()
+    {
+        const string capture = "s22_zedf9p_e1b_inav_slowmac.csv";
+        var full = ReplayPhoneSession(capture: capture);
+        var result = new Dictionary<int, AuthenticatedEphemeris>(full.Verifier.GetAuthenticatedEphemerides());
+        Assert.Equal(56, result[15].Ephemeris.IodNav);
+        for (int seconds = 30; result[15].Ephemeris.IodNav != 50; seconds += 30)
+        {
+            Assert.True(seconds < 600, "E15 IODNAV 50 not found");
+            var until = full.Last.AddSeconds(-seconds);
+            var earlier = ReplayPhoneSession(capture: capture, transform: (p, at) => at < until ? p : null).Verifier.GetAuthenticatedEphemerides();
+            if (earlier.TryGetValue(15, out var e15))
+                result[15] = e15;
+        }
+        Assert.All(result.Where(kv => kv.Key != 15), kv => Assert.Equal(56, kv.Value.Ephemeris.IodNav));
+        return result;
+    }
 
     private static string FixturePath(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
 

@@ -4,6 +4,8 @@ This guide covers the Linux desktop app in `trisat_linux/` (.NET, Avalonia 11, X
 and position engine (`Trisat.Core`) with Windows. Architecture: [`trisat_linux/README.md`](../trisat_linux/README.md).
 
 > **Status:**
+> - **Subframes with missing pages (2026-12-24):** OSNMA keys and tags are now also taken from them, with the rules of
+>   [`OSNMA_PROFILE.md`](OSNMA_PROFILE.md). Checked with the recorded captures and the official vectors, not with a live receiver.
 > - **Threats tab corrected (2026-12-22):** earlier builds showed an invented risk percentage, said *NOMINAL / SAFE* and
 >   *LOW RISK* when nothing had been checked, and judged the estimated levels of the predicted sky as if received. Each
 >   check now gives its own result, *NOT CHECKED* without data, and a failed OSNMA check is always the main alert. The
