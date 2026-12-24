@@ -5,6 +5,8 @@ a u-blox receiver, and how to reach a **Galileo-only, OSNMA-authenticated positi
 [`IPAD_IPHONE_GUIDE.md`](IPAD_IPHONE_GUIDE.md) and [`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md).
 
 > **Status:**
+> - **Subframes with missing pages (2026-12-24):** OSNMA keys and tags are now also taken from them, with the rules of
+>   [`OSNMA_PROFILE.md`](OSNMA_PROFILE.md). Checked with the recorded captures and the official vectors, not with a live receiver.
 > - **Threat cards corrected (2026-12-22):** the cards of the Threats tab reported checks that the app does not make
 >   (Doppler against the orbits, a clock within 15 ns, HAS corrections, emergency warnings) and an invented risk
 >   percentage. They now name only the checks made and say *NOT CHECKED* or *NOT AVAILABLE* otherwise.

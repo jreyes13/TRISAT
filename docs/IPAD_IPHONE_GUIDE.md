@@ -10,6 +10,9 @@ on an M-series iPad (works today with TRISAT's DriverKit driver and a paid devel
 
 Be clear about this before a field test (AGENTS.md rule 2):
 
+> **Subframes with missing pages (2026-12-24):** OSNMA keys and tags are now also taken from them, with the rules of
+> [`OSNMA_PROFILE.md`](OSNMA_PROFILE.md). Checked with the recorded captures and the official vectors, not on a device.
+
 > **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden in Threats and the app never
 > contacts an Assisted OSNMA server, so the bitwise cross-check row below is unavailable for now. On-device OSNMA
 > verification is unchanged. Switch: `AssistedOsnmaFeature.enabled` in `trisat_ios/TRISAT/OsnmaEngine.swift`.

@@ -5,7 +5,7 @@ final class PositionTests: XCTestCase {
     /// Audit F05 (192 pushed ranges), F08 (one PDOP definition) and F10 (both sides of 10 and 20): the same cases, answers
     /// and limits as on Android and .NET.
     func testSharedCasesGetTheIndependentAnswer() throws {
-        let ephemerides = try Fixtures.verifierAfterSlowMac().currentAuthenticatedEphemerides()
+        let ephemerides = try Fixtures.slowMacEphemerides()
         let solver = GalileoPvtSolver()
         let cases = try PvtCase.all()
         var greenFarOff = 0
@@ -42,7 +42,7 @@ final class PositionTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(Double(PositionTrust.logPdop(pdop))) <= PositionTrust.maxPdop, pdop <= PositionTrust.maxPdop, "\(pdop)")
         }
         // End to end: the written line of the shared cases next to the limit, read back as the web certifier does
-        let ephemerides = try Fixtures.verifierAfterSlowMac().currentAuthenticatedEphemerides()
+        let ephemerides = try Fixtures.slowMacEphemerides()
         for c in try PvtCase.all() where c.name.hasPrefix("limit10") {
             let fix = try XCTUnwrap(GalileoPvtSolver().solve(epoch: c.epoch(), authenticated: ephemerides, receiverReference: nil).fix)
             let line = SessionLogWriter.fixLine(fix)
@@ -53,7 +53,7 @@ final class PositionTests: XCTestCase {
 
     /// Audit F11: the fix says which floor was applied and which weak satellites were used, not which option was chosen.
     func testWeakSignalsThatWereUsedMakeTheFixApproximate() throws {
-        let ephemerides = try Fixtures.verifierAfterSlowMac().currentAuthenticatedEphemerides()
+        let ephemerides = try Fixtures.slowMacEphemerides()
         let c = try XCTUnwrap(PvtCase.all().first { $0.name == "control_e1" })
         let weak = c.used[0]
         for floor in [30, 34] {
@@ -77,7 +77,7 @@ final class PositionTests: XCTestCase {
 
     /// Audit F27: iono-free ranges too noisy, E1 good enough: a fix in E1, and it says so.
     func testFallsBackToE1WhenTheDualRangesAreNotGoodEnough() throws {
-        let ephemerides = try Fixtures.verifierAfterSlowMac().currentAuthenticatedEphemerides()
+        let ephemerides = try Fixtures.slowMacEphemerides()
         let c = try XCTUnwrap(PvtCase.all().first { $0.dual && $0.level == "green" })
         let dual = try XCTUnwrap(GalileoPvtSolver().solve(epoch: c.epoch(), authenticated: ephemerides, receiverReference: nil).fix)
         XCTAssertEqual(dual.mode, .dualFrequencyIonoFree)

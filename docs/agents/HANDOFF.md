@@ -9,6 +9,12 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-24 · Claude Code · iOS, Mac, Windows and Linux: OSNMA from subframes with missing pages
+- **Changed:** `OsnmaLiveVerifier.swift` (iPhone, iPad, Mac) and `OsnmaLiveVerifier.cs` (Windows, Linux) follow the rules of `docs/OSNMA_PROFILE.md`, as Android and the certifier already do.
+- **Verified:** 115 .NET tests (official vectors included), 40 Swift tests (2 skipped), 7 Mac tests, the official vectors in Swift (0 failed), the iOS simulator and Mac builds. The three captures give 31, 51 and 97 tags in the .NET, Swift and certifier tests. New tests in both as on Android.
+- **Not verified:** any device or live receiver; the Windows and Linux apps themselves were not run.
+- **Found, not changed:** `SessionLogWriter.swift` can abort the app. A queued write holds the last reference, `deinit` runs on the log queue and `close()` calls `queue.sync` on that same queue. One of 5 runs of the Swift tests crashed there (`testRecordAndReplayGiveTheSamePosition`); the code is older than this change.
+
 ### 2026-12-24 · Claude Code · Certifier: OSNMA from subframes with missing pages
 - **Changed:** `trisat_web/osnma_verifier.py` follows the same rules as Android (entry below, `docs/OSNMA_PROFILE.md`), page-order check included. The rule for a green fix (a tag within 300 s) is unchanged. `tools/field_report.py` says that needing 15 of 15 pages applies up to app version 2.7.4.
 - **Verified:** the certifier tests, 5 of them new; the official vectors give the same counts. The committed and the new verifier side by side on the field logs: same keys and tags as Android on each phone log compared, no tag lost, none twice, no new failure. Green fixes on 2026-12-24 at 13:58: S22 877 to 1120, Pixel 6 315 to 362; iPad on 2026-12-11: 10 to 74. No other log changed.

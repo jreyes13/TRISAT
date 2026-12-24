@@ -43,6 +43,22 @@ enum Fixtures {
         return verifier
     }
 
+    /// The six ephemerides of that capture with the issues of data the shared position cases were calculated with (IODNAV
+    /// in make_pvt_cases.py). At the end of the capture the verifier has authenticated a newer one of E15.
+    static func slowMacEphemerides() throws -> [Int: AuthenticatedEphemeris] {
+        let issues = [5: 56, 13: 56, 15: 50, 21: 56, 27: 56, 34: 56]
+        let verifier = OsnmaLiveVerifier()
+        verifier.applyTrustAnchors(try anchors())
+        var result: [Int: AuthenticatedEphemeris] = [:]
+        for p in try phoneCapture(slowMac) {
+            verifier.ingest(page: p.page, receivedAt: p.at)
+            for (svid, a) in verifier.currentAuthenticatedEphemerides() where a.ephemeris.iodNav == issues[svid] { result[svid] = a }
+        }
+        XCTAssertEqual(Set(result.keys), Set(issues.keys))
+        XCTAssertEqual(verifier.currentAuthenticatedEphemerides()[15]?.ephemeris.iodNav, 56)
+        return result
+    }
+
     static func temporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("trisat-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

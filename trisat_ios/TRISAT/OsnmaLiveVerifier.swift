@@ -15,6 +15,9 @@ import CryptoKit
 //   6. Verifies ADKD=12 (slow MAC) tags of subframe S, over the same data as ADKD=0, with the key disclosed
 //      ten subframes later (S+330). That key is still secret long after the data was broadcast, so a replay of
 //      the signal delayed by up to about five minutes cannot forge these tags.
+//   7. Uses subframes with missing pages (docs/OSNMA_PROFILE.md, "Incomplete subframes"): a TESLA key put together
+//      with pages of several satellites counts only if it hashes to the verified chain, and a tag that does not
+//      match in such a subframe is inconclusive, never an alarm.
 //
 // Not implemented: MACSEQ/MAC look-up table checks, CMAC-AES, DSM-PKR.
 // Without a verified KROOT, tags are only checked for HMAC consistency and are never reported as authenticated.
@@ -175,6 +178,15 @@ struct OsnmaLiveSummary {
 final class OsnmaLiveVerifier {
     static let subframeSeconds: Int64 = 30
     private static let mackBits = 480
+    private static let pagesPerSubframe = 15
+    private static let mackPageBits = 32
+    /// An incomplete subframe is used this long after its end, so its last pages can still arrive.
+    private static let incompleteSettleSeconds: Int64 = 4
+    /// Page slots of the E1-B words in the 30 s subframe (Galileo OS SIS ICD, nominal I/NAV layout). WT0, WT5 and WT6
+    /// carry their own time.
+    private static let nominalSlots: [Int: [Int]] = [
+        1: [10], 2: [0], 3: [11], 4: [1], 7: [3], 8: [4], 9: [3], 10: [4], 16: [7, 14], 17: [5], 18: [5], 19: [6], 20: [6],
+    ]
     private static let authenticationValidity: TimeInterval = 300
     /// A satellite counts as receiving OSNMA while its last OSNMA field is newer than this.
     static let signalTimeout: TimeInterval = 30
@@ -211,6 +223,9 @@ final class OsnmaLiveVerifier {
     private var latestNmaHeader: OsnmaNmaHeader?
     private var lastVerifiedKeyStart: Int64?
     private var lastVerifiedKey: [UInt8]?
+    /// Last key put together from several satellites that did not verify, not to hash it again with every page.
+    private var lastUnusableKey: [UInt8]?
+    private var latestPageStart: Int64?
 
     // Broadcast (unverified) DSM-KROOT parameters for the consistency check only
     private var bcastKeySizeBits = 128
@@ -227,6 +242,9 @@ final class OsnmaLiveVerifier {
         let start: Int64
         var pages: [ParsedGalileoINavPage?] = Array(repeating: nil, count: 15)
         var processed = false
+        /// Its tags were taken although pages are missing.
+        var incompleteProcessed = false
+        private var inTime = [Bool](repeating: false, count: 15)
         /// Its DSM-KROOT bytes were taken (when it completed, or once the satellite moved on to a later subframe).
         var dsmCollected = false
         /// Page slots that received two different pages, the later one without a time word: one of them was
@@ -236,14 +254,23 @@ final class OsnmaLiveVerifier {
         init(svid: Int, start: Int64) { self.svid = svid; self.start = start }
         var isComplete: Bool { receivedCount == 15 }
         /// `placedByTimeWord`: the page's own GST gave its position, so it is certainly in the right slot.
-        func set(_ index: Int, _ page: ParsedGalileoINavPage, placedByTimeWord: Bool) {
+        func set(_ index: Int, _ page: ParsedGalileoINavPage, placedByTimeWord: Bool, inTime timely: Bool) {
             if let old = pages[index] {
                 if placedByTimeWord { conflicted.remove(index) } else if old != page { conflicted.insert(index) }
             } else {
                 receivedCount += 1
             }
             pages[index] = page
+            inTime[index] = timely
         }
+        /// The 5 OSNMA bytes of a slot whose content is certain, or nil.
+        func osnma(_ index: Int) -> [UInt8]? {
+            guard !conflicted.contains(index), let hex = pages[index]?.osnma40Hex,
+                  let bytes = OsnmaHex.decode(hex), bytes.count == 5 else { return nil }
+            return bytes
+        }
+        /// The 32 MACK bits of a slot that is certain and arrived in time, or nil.
+        func timelyMack(_ index: Int) -> [UInt8]? { inTime[index] ? osnma(index).map { Array($0[1...]) } : nil }
     }
 
     private struct MackTag { let index: Int; let tag: UInt64; let prnD: Int; let adkd: Int; let cop: Int }
@@ -273,17 +300,24 @@ final class OsnmaLiveVerifier {
         let prnA: Int
         let subframeStart: Int64
         let nmas: Int
-        let tag0: UInt64
+        /// Nil when its pages did not arrive.
+        let tag0: UInt64?
         let cop0: Int
         let tags: [MackTag]
         let timeOk: Bool
+        /// Some of its pages are missing: a mismatch is not evidence of tampering.
+        let incomplete: Bool
+        /// CTR of the tags already verified.
+        var authenticatedTags = Set<Int>()
         var authenticationDone = false
         var consistencyDone = false
         var slowAuthenticationDone = false
         var slowConsistencyDone = false
-        init(prnA: Int, subframeStart: Int64, nmas: Int, tag0: UInt64, cop0: Int, tags: [MackTag], timeOk: Bool) {
+        init(prnA: Int, subframeStart: Int64, nmas: Int, tag0: UInt64?, cop0: Int, tags: [MackTag], timeOk: Bool,
+             incomplete: Bool = false) {
             self.prnA = prnA; self.subframeStart = subframeStart; self.nmas = nmas
             self.tag0 = tag0; self.cop0 = cop0; self.tags = tags; self.timeOk = timeOk
+            self.incomplete = incomplete
         }
     }
 
@@ -368,6 +402,8 @@ final class OsnmaLiveVerifier {
         inconsistentUnauthenticatedTags = 0
         lastVerifiedKeyStart = nil
         lastVerifiedKey = nil
+        lastUnusableKey = nil
+        latestPageStart = nil
         arrivalToGstOffsetSeconds = nil
         nextDsmKroot = nil
         latestSubframeStart = nil
@@ -467,6 +503,10 @@ final class OsnmaLiveVerifier {
 
         let sfStart = pageStart - Self.mod(pageStart, Self.subframeSeconds)
         let pageIdx = Int(Self.mod(pageStart, Self.subframeSeconds) / 2)
+        // A page delivered late could fill the slot of a lost one, and its OSNMA bits would then look like tampering
+        let placedByTimeWord = page.decodedGst != nil || page.decodedTowOnly != nil
+        if !placedByTimeWord, let slots = Self.nominalSlots[page.wordType], !slots.contains(pageIdx) { return pageStart }
+
         let key = SubframeKey(svid: page.svid, start: sfStart)
         let buf: SubframeBuffer
         if let existing = subframes[key] {
@@ -475,7 +515,8 @@ final class OsnmaLiveVerifier {
             buf = SubframeBuffer(svid: page.svid, start: sfStart)
             subframes[key] = buf
         }
-        buf.set(pageIdx, page, placedByTimeWord: page.decodedGst != nil || page.decodedTowOnly != nil)
+        // The time rule of a whole subframe for one page: never looser, since the page ends before its subframe does
+        buf.set(pageIdx, page, placedByTimeWord: placedByTimeWord, inTime: isSubframeTimeAcceptable(pageStart + 2, receivedAt))
         if pageIdx == 0, let osnma = OsnmaHex.decode(page.osnma40Hex), osnma.count == 5 {
             latestNmaHeader = OsnmaNmaHeader(rawByte: osnma[0])
         }
@@ -498,6 +539,16 @@ final class OsnmaLiveVerifier {
             assembledSubframes += 1
             processCompletedSubframe(buf, receivedAt)
         }
+        if latestPageStart.map({ pageStart > $0 }) ?? true {
+            latestPageStart = pageStart
+            let settled = pageStart - Self.subframeSeconds - Self.incompleteSettleSeconds
+            for other in subframes.values.filter({ $0.start <= settled && !$0.incompleteProcessed && !$0.isComplete })
+                .sorted(by: { ($0.start, $0.svid) < ($1.start, $1.svid) }) {
+                other.incompleteProcessed = true
+                processIncompleteSubframe(other, receivedAt)
+            }
+        }
+        if !buf.processed { tryAssembledKey(sfStart, newPage: pageIdx, receivedAt) }
         prune(sfStart)
         return pageStart
     }
@@ -625,26 +676,35 @@ final class OsnmaLiveVerifier {
         if nmaHeader.nmas == .dontUse { discardAuthentication(now) }
         if nmaHeader.nmas == .dontUse || nmaHeader.nmas == .reserved { return }
 
-        let lt = hasVerifiedKroot ? tagSizeBits : bcastTagSizeBits
-        let lk = hasVerifiedKroot ? keySizeBits : bcastKeySizeBits
-        guard let parsed = Self.parseMack(mack, lt, lk) else { return }
+        guard let layout = mackLayout else { return }
+        var disclosed = [UInt8](repeating: 0, count: layout.lk / 8)
+        OsnmaBits.copy(mack, layout.nt * (layout.lt + 16), &disclosed, 0, layout.lk)
+        if disclosed.allSatisfy({ $0 == 0 }) { return }
+        let parsed = Self.parseMack(mack, layout.nt, layout.lt) { _ in true }
 
         let s = sf.start
         var keys = disclosedKeys[s] ?? []
-        if !keys.contains(parsed.key) { keys.append(parsed.key) }
+        if !keys.contains(disclosed) { keys.append(disclosed) }
         disclosedKeys[s] = keys
 
         // Loose time synchronisation (OSNMA SIS ICD v1.1 Section 6.6)
         let timeOk = isSubframeTimeAcceptable(s + Self.subframeSeconds, now)
         if hasVerifiedKroot && timeOk && verifiedKeys[s] == nil {
-            _ = tryVerifyDisclosedKey(s, parsed.key, now)
+            _ = tryVerifyDisclosedKey(s, disclosed, now)
         }
 
+        let entry = PendingTags(prnA: sf.svid, subframeStart: s, nmas: nmaHeader.nmas.rawValue,
+                                tag0: parsed.tag0, cop0: parsed.cop0, tags: parsed.tags, timeOk: timeOk)
         var list = pendingTags[s] ?? []
-        list.append(PendingTags(prnA: sf.svid, subframeStart: s, nmas: nmaHeader.nmas.rawValue,
-                                tag0: parsed.tag0, cop0: parsed.cop0, tags: parsed.tags, timeOk: timeOk))
+        // A late page can complete a subframe already used as incomplete: its verified tags are not counted twice
+        if let i = list.firstIndex(where: { $0.prnA == sf.svid }) { entry.authenticatedTags = list.remove(at: i).authenticatedTags }
+        list.append(entry)
         pendingTags[s] = list
+        processPendingTagsAround(s, now)
+    }
 
+    /// Tags that wait for the key disclosed in `s` (ADKD 0/4 and ADKD 12), and those sent in it.
+    private func processPendingTagsAround(_ s: Int64, _ now: Date) {
         processPendingTags(s - Self.subframeSeconds, now)
         processPendingTags(s, now)
         processPendingTags(s - Self.slowMacKeyDelaySeconds, now)
@@ -672,27 +732,85 @@ final class OsnmaLiveVerifier {
         _ = tryVerifyAndActivateDsmKroot(assembled, now)
     }
 
-    private static func parseMack(_ mack: [UInt8], _ lt: Int, _ lk: Int) -> (tag0: UInt64, cop0: Int, tags: [MackTag], key: [UInt8])? {
+    /// Number of tags, tag bits and key bits: from the verified KROOT, or from the broadcast one before that.
+    private var mackLayout: (nt: Int, lt: Int, lk: Int)? {
+        let lt = hasVerifiedKroot ? tagSizeBits : bcastTagSizeBits
+        let lk = hasVerifiedKroot ? keySizeBits : bcastKeySizeBits
         guard lt > 0, lt <= 64, lk > 0, lk % 8 == 0 else { return nil }
-        // MACK = Tag0 (lt) | MACSEQ (12) | COP (4) | (nt-1) x [Tag (lt) | PRN_D (8) | ADKD (4) | COP (4)] | Key (lk) | pad
-        let nt = (mackBits - lk) / (lt + 16)
-        guard nt >= 1 else { return nil }
-        let tag0 = OsnmaBits.read(mack, 0, lt)
-        let cop0 = Int(OsnmaBits.read(mack, lt + 12, 4))
-        var off = lt + 16
-        var tags: [MackTag] = []
-        for i in 1..<max(nt, 1) {
-            let tag = OsnmaBits.read(mack, off, lt)
-            let info = Int(OsnmaBits.read(mack, off + lt, 16))
-            tags.append(MackTag(index: i, tag: tag, prnD: (info >> 8) & 0xFF, adkd: (info >> 4) & 0x0F,
-                                cop: info & 0x0F))
-            off += lt + 16
+        let nt = (Self.mackBits - lk) / (lt + 16)
+        return nt >= 1 && nt * (lt + 16) + lk <= Self.mackBits ? (nt, lt, lk) : nil
+    }
+
+    /// MACK = Tag0 (lt) | MACSEQ (12) | COP (4) | (nt-1) x [Tag (lt) | PRN_D (8) | ADKD (4) | COP (4)] | Key (lk) | pad.
+    /// `has` says whether the pages of the tag with that index arrived.
+    private static func parseMack(_ mack: [UInt8], _ nt: Int, _ lt: Int, has: (Int) -> Bool) -> (tag0: UInt64?, cop0: Int, tags: [MackTag]) {
+        let tags = (0..<nt).dropFirst().filter(has).map { i -> MackTag in
+            let info = Int(OsnmaBits.read(mack, i * (lt + 16) + lt, 16))
+            return MackTag(index: i, tag: OsnmaBits.read(mack, i * (lt + 16), lt), prnD: (info >> 8) & 0xFF,
+                           adkd: (info >> 4) & 0x0F, cop: info & 0x0F)
         }
-        guard off + lk <= mackBits else { return nil }
-        var key = [UInt8](repeating: 0, count: lk / 8)
-        OsnmaBits.copy(mack, off, &key, 0, lk)
-        if key.allSatisfy({ $0 == 0 }) { return nil }
-        return (tag0, cop0, tags, key)
+        return (has(0) ? OsnmaBits.read(mack, 0, lt) : nil, Int(OsnmaBits.read(mack, lt + 12, 4)), tags)
+    }
+
+    // MARK: Subframes with missing pages
+
+    /// The different NMA statuses received in a subframe, from any satellite.
+    private func statuses(in sfStart: Int64) -> Set<OsnmaNmasStatus> {
+        Set(subframes.values.filter { $0.start == sfStart }.compactMap { $0.osnma(0).map { OsnmaNmaHeader(rawByte: $0[0]).nmas } })
+    }
+
+    private static func allowMack(_ statuses: Set<OsnmaNmasStatus>) -> Bool {
+        !statuses.isEmpty && !statuses.contains(.dontUse) && !statuses.contains(.reserved)
+    }
+
+    /// Every satellite discloses the same key in a subframe, so its pieces can come from different ones (the most
+    /// repeated value of each page). Used only if it hashes to the verified chain; otherwise nothing is reported, since
+    /// a piece in the wrong slot gives a wrong key without any tampering.
+    /// `newPage`: page slot that has just arrived; nothing to do if it carries no part of the key.
+    private func tryAssembledKey(_ sfStart: Int64, newPage: Int?, _ now: Date) {
+        guard hasVerifiedKroot, verifiedKeys[sfStart] == nil, let layout = mackLayout else { return }
+        let keyFrom = layout.nt * (layout.lt + 16)
+        let keyPages = (keyFrom / Self.mackPageBits)...((keyFrom + layout.lk - 1) / Self.mackPageBits)
+        if let newPage, !keyPages.contains(newPage) { return }
+        // The OSNMA status must be known, from this subframe or the one before, and allow using the MACK
+        var status = statuses(in: sfStart)
+        if status.isEmpty { status = statuses(in: sfStart - Self.subframeSeconds) }
+        guard Self.allowMack(status) else { return }
+
+        let sources = subframes.values.filter { $0.start == sfStart }
+        var w = OsnmaBitWriter()
+        for i in keyPages {
+            // Only the key bits are compared: the rest of the first and last page is different on each satellite
+            let from = max(keyFrom - i * Self.mackPageBits, 0)
+            let length = min(keyFrom + layout.lk - i * Self.mackPageBits, Self.mackPageBits) - from
+            var pieces: [UInt64: Int] = [:]
+            for mack in sources.compactMap({ $0.timelyMack(i) }) { pieces[OsnmaBits.read(mack, from, length), default: 0] += 1 }
+            guard let piece = pieces.max(by: { $0.value < $1.value })?.key else { return }
+            w.write(piece, length)
+        }
+        if w.bytes == lastUnusableKey { return }
+        if tryVerifyDisclosedKey(sfStart, w.bytes, now, assembled: true) {
+            processPendingTagsAround(sfStart, now)
+        } else {
+            lastUnusableKey = w.bytes
+        }
+    }
+
+    /// Queues the tags of a subframe with missing pages: those whose own pages arrived in time.
+    private func processIncompleteSubframe(_ sf: SubframeBuffer, _ now: Date) {
+        let status = sf.osnma(0).map { [OsnmaNmaHeader(rawByte: $0[0]).nmas] } ?? statuses(in: sf.start)
+        guard status.count == 1, let nmas = status.first, Self.allowMack(status), let layout = mackLayout else { return }
+        let pages = (0..<Self.pagesPerSubframe).map { sf.timelyMack($0) }
+        let mack = pages.flatMap { $0 ?? [0, 0, 0, 0] }
+        let parsed = Self.parseMack(mack, layout.nt, layout.lt) { tag in
+            let first = tag * (layout.lt + 16)
+            return (first / Self.mackPageBits...(first + layout.lt + 15) / Self.mackPageBits).allSatisfy { pages[$0] != nil }
+        }
+        if parsed.tag0 == nil && parsed.tags.isEmpty { return }
+        pendingTags[sf.start, default: []].append(PendingTags(
+            prnA: sf.svid, subframeStart: sf.start, nmas: nmas.rawValue, tag0: parsed.tag0, cop0: parsed.cop0,
+            tags: parsed.tags, timeOk: true, incomplete: true))
+        processPendingTags(sf.start, now)
     }
 
     // MARK: TESLA chain
@@ -707,7 +825,8 @@ final class OsnmaLiveVerifier {
         return Array(Array(SHA256.hash(data: input)).prefix(keyBytes))
     }
 
-    private func tryVerifyDisclosedKey(_ keyStart: Int64, _ key: [UInt8], _ now: Date) -> Bool {
+    /// `assembled`: put together from several satellites, so a mismatch is not evidence against the signal.
+    private func tryVerifyDisclosedKey(_ keyStart: Int64, _ key: [UInt8], _ now: Date, assembled: Bool = false) -> Bool {
         guard hasVerifiedKroot, !kroot.isEmpty, !alpha.isEmpty else { return false }
         let keyBytes = keySizeBits / 8
         var ok = false
@@ -735,6 +854,7 @@ final class OsnmaLiveVerifier {
             }
         }
 
+        if !ok && assembled { return false }
         let keyHex = OsnmaHex.encode(key)
         if !ok {
             rejectedTeslaKeys += 1
@@ -767,6 +887,8 @@ final class OsnmaLiveVerifier {
                 break
             }
         }
+        lastUnusableKey = nil
+        for s in Set(subframes.keys.map(\.start)).filter({ $0 >= krootGst }).sorted() { tryAssembledKey(s, newPage: nil, now) }
         for s in pendingTags.keys.sorted() {
             processPendingTags(s, now)
         }
@@ -791,7 +913,7 @@ final class OsnmaLiveVerifier {
                 if let vk = verifiedKey, entry.timeOk, !authDone, macFunction == 0 {
                     if slow { entry.slowAuthenticationDone = true } else { entry.authenticationDone = true }
                     verifyTags(entry, vk, tagSizeBits, authenticated: true, slow: slow, now)
-                } else if verifiedKey == nil, let bk = broadcastKey, !consDone, bcastMacFunction == 0 {
+                } else if verifiedKey == nil, let bk = broadcastKey, !consDone, !entry.incomplete, bcastMacFunction == 0 {
                     if slow { entry.slowConsistencyDone = true } else { entry.consistencyDone = true }
                     verifyTags(entry, bk, bcastTagSizeBits, authenticated: false, slow: slow, now)
                 }
@@ -807,7 +929,9 @@ final class OsnmaLiveVerifier {
             return
         }
         // Tag0 authenticates the transmitting satellite's own ADKD=0 data (CTR = 1)
-        verifyOneTag(entry, key, lt, entry.tag0, prnD: entry.prnA, adkd: 0, cop: entry.cop0, ctr: 1, isTag0: true, authenticated: authenticated, now)
+        if let tag0 = entry.tag0 {
+            verifyOneTag(entry, key, lt, tag0, prnD: entry.prnA, adkd: 0, cop: entry.cop0, ctr: 1, isTag0: true, authenticated: authenticated, now)
+        }
         for t in entry.tags where t.adkd == 0 || t.adkd == 4 {
             // Reserved ADKD values are ignored
             verifyOneTag(entry, key, lt, t.tag, prnD: t.prnD, adkd: t.adkd, cop: t.cop, ctr: t.index + 1, isTag0: false, authenticated: authenticated, now)
@@ -816,7 +940,7 @@ final class OsnmaLiveVerifier {
 
     private func verifyOneTag(_ entry: PendingTags, _ key: [UInt8], _ lt: Int, _ expectedTag: UInt64,
                               prnD: Int, adkd: Int, cop: Int, ctr: Int, isTag0: Bool, authenticated: Bool, _ now: Date) {
-        guard (1...36).contains(prnD) else { return }
+        guard (1...36).contains(prnD), !(authenticated && entry.authenticatedTags.contains(ctr)) else { return }
 
         // m = [PRN_D (8)] || PRN_A (8) || GST_SF (32) || CTR (8) || NMAS (2) || NavData || zero padding
         var w = OsnmaBitWriter()
@@ -857,6 +981,7 @@ final class OsnmaLiveVerifier {
         let tracker = trackerFor(prnD)
         if match {
             verifiedTags += 1
+            entry.authenticatedTags.insert(ctr)
             if adkd == 12 {
                 verifiedSlowMacTags += 1
                 tracker.lastSlowMac = now
@@ -867,14 +992,15 @@ final class OsnmaLiveVerifier {
             }
             record(.tagAuthenticated, "Tag AUTHENTICATED · \(label)", now)
             if adkd == 0 { storeAuthenticatedEphemeris(prnD, entry.subframeStart, now) }
-        } else if fresh {
+        } else if fresh && !entry.incomplete {
             failedTags += 1
             tracker.failedTags += 1
             record(.tagFailed, "Tag FAILED (possible tampering) · \(label)", now)
         } else {
-            // The navigation data copy is older than the tag's subframe: a mismatch may just be a data update
+            // Navigation data older than the tag's subframe can just be a data update; with missing pages, a page may be
+            // in the wrong slot. Neither is evidence of tampering.
             inconclusiveTags += 1
-            record(.tagInconclusive, "Tag inconclusive (navigation data older than the tag's subframe) · \(label)", now)
+            record(.tagInconclusive, "Tag inconclusive (\(fresh ? "subframe with missing pages" : "navigation data older than the tag's subframe")) · \(label)", now)
         }
     }
 

@@ -29,14 +29,14 @@ today, which is listed below. The official test vectors were run on 2026-12-21 (
 | ADKD 0 (ephemeris, clock, status) and ADKD 4 (GST-UTC, GST-GPS) | Verified with the key disclosed in the next subframe | Only an ADKD 0 tag marks an ephemeris as authenticated |
 | ADKD 12 (slow MAC) | Verified with the key disclosed 10 subframes (330 s) later | Delay protection only. It never marks a satellite as authenticated |
 | Tag0 and cross-authentication (PRN_D ≠ PRN_A) | Yes | |
-| Subframes with missing pages | Android and certifier, since 2026-12-24 | See "Incomplete subframes". The other verifiers use the MACK of a satellite only when its 15 pages arrived |
+| Subframes with missing pages | Yes, since 2026-12-24 | See "Incomplete subframes" |
 | NMA status | `Test` and `Operational` are processed and the status is shown. `Don't use` discards earlier authentications | It counts once a KROOT signed for it verifies, or when the same header is in two settled subframes in a row (phones lose pages, so complete subframes can be rare). A single subframe is not enough. Reserved: the MACK is ignored |
 | Chain renewal | The KROOT of the next chain is kept until that chain is in force, and the chain changes at that subframe | |
 | Time | GST from the in-band words WT0/WT5/WT6. TESLA keys are rejected if the device clock is more than 30 s off | |
 
-## Incomplete subframes (Android and certifier)
+## Incomplete subframes
 
-Phones lose pages, and one lost page used to discard the key and the tags of that satellite for 30 s. Android and the certifier also use what
+Phones lose pages, and one lost page used to discard the key and the tags of that satellite for 30 s. Every verifier also uses what
 did arrive, under these rules:
 
 - **Key:** every satellite discloses the same key in a subframe, so its pieces may come from several. It counts only if it
