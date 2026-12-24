@@ -15,6 +15,8 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 - **Not verified:** the new speedometer with a position on a phone. On the S22 (updated from 2.6.2) it starts and shows the new Home, without satellites at that moment. On the Pixel 6 (updated from 2.7.3) it starts and keeps its logs; the screen was locked, so the Home was not seen.
 - **Field logs of 2026-12-24 (each phone's own chip):** Pixel 6 with 2.7.3, 510 authenticated fixes, the first in its logs; S22, 1465 and 244. In the second session (16:36) the S22 got fixes and the Pixel 6 verified no ephemeris: open.
 - **Follow-ups:** the maintainer signs and uploads the bundle (code 14, instead of 13).
+- **Video:** `trisat-promo-en.mp4` (not committed) made again with the 2.7.4 Home in its two Home scenes; same voice and length. The satellites in them are a replay, the altitude and speed a test location of the emulator, and the label says both.
+- **Store screenshots:** `screenshot-1-home.jpg` made again with 2.7.4 (replay, authenticated) and `screenshot-5-home-map.jpg` added.
 - **Deployed 2026-12-24** at the maintainer's request: `TRISAT-v2.7.4-debug.apk`, `trisat-latest.apk` and `release-info.json` (backup `-20261224d`); live hashes checked.
 
 ### 2026-12-24 · Claude Code · Android 2.7.3: Home without repeated values

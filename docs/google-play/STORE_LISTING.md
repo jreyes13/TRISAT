@@ -35,9 +35,10 @@ Draft texts for the maintainer to paste into Play Console. Nothing here has been
 > No accounts, no ads, no analytics. TRISAT is an independent project, not an official app of any public body.
 > Map data © OpenStreetMap contributors.
 
-**Category:** Tools. **Images** in [`images/`](images/): icon, feature graphic and four phone screenshots (1080 × 1920) of v2.7.0 on
-the emulator. No real position appears: the map is the centre of Madrid, the capture of *Home* is a replay and says so,
-and those of *Signal* and *Security* are marked *PREDICTED* and *SIMULATED*.
+**Category:** Tools. **Images** in [`images/`](images/): icon, feature graphic and five phone screenshots (1080 × 1920) on the
+emulator: *Home* open, *Navigate*, *Signal*, *Security* and *Home* with the map. The two of *Home* are of v2.7.4, the
+others of v2.7.0, whose screens have not changed. No real position appears: the location is a test one in the centre of
+Madrid, the OSNMA result of *Home* is a replay and says so, and those of *Signal* and *Security* are marked *PREDICTED* and *SIMULATED*.
 
 ## Data safety form
 
