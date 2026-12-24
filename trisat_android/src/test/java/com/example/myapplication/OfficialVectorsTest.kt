@@ -20,11 +20,11 @@ import java.util.Locale
 
 /**
  * The official OSNMA test vectors (Receiver Guidelines v1.3, Annex B; audit F19). They belong to EUSPA/GSC and are not
- * in the repository: without docs/EUSPA/test_vectors the test is skipped. Their keys are test keys, loaded here only.
+ * in the repository: without cert/test_vectors the test is skipped. Their keys are test keys, loaded here only.
  * The same cases and limits as trisat_web/tests/test_official_vectors.py.
  */
 class OfficialVectorsTest {
-    private val root = listOf("../docs/EUSPA/test_vectors", "docs/EUSPA/test_vectors").map(::File).firstOrNull { it.isDirectory }
+    private val root = listOf("../cert/test_vectors", "cert/test_vectors").map(::File).firstOrNull { it.isDirectory }
 
     /** [silent]: seconds from the start in which the status is "Don't use" (or OSNMA is off). */
     private class Case(val folder: String, val tree: Int, val pkid: Int, val keys: Int, val tags: Int, val silent: IntRange? = null, val nextPkid: Int? = null)
@@ -51,7 +51,7 @@ class OfficialVectorsTest {
 
     @Test
     fun officialVectors_verifyWithoutFailures() {
-        assumeTrue("official vectors not in docs/EUSPA/test_vectors", root != null)
+        assumeTrue("official vectors not in cert/test_vectors", root != null)
         cases.parallelStream().forEach { run(it) }
     }
 
@@ -61,7 +61,7 @@ class OfficialVectorsTest {
      */
     @Test
     fun p521Key_isRefused() {
-        assumeTrue("official vectors not in docs/EUSPA/test_vectors", root != null)
+        assumeTrue("official vectors not in cert/test_vectors", root != null)
         val error = assertThrows(EuspaKeyException::class.java) { anchors(2, 9) }
         assertTrue(error.message, error.message!!.contains("P-256"))
     }

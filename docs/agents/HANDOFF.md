@@ -9,6 +9,12 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-24 · Claude Code · Production key checked up to the root (F20), and the official vectors in `cert/`
+- **Checked:** the GSC files for PKID 2 and `OSNMA ICA-001`, downloaded by the maintainer, with `trisat_web/euspa_material.py`: key and Merkle tree proved up to the root, not revoked, and identical to the XML files in the repository and on the website. Details in `docs/OSNMA_PROFILE.md`. No trust anchor changed.
+- **Changed:** the maintainer keeps `test_vectors` and `production_keys` in `cert/` (git-ignored) instead of `docs/EUSPA/`. The tests of the four platforms look there; with the old path they were skipped without an error.
+- **Verified:** the official vectors ran on Android, .NET, Swift and the certifier, 0 failed, none skipped.
+- **Not verified:** the root's fingerprint against a second source.
+
 ### 2026-12-24 · Claude Code · iOS and Mac: releasing the session log no longer aborts the app
 - **Changed:** `SessionLogWriter.swift`. `deinit` closes the file directly instead of through `queue.sync`, which aborted when a queued write held the last reference. Queued writes now keep the writer alive: with the weak reference, the lines still queued at the end were lost.
 - **Verified:** new `trisat_ios/Tests/SessionLogWriterTests.swift` (300 logs released with lines queued): crashes with the earlier code, passes now with every line and one closing line in each file. The 41 iOS tests (2 skipped) 12 times in a row, the 7 Mac tests, and the iOS simulator and Mac builds.

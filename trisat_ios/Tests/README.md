@@ -14,7 +14,7 @@ swift test --package-path trisat_ios --skip testOfficialVectors
 | `OsnmaTests.swift` | The shared captures (`testdata/osnma`), "Don't use", and the official vectors |
 | `SessionTests.swift` | Transport checks, session logs, clock lines, and a session recorded and replayed by the app's own view model |
 
-The official vectors (`docs/EUSPA/test_vectors`, not in the repository) are slow in a debug build. In release:
+The official vectors (`cert/test_vectors`, not in the repository) are slow in a debug build. In release:
 
 ```bash
 swift test -c release -Xswiftc -enable-testing --package-path trisat_ios --filter "testOfficialVectors|testP521"

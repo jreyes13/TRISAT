@@ -1,6 +1,6 @@
 """The official OSNMA test vectors (Receiver Guidelines v1.3, Annex B) through the web certifier's verifier (audit F19).
 
-The vectors belong to EUSPA/GSC and are not in the repository: put them in docs/EUSPA/test_vectors (git-ignored). The
+The vectors belong to EUSPA/GSC and are not in the repository: put them in cert/test_vectors (git-ignored). The
 tests are skipped without them. Their keys are test keys: they are loaded here only, never as production anchors.
 
     cd trisat_web && .venv/bin/python -m unittest tests.test_official_vectors -v
@@ -20,7 +20,7 @@ sys.path.insert(0, str(WEB_DIR))
 
 import osnma_verifier as ov  # noqa: E402
 
-VECTORS = WEB_DIR.parent / "docs" / "EUSPA" / "test_vectors"
+VECTORS = WEB_DIR.parent / "cert" / "test_vectors"
 PAGE_HEX = 60  # 240 bits: one 2-second I/NAV page
 
 # (folder, Merkle tree, PKID), expected keys and least tags verified, seconds from the start in which OSNMA is
@@ -85,7 +85,7 @@ def run_vector(case: tuple) -> dict:
     }
 
 
-@unittest.skipUnless((VECTORS / "osnma_test_vectors").is_dir(), "official vectors not in docs/EUSPA/test_vectors")
+@unittest.skipUnless((VECTORS / "osnma_test_vectors").is_dir(), "official vectors not in cert/test_vectors")
 class OfficialVectorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

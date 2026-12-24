@@ -15,7 +15,7 @@ namespace Trisat.Core.Tests;
 
 /// <summary>
 /// The official OSNMA test vectors (Receiver Guidelines v1.3, Annex B; audit F19). They belong to EUSPA/GSC and are not
-/// in the repository: without docs/EUSPA/test_vectors the test only says so. Their keys are test keys, loaded here only.
+/// in the repository: without cert/test_vectors the test only says so. Their keys are test keys, loaded here only.
 /// The same cases and limits as trisat_web/tests/test_official_vectors.py.
 /// </summary>
 public class OfficialVectorsTests(ITestOutputHelper output)
@@ -48,7 +48,7 @@ public class OfficialVectorsTests(ITestOutputHelper output)
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
         {
-            var path = Path.Combine(d.FullName, "docs", "EUSPA", "test_vectors");
+            var path = Path.Combine(d.FullName, "cert", "test_vectors");
             if (Directory.Exists(path))
                 return path;
         }
@@ -60,7 +60,7 @@ public class OfficialVectorsTests(ITestOutputHelper output)
     {
         if (Root() is not { } root)
         {
-            output.WriteLine("NOT RUN: official vectors not in docs/EUSPA/test_vectors");
+            output.WriteLine("NOT RUN: official vectors not in cert/test_vectors");
             return;
         }
         var problems = new ConcurrentBag<string>();
@@ -77,7 +77,7 @@ public class OfficialVectorsTests(ITestOutputHelper output)
     {
         if (Root() is not { } root)
         {
-            output.WriteLine("NOT RUN: official vectors not in docs/EUSPA/test_vectors");
+            output.WriteLine("NOT RUN: official vectors not in cert/test_vectors");
             return;
         }
         var verifier = new OsnmaLiveVerifier(new GstClockService());

@@ -71,7 +71,7 @@ did arrive, under these rules:
 ## Official test vectors
 
 The vectors of the Receiver Guidelines v1.3, Annex B, belong to the GSC and are not in the repository. Put them in
-`docs/EUSPA/test_vectors` (git-ignored); without them these tests are skipped, so CI does not run them. Their keys are
+`cert/test_vectors` (git-ignored); without them these tests are skipped, so CI does not run them. Their keys are
 test keys, loaded in the tests only: never use them as trust anchors.
 
 Run on 2026-12-21 on a Mac with the four verifiers (Kotlin on the JVM, not on a phone). Each vector is one hour:
@@ -102,8 +102,20 @@ implemented", and it is not a conformance claim: MACSEQ, for example, could be w
 The apps pin the official public key and Merkle root, and the XML files match each other. `trisat_web/euspa_material.py`
 checks one step further: that each XML file matches the publisher's certificate or signature for it, that the certificate
 chains to the publisher's root, and that it is not revoked. It only reads and reports. For the **test-phase** files of tree 1
-the whole chain was proved. For the **production** key (PKID 2, 2025-12-10) it has not been: the `.crt`, `.crl` and
-`.p256` files that the GSC publishes with the XML are not in our copy, and neither is the `OSNMA ICA-001` certificate.
-The two authorities above it were downloaded from `pki.euspa.europa.eu` on 2026-12-22 and checked: the root
+the whole chain was proved.
+
+For the **production** key (PKID 2, applicable since 2025-12-10) it was proved on 2026-12-24, with the `.crt`, `.crl` and
+`.p256` files that the maintainer downloaded from the GSC with a registered account:
+
+| File | Proof | Certificate valid | SHA-256 of the XML |
+| :--- | :--- | :--- | :--- |
+| Public key | the certificate holds the same key | 2025-12-09 to 2028-06-10 | `a6fe581c01bc4c825353eae517e21f1595a30b4931944f659586726857cde59a` |
+| Merkle tree | signed with the certificate's key | 2025-12-05 to 2028-06-05 | `ed6092f600058ca382ecac4fa92047bc96500235e3318d617ebf40c4e5b0638f` |
+
+Both certificates chain to `OSNMA ICA-001` (valid until 2029-01-12), the Galileo SCA and the root, and neither is in the
+ICA's revocation list of 2026-11-20. The XML files are byte for byte those in the repository and on the website. The
+trusted key did not change. These files stay out of the repository, in `cert/` (git-ignored).
+
+The two authorities above the ICA were downloaded from `pki.euspa.europa.eu` on 2026-12-22 and checked: the root
 (SHA-256 `63ae2d3ee75a3a8c5d05f68f18dbd67e058282104a4604e7cd962bccb0e933d4`) signs the Galileo SCA, and both current
 revocation lists carry valid signatures. The root's fingerprint has not been compared with a second source.

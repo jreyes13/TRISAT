@@ -1,5 +1,5 @@
 """euspa_material.py: EUSPA key files against their certificates (audit F20), with a throwaway PKI made here and, when
-docs/EUSPA/test_vectors is present, with the real EUSPA test-phase PKI."""
+cert/test_vectors is present, with the real EUSPA test-phase PKI."""
 
 import sys
 import tempfile
@@ -18,7 +18,7 @@ sys.path.insert(0, str(WEB_DIR))
 import euspa_material as em  # noqa: E402
 
 AT = datetime(2026, 6, 1, tzinfo=timezone.utc)
-OFFICIAL = WEB_DIR.parent / "docs" / "EUSPA" / "test_vectors" / "cryptographic_material"
+OFFICIAL = WEB_DIR.parent / "cert" / "test_vectors" / "cryptographic_material"
 
 
 def name(cn):
@@ -110,7 +110,7 @@ class ThrowawayPkiTests(unittest.TestCase):
         self.assertIn("damaged download", self._problems())
 
 
-@unittest.skipUnless(OFFICIAL.is_dir(), "official test material not in docs/EUSPA/test_vectors")
+@unittest.skipUnless(OFFICIAL.is_dir(), "official test material not in cert/test_vectors")
 class TestPhasePkiTests(unittest.TestCase):
     def test_the_test_phase_key_goes_up_to_the_euspa_root(self):
         ca = OFFICIAL / "Merkle_tree_1" / "PublicKey"

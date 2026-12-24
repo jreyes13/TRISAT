@@ -190,7 +190,7 @@ final class OsnmaTests: XCTestCase {
         Case(folder: "oam_step1", tree: 3, pkid: 1, keys: 59, tags: 6_000, silent: 1830...3600),
         Case(folder: "oam_step2", tree: 3, pkid: 1, keys: 0, tags: 0, silent: 0...3600),
     ]
-    private static let vectors = Fixtures.repository.appendingPathComponent("docs/EUSPA/test_vectors")
+    private static let vectors = Fixtures.repository.appendingPathComponent("cert/test_vectors")
 
     private static func anchors(_ tree: Int, _ pkid: Int) throws -> EuspaTrustAnchors {
         func xml(_ kind: String) throws -> Data {
@@ -202,7 +202,7 @@ final class OsnmaTests: XCTestCase {
     }
 
     private func skipWithoutVectors() throws {
-        try XCTSkipUnless(FileManager.default.fileExists(atPath: Self.vectors.path), "official vectors not in docs/EUSPA/test_vectors")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: Self.vectors.path), "official vectors not in cert/test_vectors")
     }
 
     /// Slow in a debug build: run this one with `swift test -c release`, or alone with `--filter`.
