@@ -100,10 +100,10 @@ class GnssTelemetryBridge: ObservableObject {
             bluetoothManager?.connectedPeripheralName = "None"
             bluetoothManager?.nmeaSentences.removeAll()
         }
-        viewModel?.hasExternalHardwareFix = false
-        viewModel?.liveBridgeSatellites.removeAll()
         viewModel?.messages.removeAll()
         viewModel?.selectedMode = 0
+        // Also clears `isSimulatedTelemetry`: what comes next is not simulated
+        viewModel?.resetHardwareTelemetry()
         viewModel?.updateSatellites()
 
         if !quiet {

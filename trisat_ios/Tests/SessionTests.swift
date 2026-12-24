@@ -64,6 +64,45 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(log.contains("[RX] $GNGST,120000.00,1.0,1.0,1.0,0.0,1.0,1.0,9.0"))
     }
 
+    /// The position of one source is never shown as the one of the next. In a replay the log's earlier clock would also
+    /// keep a live position "recent" forever, next to the OSNMA result of the log.
+    func testAPositionDoesNotOutliveItsSource() throws {
+        let vm = try viewModel()
+        let gga = nmea("GNGGA,120000.00,4025.0065,N,00342.2274,W,1,08,0.90,667.0,M,48.0,M,,")
+        vm.selectedMode = 2
+        vm.processIncomingNmea(gga)
+        XCTAssertNotNil(vm.currentFix(now: vm.currentTime))
+        // Real element sets, at a time when they give a full sky
+        vm.tleDownloader.parsedTles = try Fixtures.lines("tle/tle_set.csv").dropFirst().map {
+            let f = $0.components(separatedBy: ",")
+            return TleData(name: f[2], constellation: f[0], line1: f[3], line2: f[4])
+        }
+        let millis = try XCTUnwrap(Double(try Fixtures.lines("tle/tle_cases.csv")[1].components(separatedBy: ",")[1]))
+        let start = Date(timeIntervalSince1970: millis / 1000)
+        XCTAssertFalse(Sgp4OrbitPropagator.propagateToSkyplot(tles: vm.tleDownloader.parsedTles, at: start, observerLocation: vm.currentCoordinate).isEmpty)
+        vm.beginReplay(fileName: "old.log", at: start)
+        XCTAssertNil(vm.navFix)
+        vm.updateSatellites()
+        XCTAssertTrue(vm.displayedSatellites.isEmpty, "a replay never shows a predicted sky")
+        vm.replayNmea(gga, at: vm.currentTime)
+        XCTAssertNotNil(vm.navFix)
+        vm.endReplay()
+        XCTAssertNil(vm.navFix)
+        vm.processIncomingNmea(gga)
+        vm.selectedMode = 1
+        XCTAssertNil(vm.navFix)
+    }
+
+    func testStoppingTheSimulatorEndsTheSimulatedLabel() throws {
+        let vm = try viewModel()
+        let bridge = GnssTelemetryBridge(viewModel: vm)
+        vm.selectedMode = 2
+        vm.isSimulatedTelemetry = true
+        bridge.stopTrisatSdrEngine()
+        XCTAssertEqual(vm.selectedMode, 0)
+        XCTAssertFalse(vm.isSimulatedTelemetry)
+    }
+
     // MARK: Session log
 
     /// Audit F30: two runs in the same second never share a file.

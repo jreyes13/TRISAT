@@ -66,7 +66,13 @@ class GnssViewModel: ObservableObject {
 
     // Mode: 0 = Internal GNSS (Real Location & Satellite Tracking), 1 = External BLE / USB / SDR Bridge, 2 = CelesTrak TLE Orbit Simulation
     @Published var selectedMode: Int = 0 {
-        didSet { if selectedMode != oldValue { clearPrecisionMetrics() } }
+        didSet {
+            guard selectedMode != oldValue else { return }
+            clearPrecisionMetrics()
+            clearNavFix()
+            // A device that does not move may take long to report its place again
+            if selectedMode == 0, let loc = repository.lastLocation { publishDeviceFix(loc) }
+        }
     }
     @Published var timeOffsetHours: Double = 0.0
 
@@ -180,6 +186,27 @@ class GnssViewModel: ObservableObject {
     private func publishNavFix(_ fix: NavFix) {
         navFix = fix
         navigation.onFix(fix, trust: positionTrust(now: currentTime), authFix: authenticatedFix, now: currentTime)
+    }
+
+    private func publishDeviceFix(_ loc: CLLocation) {
+        // CoreLocation: altitude is above mean sea level, ellipsoidalAltitude above WGS-84
+        let hasAlt = loc.verticalAccuracy >= 0
+        publishNavFix(NavFix(
+            time: loc.timestamp, latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude,
+            mslAltitudeM: hasAlt ? loc.altitude : nil,
+            ellipsoidAltitudeM: hasAlt ? loc.ellipsoidalAltitude : nil,
+            speedMps: loc.speed >= 0 ? loc.speed : nil,
+            courseDeg: loc.course >= 0 ? loc.course : nil,
+            horizontalAccuracyM: loc.horizontalAccuracy >= 0 ? loc.horizontalAccuracy : nil,
+            verticalAccuracyM: hasAlt ? loc.verticalAccuracy : nil,
+            satellitesInFix: nil, sourceLabel: "Device location", isSimulated: false))
+    }
+
+    /// Forgets the position of the previous source, so it is not taken for one of the next: a replayed log has an earlier
+    /// clock, for which a live position never gets old.
+    private func clearNavFix() {
+        navFix = nil
+        lastRmc = nil
     }
 
     // MARK: Session log replay state
@@ -490,6 +517,8 @@ class GnssViewModel: ObservableObject {
             // Mode 2: UDP Telemetry / In-Device Simulator
             if !liveBridgeSatellites.isEmpty {
                 baseSats = liveBridgeSatellites
+            } else if isReplayActive {
+                baseSats = [] // the log has none now: a predicted sky would pass for a replayed one
             } else {
                 baseSats = Sgp4OrbitPropagator.propagateToSkyplot(
                     tles: tleDownloader.parsedTles,
@@ -690,17 +719,7 @@ class GnssViewModel: ObservableObject {
                 self.locationText = String(format: "%.6f° %@, %.6f° %@", abs(lat), latDir, abs(lon), lonDir)
                 self.accuracyText = String(format: "Acc: ±%.1f m | Alt: %.1f m (Live Location)", loc.horizontalAccuracy, loc.altitude)
                 if self.selectedMode == 0 {
-                    // CoreLocation: altitude is above mean sea level, ellipsoidalAltitude above WGS-84
-                    let hasAlt = loc.verticalAccuracy >= 0
-                    self.publishNavFix(NavFix(
-                        time: loc.timestamp, latitude: lat, longitude: lon,
-                        mslAltitudeM: hasAlt ? loc.altitude : nil,
-                        ellipsoidAltitudeM: hasAlt ? loc.ellipsoidalAltitude : nil,
-                        speedMps: loc.speed >= 0 ? loc.speed : nil,
-                        courseDeg: loc.course >= 0 ? loc.course : nil,
-                        horizontalAccuracyM: loc.horizontalAccuracy >= 0 ? loc.horizontalAccuracy : nil,
-                        verticalAccuracyM: hasAlt ? loc.verticalAccuracy : nil,
-                        satellitesInFix: nil, sourceLabel: "Device location", isSimulated: false))
+                    self.publishDeviceFix(loc)
                 }
                 self.updateSatellites()
             }
@@ -1345,6 +1364,7 @@ extension GnssViewModel {
         firstAdmissibleFixAt = nil
         firstOsnmaPageAt = nil
         lastOsnmaPageAt = nil
+        clearNavFix()
         lastReceiverFixAt = nil
         receiverGalileoSvidsInFix = []
         receiverReference = nil

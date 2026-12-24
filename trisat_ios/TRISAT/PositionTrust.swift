@@ -232,6 +232,8 @@ private extension AuthenticationLights.LightColor {
 /// with simulated data or a failed OSNMA check only the line is shown.
 struct AuthenticationLightsCard: View {
     @ObservedObject var viewModel: GnssViewModel
+    /// Only the lights and their line, without title or card (Home on iPhone and iPad).
+    var plain = false
     @State private var blinkOn = false
 
     var body: some View {
@@ -243,12 +245,14 @@ struct AuthenticationLightsCard: View {
                 let trust = viewModel.positionTrust(now: now)
                 let lights = AuthenticationLights.evaluate(viewModel: viewModel, trust: trust, now: now)
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "shield.lefthalf.filled")
-                            .foregroundColor(.cyan)
-                        Text("Galileo OSNMA Authentication")
-                            .font(.tSubheadline)
-                            .fontWeight(.bold)
+                    if !plain {
+                        HStack(spacing: 6) {
+                            Image(systemName: "shield.lefthalf.filled")
+                                .foregroundColor(.cyan)
+                            Text("Galileo OSNMA Authentication")
+                                .font(.tSubheadline)
+                                .fontWeight(.bold)
+                        }
                     }
                     if let lights { lamps(lights) }
                     Text(caption(trust, lights))
@@ -256,10 +260,9 @@ struct AuthenticationLightsCard: View {
                         .foregroundColor(trust.level == .alert ? .red : .secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(12)
+                .padding(plain ? 0 : 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.gray.opacity(0.1))
-                .cornerRadius(12)
+                .modifier(LightsBackground(plain: plain))
             }
             .onAppear {
                 withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { blinkOn = true }
@@ -292,6 +295,13 @@ struct AuthenticationLightsCard: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(lights.all.map { "\($0.description)" }.joined(separator: ", "))
+    }
+}
+
+private struct LightsBackground: ViewModifier {
+    let plain: Bool
+    func body(content: Content) -> some View {
+        if plain { content } else { content.cardSurface(12, opacity: 0.1) }
     }
 }
 

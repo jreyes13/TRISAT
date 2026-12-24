@@ -23,8 +23,11 @@ struct SettingsView: View {
     }
     #else
     @ObservedObject var usbManager: IpadUsbGnssManager
+    /// One section at a time: `SettingsHomeView` lists them.
+    let section: SettingsSection
 
-    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), usbManager: IpadUsbGnssManager = IpadUsbGnssManager(), rfMonitor: RtlSdrInterferenceMonitor = RtlSdrInterferenceMonitor()) {
+    init(bluetoothManager: BluetoothManager, viewModel: GnssViewModel, telemetryBridge: GnssTelemetryBridge = GnssTelemetryBridge(), usbManager: IpadUsbGnssManager = IpadUsbGnssManager(), rfMonitor: RtlSdrInterferenceMonitor = RtlSdrInterferenceMonitor(), section: SettingsSection) {
+        self.section = section
         self.rfMonitor = rfMonitor
         self.bluetoothManager = bluetoothManager
         self.viewModel = viewModel
@@ -41,6 +44,42 @@ struct SettingsView: View {
         #endif
     }
 
+    #if os(iOS)
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                switch section {
+                case .appearance:
+                    AppearanceSettingsCard(nav: viewModel.navigation)
+                case .source:
+                    modeSelectorHeader
+                    modePanel
+                    constellationFilter
+                case .keys:
+                    OsnmaTrustAnchorsCard(viewModel: viewModel)
+                    osnmaSection
+                case .rf:
+                    RfInterferenceSettingsSection(monitor: rfMonitor)
+                        .padding(12)
+                        .cardSurface(12)
+                case .about:
+                    aboutSection
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    /// For every mode: it also hides satellites of a receiver.
+    private var constellationFilter: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Constellations shown").font(.subheadline.weight(.bold))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) { constellationToggles }
+        }
+        .padding(14)
+        .cardSurface(16)
+    }
+    #else
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
@@ -67,21 +106,7 @@ struct SettingsView: View {
                 modeSelectorHeader
 
                 // MARK: - Mode-Specific View Panels (Mutually Exclusive)
-                VStack(spacing: 14) {
-                    switch viewModel.selectedMode {
-                    case 0:
-                        // 1. Internal GPS + CelesTrak TLE 24h Keplerian Orbit Simulator
-                        internalTleSection
-                    case 1:
-                        // 2. External Bluetooth GNSS Receivers (BLE Nordic UART & MFi)
-                        bluetoothSection
-                    case 2:
-                        // 3. UDP Telemetry Stream (:9090) & SDR Engine
-                        udpServerSection
-                    default:
-                        internalTleSection
-                    }
-                }
+                modePanel
                 .padding(.horizontal, 16)
 
                 // Quick Diagnostics & About (Stacked vertically)
@@ -90,8 +115,7 @@ struct SettingsView: View {
                     // RTL-SDR alone or next to the u-blox receiver.
                     RfInterferenceSettingsSection(monitor: rfMonitor)
                         .padding(12)
-                        .background(Color.gray.opacity(0.08))
-                        .cornerRadius(12)
+                        .cardSurface(12)
                     OsnmaTrustAnchorsCard(viewModel: viewModel)
                     SessionReplayCard(replayer: viewModel.logReplayer, viewModel: viewModel)
                     osnmaSection
@@ -106,17 +130,42 @@ struct SettingsView: View {
             BleDevicePickerSheet(bluetoothManager: bluetoothManager)
         }
     }
+    #endif
+
+    @ViewBuilder
+    private var modePanel: some View {
+        switch viewModel.selectedMode {
+        case 1: bluetoothSection // External receivers (USB, BLE Nordic UART and MFi)
+        case 2: udpServerSection // UDP telemetry stream (:9090) and simulator
+        default: internalTleSection // Device location and the sky predicted from the orbits
+        }
+    }
+
+    @ViewBuilder
+    private var constellationToggles: some View {
+        FilterToggleChip(title: "Galileo", iconName: "globe.europe.africa.fill", isSelected: $viewModel.isGalileoEnabled, color: .cyan)
+        FilterToggleChip(title: "GPS", iconName: "location.north.line.fill", isSelected: $viewModel.isGpsEnabled, color: .orange)
+        FilterToggleChip(title: "GLONASS", iconName: "antenna.radiowaves.left.and.right", isSelected: $viewModel.isGlonassEnabled, color: .red)
+        FilterToggleChip(title: "BeiDou", iconName: "star.fill", isSelected: $viewModel.isBeidouEnabled, color: .green)
+    }
 
     // MARK: - Primary 3-Mode Segmented Selector
 
     private var modeSelectorHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             Picker("Operating Mode", selection: $viewModel.selectedMode) {
+                #if os(macOS)
                 Text("🛰️ Internal + TLE").tag(0)
                 Text("📡 Bluetooth/External").tag(1)
                 Text("🌐 UDP").tag(2)
+                #else
+                Text("This device").tag(0)
+                Text("Receiver").tag(1)
+                Text("Wi-Fi (UDP)").tag(2)
+                #endif
             }
             .pickerStyle(.segmented)
+            #if os(macOS) // On iPhone and iPad `AppShell` does this, whatever the open screen
             .onChange(of: viewModel.selectedMode) { _, newMode in
                 viewModel.updateSatellites()
                 if newMode == 0 {
@@ -135,8 +184,11 @@ struct SettingsView: View {
                     }
                 }
             }
+            #endif
         }
+        #if os(macOS)
         .padding(.horizontal, 16)
+        #endif
     }
 
     // MARK: - MODE 1: Internal GPS + CelesTrak TLE 24-Hour Orbit Propagator
@@ -167,13 +219,10 @@ struct SettingsView: View {
                 tleCountBadge(name: "BeiDou", count: viewModel.tleDownloader.beidouCount, color: .green)
             }
 
+            #if os(macOS)
             // Interactive Constellation Filter Toggles
-            HStack(spacing: 6) {
-                FilterToggleChip(title: "Galileo", iconName: "globe.europe.africa.fill", isSelected: $viewModel.isGalileoEnabled, color: .cyan)
-                FilterToggleChip(title: "GPS", iconName: "location.north.line.fill", isSelected: $viewModel.isGpsEnabled, color: .orange)
-                FilterToggleChip(title: "GLONASS", iconName: "antenna.radiowaves.left.and.right", isSelected: $viewModel.isGlonassEnabled, color: .red)
-                FilterToggleChip(title: "BeiDou", iconName: "star.fill", isSelected: $viewModel.isBeidouEnabled, color: .green)
-            }
+            HStack(spacing: 6) { constellationToggles }
+            #endif
 
             SkyPlotView(satellites: viewModel.displayedSatellites, height: 210)
                 .padding(.vertical, 2)
@@ -244,8 +293,7 @@ struct SettingsView: View {
             }
         }
         .padding(14)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(16)
+        .cardSurface(16)
     }
 
     private func tleCountBadge(name: String, count: Int, color: Color) -> some View {
@@ -394,8 +442,7 @@ struct SettingsView: View {
             }
         }
         .padding(14)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(16)
+        .cardSurface(16)
     }
 
     // MARK: - MODE 3: UDP Telemetry Stream & SDR Engine
@@ -427,7 +474,7 @@ struct SettingsView: View {
                     Text("Listening Port:")
                         .font(.tCaption2)
                         .foregroundColor(.secondary)
-                    Text("UDP :\(telemetryBridge.listenerPort)")
+                    Text(verbatim: "UDP :\(telemetryBridge.listenerPort)")
                         .font(.tSubheadline)
                         .bold()
                 }
@@ -542,8 +589,7 @@ struct SettingsView: View {
             .cornerRadius(12)
         }
         .padding(14)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(16)
+        .cardSurface(16)
     }
 
     // MARK: - Section: macOS Hardware Serial Ports
@@ -775,8 +821,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
     }
 
     private var aboutSection: some View {
@@ -794,9 +839,15 @@ struct SettingsView: View {
                     .font(.tCaption2)
                     .foregroundColor(.secondary)
                 Spacer()
+                #if os(macOS)
                 Text("2.0.4 (Multiplatform)")
                     .font(.tCaption2)
                     .fontWeight(.bold)
+                #else
+                Text(["CFBundleShortVersionString", "CFBundleVersion"].compactMap { Bundle.main.infoDictionary?[$0] as? String }.joined(separator: " · build "))
+                    .font(.tCaption2)
+                    .fontWeight(.bold)
+                #endif
             }
 
             HStack {
@@ -828,8 +879,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
     }
 }
 
@@ -846,7 +896,7 @@ struct AppearanceSettingsCard: View {
                 ForEach(ThemeMode.allCases) { Text($0.rawValue).tag($0.rawValue) }
             }
             .pickerStyle(.segmented)
-            Text("Auto follows the system. Night is red on black, to keep night vision. The theme button in the header also changes it.")
+            Text("Auto follows the system. Night is red on black, to keep night vision. \(ThemeMode.allCases.contains(.sun) ? "Sun has high contrast, for direct sunlight. " : "")The theme button in the header also changes it.")
                 .font(.caption).foregroundColor(.secondary)
             Picker("Speed unit", selection: $nav.preferences.speedUnit) {
                 ForEach(SpeedUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -859,7 +909,6 @@ struct AppearanceSettingsCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
     }
 }

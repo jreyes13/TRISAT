@@ -127,8 +127,7 @@ struct OsnmaTrustAnchorsCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.xml, .data], allowsMultipleSelection: true) { result in
             handleImport(result)
         }
@@ -251,8 +250,7 @@ struct AuthenticatedPositionCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(12)
+        .cardSurface(12)
     }
 
     private func detailLine(_ fix: AuthenticatedPositionFix) -> String {
@@ -316,7 +314,6 @@ struct OsnmaLiveEventsCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(12)
+        .cardSurface(12)
     }
 }

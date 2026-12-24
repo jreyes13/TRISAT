@@ -87,7 +87,6 @@ struct FilteredPositionCard: View {
             }
         }
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
     }
 }

@@ -66,7 +66,7 @@ struct ThreatAnalysisView: View {
 
                     // MARK: - Assisted OSNMA Control Card (Independent GST + 2s Bitwise Cross-Check)
                     if AssistedOsnmaFeature.enabled {
-                        assistedOsnmaCard
+                        AssistedOsnmaCard(viewModel: viewModel)
                             .padding(.horizontal, isWideLayout ? 16 : 16)
                     }
 
@@ -82,7 +82,7 @@ struct ThreatAnalysisView: View {
                     if isWideLayout {
                         HStack(alignment: .top, spacing: 14) {
                             VStack(spacing: 10) {
-                                osnmaThreatCard
+                                OsnmaStatusCard(viewModel: viewModel, telemetryBridge: telemetryBridge)
                                 jammingThreatCard
                                 hasUaSecurityCard
                             }
@@ -98,7 +98,7 @@ struct ThreatAnalysisView: View {
                         .padding(.horizontal, 16)
                     } else {
                         VStack(spacing: 10) {
-                            osnmaThreatCard
+                            OsnmaStatusCard(viewModel: viewModel, telemetryBridge: telemetryBridge)
                             jammingThreatCard
                             spoofingThreatCard
                             meaconingThreatCard
@@ -338,8 +338,7 @@ struct ThreatAnalysisView: View {
                 .padding(2)
         }
         .padding(10)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(12)
+        .cardSurface(12)
     }
 
     private var threatSnrBarChartCard: some View {
@@ -455,8 +454,7 @@ struct ThreatAnalysisView: View {
             }
         }
         .padding(10)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(12)
+        .cardSurface(12)
     }
 
     private var snrProfileHint: String {
@@ -505,9 +503,35 @@ struct ThreatAnalysisView: View {
         }
     }
 
-    // MARK: - Assisted OSNMA Control Card
+    // MARK: - Threat Cards 2 to 6 (texts in `ThreatFinding`)
 
-    private var assistedOsnmaCard: some View {
+    private var jammingThreatCard: some View {
+        ThreatMetricCard(title: "Jamming & RF Interference", icon: "wifi.exclamationmark", finding: jamming)
+    }
+
+    private var spoofingThreatCard: some View {
+        ThreatMetricCard(title: "Spoofing", icon: "exclamationmark.triangle.fill", finding: .spoofing(viewModel))
+    }
+
+    private var meaconingThreatCard: some View {
+        ThreatMetricCard(title: "Meaconing / Replay Delay", icon: "clock.badge.exclamationmark.fill", finding: .meaconing(viewModel))
+    }
+
+    private var hasUaSecurityCard: some View {
+        ThreatMetricCard(title: "Galileo HAS Integrity", icon: "checkmark.shield.fill", finding: .has)
+    }
+
+    private var ewssAndTimingCard: some View {
+        ThreatMetricCard(title: "Galileo EWSS & Timing Service", icon: "bell.badge.waveform.fill", finding: .warnings)
+    }
+}
+
+// MARK: - Assisted OSNMA control card
+
+struct AssistedOsnmaCard: View {
+    @ObservedObject var viewModel: GnssViewModel
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Assisted OSNMA (GST Sync & 2s Bitwise Check)", systemImage: "antenna.radiowaves.left.and.right")
@@ -542,13 +566,17 @@ struct ThreatAnalysisView: View {
                 .foregroundColor(viewModel.bitwiseMismatchCount > 0 ? .red : .secondary)
         }
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(12)
+        .cardSurface(12)
     }
+}
 
-    // MARK: - Threat Card 1: Dynamic OS-NMA Cryptographic Authentication (Galileo v1.1 Annex A)
+// MARK: - Threat card 1: OSNMA authentication
 
-    private var osnmaThreatCard: some View {
+struct OsnmaStatusCard: View {
+    @ObservedObject var viewModel: GnssViewModel
+    @ObservedObject var telemetryBridge: GnssTelemetryBridge
+
+    var body: some View {
         let received = viewModel.messages.filter { !$0.isSimulated && $0.band == "E1-B" }
         let hasSimulation = viewModel.messages.contains { $0.isSimulated } || telemetryBridge.isSdrEngineRunning
         let annexAPassed = OsnmaEngine.verifyEuspaAnnexATestVector()
@@ -592,28 +620,6 @@ struct ThreatAnalysisView: View {
             icon: "lock.shield.fill",
             details: details
         )
-    }
-
-    // MARK: - Threat Cards 2 to 6 (texts in `ThreatFinding`)
-
-    private var jammingThreatCard: some View {
-        ThreatMetricCard(title: "Jamming & RF Interference", icon: "wifi.exclamationmark", finding: jamming)
-    }
-
-    private var spoofingThreatCard: some View {
-        ThreatMetricCard(title: "Spoofing", icon: "exclamationmark.triangle.fill", finding: .spoofing(viewModel))
-    }
-
-    private var meaconingThreatCard: some View {
-        ThreatMetricCard(title: "Meaconing / Replay Delay", icon: "clock.badge.exclamationmark.fill", finding: .meaconing(viewModel))
-    }
-
-    private var hasUaSecurityCard: some View {
-        ThreatMetricCard(title: "Galileo HAS Integrity", icon: "checkmark.shield.fill", finding: .has)
-    }
-
-    private var ewssAndTimingCard: some View {
-        ThreatMetricCard(title: "Galileo EWSS & Timing Service", icon: "bell.badge.waveform.fill", finding: .warnings)
     }
 }
 
@@ -773,7 +779,6 @@ struct ThreatMetricCard: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(12)
+        .cardSurface(12)
     }
 }

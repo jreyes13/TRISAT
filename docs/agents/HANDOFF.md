@@ -48,6 +48,16 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 - **Verified:** 4 tests of the tool; the report of 13:58 looked at in the browser.
 - **Not verified:** the tool with iPad, Mac or u-blox logs.
 
+### 2026-12-24 · Claude Code · iPhone and iPad: the layout of Android 2.7.4
+- **Changed (`trisat_ios/`):** new screens *Home · Navigate · Signal · Security · Log*, header with badge, theme, search and Settings (`AppDesign`, `AppComponents`, `AppShell`, `HomeView`, `NavigateView`, `SignalView`, `SecurityView`, `LogView`), the Android colours and the *Sun* theme. `MainTabView` uses `AppShell` on iOS only; the Mac app and the macOS destination keep their screens. The shared cards take the new look through `cardSurface()`, which on the Mac draws the earlier grey. The OSNMA, assisted, NMEA and I/NAV cards are now separate views.
+- **Fixed in the shared engine (also Mac):** the last position of a source stayed when a replay started or the source changed (next to the OSNMA result of the log it read as confirmed); a replay without satellites showed a predicted sky as replayed; `isSimulatedTelemetry` stayed on after stopping the simulator.
+- **Verified:** 38 iOS tests (6 new) and 7 Mac tests; the iOS simulator build, `trisat_mac` and the macOS destination of `trisat_ios` build. Seen on the iPhone Duo (closed, open) and iPad Pro 11" (both orientations) simulators: the five tabs, the five themes, moving device location, simulator, and a replay made from `testdata/` up to the green state.
+- **Not verified:** any device, a receiver, VoiceOver, the TestFlight archive with these files. The Mac windows were built, not looked at.
+- **Later the same day:** `AppMark` is now the transparent symbol cut from `AppLogo`, on a background that follows the theme (red symbol in *Night*). In *Night*, *Signal › Bands* is red, because the filter hid its cyan and green; *Signal › I/NAV* says SIMULATED or REPLAY. Looked at on the iPhone 17e simulator (tab bar at the bottom), with the inner tabs and settings not opened before; tests and Mac builds repeated.
+- **Installed 2026-12-24** on the iPad Air M4 over the earlier app (Debug, signed, with the USB driver): it starts and keeps the keys and logs. Its screens and the receiver are still to be checked there.
+- **Differences from Android:** no position history (this app keeps none); *Navigate › Position* has coordinates and accuracy instead.
+- **Follow-ups:** the in-app simulator sends NMEA with fixed checksums, so most sentences are dropped and it gives no position (older than this change). Build number still 2: raise it before the next TestFlight upload.
+
 ### 2026-12-24 · Claude Code · Android 2.7.4: the OSNMA state is back in the speedometer
 - **Changed (Android only):** 2.7.3 had removed the OSNMA state from the centre of the speedometer as a repeated value; the maintainer wants it there. `Speedometer.kt` shows it under the speed. `versionCode 14` / `versionName 2.7.4`.
 - **Verified:** 130 Android tests (2 skipped); debug, release and bundle build. On the Pixel 9 emulator, at 360 dp: not authenticated, caution and authenticated (replay of the log of 2026-12-15); the optimized release build opens every tab without closing.

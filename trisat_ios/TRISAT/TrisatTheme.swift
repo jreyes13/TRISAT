@@ -1,18 +1,24 @@
 import SwiftUI
 
 /// App theme chosen by the user. Auto follows the system; Night is red on black, to keep night vision.
-/// Same four modes and order as Android `ThemeMode.kt`; the theme button in the header cycles them.
+/// Same modes and order as Android `ThemeMode.kt`; the theme button in the header cycles them.
 enum ThemeMode: String, CaseIterable, Identifiable {
-    case auto = "Auto", day = "Day", dark = "Dark", night = "Night"
+    case auto = "Auto", day = "Day", dark = "Dark", night = "Night", sun = "Sun"
+    /// Sun (high contrast) needs the colours of `TrisatColors`, which the Mac windows do not use.
+    #if os(macOS)
+    static let allCases: [ThemeMode] = [.auto, .day, .dark, .night]
+    #else
+    static let allCases: [ThemeMode] = [.auto, .day, .dark, .night, .sun]
+    #endif
     var id: String { rawValue }
     var next: ThemeMode {
         let all = Self.allCases
-        return all[(all.firstIndex(of: self)! + 1) % all.count]
+        return all[((all.firstIndex(of: self) ?? 0) + 1) % all.count]
     }
     var colorScheme: ColorScheme? {
         switch self {
         case .auto: return nil
-        case .day: return .light
+        case .day, .sun: return .light
         case .dark, .night: return .dark
         }
     }
@@ -22,6 +28,7 @@ enum ThemeMode: String, CaseIterable, Identifiable {
         case .day: return "sun.max.fill"
         case .dark: return "moon.fill"
         case .night: return "moon.stars.fill"
+        case .sun: return "sunglasses.fill"
         }
     }
     static let storageKey = "themeMode"
@@ -52,7 +59,7 @@ enum TrisatPalette {
     static func alert(_ s: ColorScheme) -> Color { s == .dark ? Color(red: 0.97, green: 0.44, blue: 0.44) : Color(red: 0.73, green: 0.11, blue: 0.11) }
 }
 
-/// Header button that cycles Auto → Day → Dark → Night.
+/// Header button that cycles through the themes.
 struct ThemeCycleButton: View {
     @AppStorage(ThemeMode.storageKey) private var themeRaw = ThemeMode.auto.rawValue
     var body: some View {

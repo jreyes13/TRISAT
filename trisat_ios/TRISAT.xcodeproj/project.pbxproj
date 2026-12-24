@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1000000000000000000D0001 /* AppDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000D0001 /* AppDesign.swift */; };
+		1000000000000000000D0002 /* AppComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000D0002 /* AppComponents.swift */; };
+		1000000000000000000D0003 /* AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000D0003 /* AppShell.swift */; };
+		1000000000000000000D0004 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000D0004 /* HomeView.swift */; };
+		1000000000000000000D0005 /* NavigateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000D0005 /* NavigateView.swift */; };
+		1000000000000000000D0006 /* SignalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000D0006 /* SignalView.swift */; };
+		1000000000000000000D0007 /* SecurityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000D0007 /* SecurityView.swift */; };
+		1000000000000000000D0008 /* LogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000D0008 /* LogView.swift */; };
 		1000000000000000000C0004 /* FilteredPositionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000C0004 /* FilteredPositionCard.swift */; };
 		1000000000000000000C0003 /* CockpitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000C0003 /* CockpitView.swift */; };
 		1000000000000000000C0002 /* NavigationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2000000000000000000C0002 /* NavigationController.swift */; };
@@ -68,6 +76,14 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		2000000000000000000D0001 /* AppDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDesign.swift; sourceTree = "<group>"; };
+		2000000000000000000D0002 /* AppComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppComponents.swift; sourceTree = "<group>"; };
+		2000000000000000000D0003 /* AppShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShell.swift; sourceTree = "<group>"; };
+		2000000000000000000D0004 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		2000000000000000000D0005 /* NavigateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigateView.swift; sourceTree = "<group>"; };
+		2000000000000000000D0006 /* SignalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignalView.swift; sourceTree = "<group>"; };
+		2000000000000000000D0007 /* SecurityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecurityView.swift; sourceTree = "<group>"; };
+		2000000000000000000D0008 /* LogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogView.swift; sourceTree = "<group>"; };
 		2000000000000000000C0004 /* FilteredPositionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilteredPositionCard.swift; sourceTree = "<group>"; };
 		2000000000000000000C0003 /* CockpitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CockpitView.swift; sourceTree = "<group>"; };
 		2000000000000000000C0002 /* NavigationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationController.swift; sourceTree = "<group>"; };
@@ -174,6 +190,14 @@
 				200000000000000000000035 /* Settings.bundle */,
 				200000000000000000000036 /* PrivacyInfo.xcprivacy */,
 				200000000000000000000018 /* MiniMapView.swift */,
+				2000000000000000000D0001 /* AppDesign.swift */,
+				2000000000000000000D0002 /* AppComponents.swift */,
+				2000000000000000000D0003 /* AppShell.swift */,
+				2000000000000000000D0004 /* HomeView.swift */,
+				2000000000000000000D0005 /* NavigateView.swift */,
+				2000000000000000000D0006 /* SignalView.swift */,
+				2000000000000000000D0007 /* SecurityView.swift */,
+				2000000000000000000D0008 /* LogView.swift */,
 				2000000000000000000C0004 /* FilteredPositionCard.swift */,
 				2000000000000000000C0003 /* CockpitView.swift */,
 				2000000000000000000C0002 /* NavigationController.swift */,
@@ -342,6 +366,14 @@
 				100000000000000000000015 /* TleDownloader.swift in Sources */,
 				100000000000000000000016 /* TRISATApp.swift in Sources */,
 				100000000000000000000018 /* MiniMapView.swift in Sources */,
+				1000000000000000000D0001 /* AppDesign.swift in Sources */,
+				1000000000000000000D0002 /* AppComponents.swift in Sources */,
+				1000000000000000000D0003 /* AppShell.swift in Sources */,
+				1000000000000000000D0004 /* HomeView.swift in Sources */,
+				1000000000000000000D0005 /* NavigateView.swift in Sources */,
+				1000000000000000000D0006 /* SignalView.swift in Sources */,
+				1000000000000000000D0007 /* SecurityView.swift in Sources */,
+				1000000000000000000D0008 /* LogView.swift in Sources */,
 				1000000000000000000C0004 /* FilteredPositionCard.swift in Sources */,
 				1000000000000000000C0003 /* CockpitView.swift in Sources */,
 				1000000000000000000C0002 /* NavigationController.swift in Sources */,

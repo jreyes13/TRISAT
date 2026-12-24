@@ -169,8 +169,7 @@ struct DashboardView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(12)
+        .cardSurface(12)
         .padding(.horizontal, 16)
         .padding(.top, 8)
     }
@@ -280,8 +279,7 @@ struct DashboardView: View {
         }
         .padding(12)
         .frame(maxHeight: height == nil ? .infinity : nil, alignment: .top)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
     }
 
     private var positionTelemetrySection: some View {
@@ -426,8 +424,7 @@ struct DashboardView: View {
             }
         }
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
     }
 
     private var dopGeometrySection: some View {
@@ -595,8 +592,7 @@ struct OsnmaCockpitCard: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.gray.opacity(0.08))
-            .cornerRadius(14)
+            .cardSurface(14)
         }
     }
 }

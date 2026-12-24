@@ -56,8 +56,7 @@ struct RfInterferenceCard: View {
             }
         }
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(12)
+        .cardSurface(12)
     }
 }
 

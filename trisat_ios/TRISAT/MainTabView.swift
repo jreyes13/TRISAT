@@ -10,9 +10,10 @@ struct MainTabView: View {
     @StateObject private var usbManager = IpadUsbGnssManager()
     #endif
     @StateObject private var rfMonitor = RtlSdrInterferenceMonitor()
+    #if os(macOS)
     @State private var selectedTab: Int = 0
     @AppStorage(ThemeMode.storageKey) private var themeRaw = ThemeMode.auto.rawValue
-    #if os(iOS)
+    #else
     @Environment(\.scenePhase) private var scenePhase
     #endif
     
@@ -26,7 +27,13 @@ struct MainTabView: View {
         _telemetryBridge = StateObject(wrappedValue: bridge)
     }
     
-    var body: some View {
+    /// iPhone and iPad have their own layout; the macOS destination of this target keeps the earlier tabs.
+    @ViewBuilder
+    private var tabs: some View {
+        #if os(iOS)
+        AppShell(viewModel: viewModel, bluetoothManager: bluetoothManager, telemetryBridge: telemetryBridge,
+                 usbManager: usbManager, rfMonitor: rfMonitor)
+        #else
         VStack(spacing: 0) {
             ReplayBanner(replayer: viewModel.logReplayer)
             OsnmaFailureBanner(viewModel: viewModel)
@@ -57,26 +64,22 @@ struct MainTabView: View {
                     .tag(2)
 
                 // Tab 4: Settings & Logs
-            #if os(macOS)
                 SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge, macSerialManager: macSerialManager, rfMonitor: rfMonitor)
                     .tabItem {
                         Image(systemName: "gearshape.fill")
                         Text("Settings")
                     }
                     .tag(3)
-            #else
-                SettingsView(bluetoothManager: bluetoothManager, viewModel: viewModel, telemetryBridge: telemetryBridge, usbManager: usbManager, rfMonitor: rfMonitor)
-                    .tabItem {
-                        Image(systemName: "gearshape.fill")
-                        Text("Settings")
-                    }
-                    .tag(3)
-            #endif
             }
         }
         .accentColor(.cyan)
         .preferredColorScheme((ThemeMode(rawValue: themeRaw) ?? .auto).colorScheme)
         .modifier(NightFilter(active: themeRaw == ThemeMode.night.rawValue))
+        #endif
+    }
+
+    var body: some View {
+        tabs
         #if os(iOS)
         .onChange(of: scenePhase) { _, phase in
             switch phase {

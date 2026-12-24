@@ -178,8 +178,7 @@ struct SessionReplayCard: View {
             }
         }
         .padding(14)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(16)
+        .cardSurface(16)
         .onAppear { savedLogs = SessionLogReplayer.savedLogs(excluding: viewModel.sessionLogURL) }
         .onChange(of: showSaved) { _, open in
             if open { savedLogs = SessionLogReplayer.savedLogs(excluding: viewModel.sessionLogURL) }

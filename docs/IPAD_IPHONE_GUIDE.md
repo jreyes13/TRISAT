@@ -13,7 +13,17 @@ Be clear about this before a field test (AGENTS.md rule 2):
 > **Subframes with missing pages (2026-12-24):** OSNMA keys and tags are now also taken from them, with the rules of
 > [`OSNMA_PROFILE.md`](OSNMA_PROFILE.md). Checked with the recorded captures and the official vectors, not on a device.
 
-> **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden in Threats and the app never
+> **New layout on iPhone and iPad (2026-12-24):** the same as Android 2.7: *Home · Navigate · Signal · Security · Log*,
+> with Settings and a function search in the header (see "Where everything is" below). The Mac app keeps its earlier
+> screens. Checked in simulators only (iPhone 17e, iPhone Duo closed and open, iPad Pro 11"): not yet on
+> a device or with a receiver.
+>
+> **Position of another source (corrected 2026-12-24):** when a replay started, or the source changed, the last live
+> position stayed on the screen and could be shown next to the OSNMA result of the log. A replay also filled its sky with
+> predicted satellites when the log had none, and "simulated" stayed on after stopping the simulator. All three are fixed,
+> also on the Mac. The authenticated position itself was never affected.
+
+> **Assisted OSNMA switched off (2026-12-21):** the Assisted OSNMA card is hidden in Security and the app never
 > contacts an Assisted OSNMA server, so the bitwise cross-check row below is unavailable for now. On-device OSNMA
 > verification is unchanged. Switch: `AssistedOsnmaFeature.enabled` in `trisat_ios/TRISAT/OsnmaEngine.swift`.
 
@@ -26,7 +36,7 @@ Be clear about this before a field test (AGENTS.md rule 2):
 > error of ±0.22 m, and with a receiver the pseudorange error was read from the wrong `GST` field. The DOP is now
 > computed from the predicted sky, and what no source gives is shown as "--". The authenticated position was never affected.
 
-> **Threat cards corrected (2026-12-22):** the cards of the Threats tab reported checks that the app does not make
+> **Threat cards corrected (2026-12-22):** the cards of the Threats tab (now *Security*) reported checks that the app does not make
 > (Doppler against the orbits, a clock within 15 ns, HAS corrections, emergency warnings) and an invented risk
 > percentage. They now name only the checks made and say *NOT CHECKED* or *NOT AVAILABLE* otherwise.
 
@@ -50,16 +60,30 @@ live ZED-F9P captures. On 2026-12-11 the iPad (ZED-F9P on USB-C) verified the DS
 and computed 75 Galileo-only authenticated fixes (median 3.9 m horizontal against the
 receiver's own fix); see the status block of [`USB_DRIVERKIT_IPADOS.md`](USB_DRIVERKIT_IPADOS.md).
 
-Since 2026-12-20 the tabs are *Cockpit · Signal · Threats · Settings*. The Cockpit shows the map (Maps, Record, Go to
-POI), the speed and signal ring, compass and horizon, and tiles. The theme (*Auto · Day · Dark · Night*, red on black)
-is in *Settings › Appearance* and on the button in the header. Checked on the iPad Pro 11" simulator only.
+### Where everything is (iPhone and iPad, since 2026-12-24)
 
-Since 2026-12-18 a saved session can be played back in the app (*Settings > Session Log Replay*): OSNMA, the start
+| Tab | What it shows |
+| :--- | :--- |
+| **Home** | The map, and a panel to drag (or tap) to three heights: state of the position, OSNMA lights, sky, altitude, accuracy and satellites; fully open, the speedometer with the OSNMA state. On an iPad, map and panel side by side |
+| **Navigate** | *Instruments* (go to, speed, compass and tilt, tiles) · *Routes* (record GPX, points of interest, saved routes, map background) · *Position* (coordinates, copy, Apple Maps, accuracy) |
+| **Signal** | *Satellites* · *Bands* · *I/NAV* (pages and NMEA). Standby with the device location |
+| **Security** | *Summary* (checks, geometry, RF monitor) · *OSNMA* (lights, authenticated position) · *Events*. Standby with the device location |
+| **Log** | *Session* (this log and the saved ones, to share) · *Replay* |
+
+The header says where the position comes from and whether it is authenticated (tap it for OSNMA), and has the theme, the
+search and **Settings**: *Appearance and units*, *Position source*, *Galileo OSNMA keys*, *RF interference monitor*, *About*.
+The themes are *Auto · Day · Dark · Night* (red on black) *· Sun* (high contrast); the background of the logo changes with them. In the sky, a filled symbol is in use, a
+hollow one is not, green is authenticated by OSNMA, and purple is predicted, not received. The device location counts as
+current for 60 s, and says its age after 10 s, because iOS renews it seldom when the device does not move. Unlike Android,
+there is no position history. On the Mac the tabs are still *Cockpit · Signal · Threats · Settings*, where the replay and the
+keys are in *Settings*.
+
+Since 2026-12-18 a saved session can be played back in the app (*Log › Replay*): OSNMA, the start
 lights and the authenticated position run again on the log, with its own clock, labelled REPLAY. Checked on the Mac
 with the 2026-12-11 iPad log (same KROOT and first-fix times as in the field); installed on the iPad Air M4 but not
 yet tried there.
 
-How to arm it, in **Settings > OSNMA Trust Anchors (public key)**:
+How to arm it, in **Settings > Galileo OSNMA keys**:
 
 - **Download from trisat.jreyes13.net** (needs internet once). The app fetches
   `downloads/euspa/manifest.json` and the two XML files from the website mirror and accepts
@@ -74,11 +98,11 @@ How to arm it, in **Settings > OSNMA Trust Anchors (public key)**:
 
 The files are kept on the device and reloaded at every start. Then:
 
-- **Threats** shows "AUTHENTICATED (LIVE)" once an ADKD=0 tag verifies with a TESLA
+- **Security > OSNMA** shows "AUTHENTICATED (LIVE)" once an ADKD=0 tag verifies with a TESLA
   key that chains to a DSM-KROOT signed by that key (expect about 4 minutes after the first
-  pages), and the "Live OSNMA Verification" card lists every KROOT, key, tag and
+  pages), and **Security > Events** lists every KROOT, key, tag and
   ephemeris event.
-- **Signal** shows the "OSNMA-Authenticated Position (Galileo)" card when UBX-RXM-RAWX
+- The same tab shows the "OSNMA-Authenticated Position (Galileo)" card when UBX-RXM-RAWX
   pseudoranges arrive (see section 3 for which sources carry them).
   With *Accept weaker signals (30 dB-Hz)* on, a fix that actually used a signal below 35 dB-Hz is
   amber `… · APPROXIMATE`, never green (audit F11, 2026-12-21; not yet tested live).
@@ -118,7 +142,7 @@ After the first install over cable, Xcode can also deploy over the network
 
 ## 3. Connect the u-blox over Wi-Fi (iPhone and any iPad)
 
-In the app open **Settings** and select the **🌐 UDP** mode. The app listens on UDP port
+In the app open **Settings > Position source** and select **Wi-Fi (UDP)**. The app listens on UDP port
 **9090** on all interfaces. Pick one of these sources:
 
 ### Option A — ESP32 access point (field use, no laptop)
@@ -195,11 +219,11 @@ A-series iPads cannot load DriverKit drivers; use Wi-Fi. Full guide: [USB_DRIVER
 
 ## 5. Field checklist for an iPhone/iPad test
 
-1. Load the key XML files once in **Settings > OSNMA Trust Anchors** (they stay on the
+1. Load the key XML files once in **Settings > Galileo OSNMA keys** (they stay on the
    device). The bitwise check is optional and needs internet.
 2. Flash the current ESP32 firmware (Option A) or tick the Windows relay (Option B).
-3. Join the right Wi-Fi network, open TRISAT, select **UDP** mode.
+3. Join the right Wi-Fi network, open TRISAT, select **Settings > Position source > Wi-Fi (UDP)**.
 4. Allow Local Network access when asked. If you denied it earlier, enable it in
    **Settings > Privacy & Security > Local Network > TRISAT**.
-5. Check the NMEA terminal in **Signal** for `$GALINAV` lines and the packet
-   counter in **Settings > UDP Telemetry Stream**.
+5. Check the NMEA terminal in **Signal > I/NAV** for `$GALINAV` lines and the packet
+   counter in **Settings > Position source**.

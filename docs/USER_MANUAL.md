@@ -41,7 +41,7 @@ TRISAT is a **multiplatform GNSS intelligence solution** designed for **Galileo 
 
 On Android, the badge at the top right of every screen answers this: a neutral **FIX** is an ordinary position, a green **AUTH FIX** is an authenticated one, and a red **FAILED** (*OSNMA FAILED* before 2.7.0) means that a tag did not match the navigation data: do not trust the position.
 
-On iPad, iPhone and Mac (since 2026-12-18) the same badge is at the top right of the *Cockpit* (**FIX**, **NO FIX**, **DEVICE** for the device location, **SIMULATED**, **AUTH FIX** or **OSNMA FAILED**). A red strip appears above every tab only when an OSNMA check has failed.
+On iPad and iPhone (since 2026-12-24) the same badge is in the header of every tab; on Mac it is at the top right of the *Cockpit* (**FIX**, **NO FIX**, **DEVICE** for the device location, **SIMULATED**, **AUTH FIX** or **OSNMA FAILED**). A red strip appears above every tab only when an OSNMA check has failed.
 
 On Windows and Linux, a strip at the top of every screen answers it:
 
@@ -52,7 +52,7 @@ On Windows and Linux, a strip at the top of every screen answers it:
 | Amber: POSITION AUTHENTICATION LOST | There was one, but not now. The second line gives the reason. Amber is also used for weak satellite geometry and inconsistent ranges. |
 | Red: OSNMA CHECK FAILED | A tag did not match the navigation data. Do not trust the position. |
 
-* **Start lights (Android, iPad, iPhone, Mac).** The first authenticated position takes several minutes. In the *Signal* tab, under *Galileo OSNMA Authentication* (on Android since 2.7.0: *Home* and *Security › OSNMA*), six lights show the progress, with a timer and a line that says what is missing:
+* **Start lights (Android, iPad, iPhone, Mac).** The first authenticated position takes several minutes. In the *Signal* tab, under *Galileo OSNMA Authentication* (on Android since 2.7.0, and on iPad and iPhone since 2026-12-24: *Home* and *Security › OSNMA*), six lights show the progress, with a timer and a line that says what is missing:
   * **Key:** red without the signed OSNMA root key, blinking orange while it is received (with its percentage), green once it is verified. On Android a verified key is saved and its signature is checked again at the next start, so for up to 40 hours the app does not have to wait for it (not yet on Apple). On Apple the percentage advances in steps of up to 30 seconds.
   * **Four satellites:** red without OSNMA, orange while OSNMA is received, green when authenticated: a tag verified in the last 5 minutes, or an OSNMA-authenticated ephemeris still valid (up to 4 h from its reference time), the same satellites the authenticated position may use. The "N of 4 satellites authenticated" line counts the same set, on every platform. Each shows the name of its satellite (for example E05).
   * **Position:** red without a position; blue when there is one but it is not authenticated; orange when it uses at least one authenticated satellite, or is authenticated but only approximate; green when it is authenticated. Only then does the badge at the top right change to **AUTH FIX**.
@@ -62,7 +62,8 @@ On Windows and Linux, a strip at the top of every screen answers it:
 * **Two positions.** *Position & Telemetry* and the map show the receiver's own position. The authenticated one is in the *OSNMA-Authenticated Position* card; the distance between both is shown with it.
 * **Limit.** OSNMA protects the navigation data, not the pseudoranges.
 
-### 🧭 Cockpit Tab (iPad, iPhone, Mac; since 2026-12-20)
+### 🧭 Cockpit Tab (Mac; since 2026-12-20)
+The iPad and iPhone have the layout of Android since 2026-12-24: see [`IPAD_IPHONE_GUIDE.md`](IPAD_IPHONE_GUIDE.md).
 Android has another layout since 2.7.0, with *Home*, *Navigate*, *Signal*, *Security* and *Log*: see [`ANDROID_GUIDE.md`](ANDROID_GUIDE.md) §3. The maps and colours below are the same. Since 2.7.3 it has a speedometer instead of the speed and signal ring: the mean signal is in *Signal*. Since 2.7.4 the speedometer also shows the OSNMA state under the speed.
 
 Called *Dashboard* before 2026-12-20. From top to bottom:
@@ -71,7 +72,7 @@ Called *Dashboard* before 2026-12-20. From top to bottom:
 3. **Compass and horizon** from the phone sensors (not an attitude indicator).
 4. **Tiles:** track, vertical speed, altitude source, vertical accuracy, pressure altitude and g-load where the phone has the sensors.
 
-**Themes.** *Auto* follows the system, *Day*, *Dark*, and *Night* (red on black, to keep night vision). Change it in *Settings › Appearance* or with the theme button in the top bar (Android) or the header (Apple), which cycles through the four.
+**Themes.** *Auto* follows the system, *Day*, *Dark*, and *Night* (red on black, to keep night vision). Change it in *Settings › Appearance* or with the theme button in the top bar (Android) or the header (Apple), which cycles through them. iPad and iPhone also have *Sun* (high contrast).
 
 ### 📱 Previous Dashboard content (Apple, Mode 0)
 1. **Open Sky Satellite View (Skyplot):**

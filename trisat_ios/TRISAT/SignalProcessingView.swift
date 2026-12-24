@@ -62,9 +62,9 @@ struct SignalProcessingView: View {
                             }
                             // NMEA Live Terminal + Galileo I/NAV Subframe Cards
                             HStack(alignment: .top, spacing: 14) {
-                                nmeaStreamCard(contentHeight: dynamicCardHeight)
+                                NmeaStreamCard(bluetoothManager: bluetoothManager, contentHeight: dynamicCardHeight)
                                     .frame(maxWidth: .infinity)
-                                galileoInavCard(contentHeight: dynamicCardHeight)
+                                GalileoInavCard(viewModel: viewModel, contentHeight: dynamicCardHeight)
                                     .frame(maxWidth: .infinity)
                             }
                         }
@@ -75,8 +75,8 @@ struct SignalProcessingView: View {
                             snrBarChartCard
                             AuthenticationLightsCard(viewModel: viewModel)
                             FilteredPositionCard(viewModel: viewModel, selected: selectedConstellation)
-                            nmeaStreamCard(contentHeight: 260)
-                            galileoInavCard(contentHeight: 260)
+                            NmeaStreamCard(bluetoothManager: bluetoothManager, contentHeight: 260)
+                            GalileoInavCard(viewModel: viewModel, contentHeight: 260)
                         }
                         .padding(.horizontal)
                     }
@@ -281,8 +281,7 @@ struct SignalProcessingView: View {
                 .padding(4)
         }
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
     }
 
     // MARK: - Quadrant 2: Satellite C/N0 SNR Bar Chart
@@ -411,8 +410,7 @@ struct SignalProcessingView: View {
             }
         }
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
     }
 
     private func legendDot(label: String, color: Color) -> some View {
@@ -426,9 +424,30 @@ struct SignalProcessingView: View {
         }
     }
 
-    // MARK: - Quadrant 3: ASCII NMEA Live Stream Terminal
+    // MARK: - Helper Formatting Methods
 
-    private func nmeaStreamCard(contentHeight: CGFloat) -> some View {
+    private func snrColor(_ cno: Int) -> Color {
+        if cno >= 49 && viewModel.simulatedThreatMode == .spoofing { return .orange }
+        if cno >= 35 { return .green }
+        if cno >= 25 { return .yellow }
+        return .red
+    }
+
+    private func secondarySnrColor(_ cno: Int) -> Color {
+        if cno >= 49 && viewModel.simulatedThreatMode == .spoofing { return .pink }
+        if cno >= 35 { return .purple }
+        if cno >= 25 { return .indigo }
+        return .red.opacity(0.85)
+    }
+}
+
+// MARK: - ASCII NMEA live stream
+
+struct NmeaStreamCard: View {
+    @ObservedObject var bluetoothManager: BluetoothManager
+    let contentHeight: CGFloat
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Image(systemName: "terminal.fill")
@@ -488,13 +507,17 @@ struct SignalProcessingView: View {
         }
         .padding(12)
         .frame(height: contentHeight)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
+        .cardSurface(14)
     }
+}
 
-    // MARK: - Quadrant 4: Galileo I/NAV Subframe Cards
+// MARK: - Galileo I/NAV subframes
 
-    private func galileoInavCard(contentHeight: CGFloat) -> some View {
+struct GalileoInavCard: View {
+    @ObservedObject var viewModel: GnssViewModel
+    let contentHeight: CGFloat
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Image(systemName: "lock.shield.fill")
@@ -544,23 +567,6 @@ struct SignalProcessingView: View {
         }
         .padding(12)
         .frame(height: contentHeight)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(14)
-    }
-
-    // MARK: - Helper Formatting Methods
-
-    private func snrColor(_ cno: Int) -> Color {
-        if cno >= 49 && viewModel.simulatedThreatMode == .spoofing { return .orange }
-        if cno >= 35 { return .green }
-        if cno >= 25 { return .yellow }
-        return .red
-    }
-
-    private func secondarySnrColor(_ cno: Int) -> Color {
-        if cno >= 49 && viewModel.simulatedThreatMode == .spoofing { return .pink }
-        if cno >= 35 { return .purple }
-        if cno >= 25 { return .indigo }
-        return .red.opacity(0.85)
+        .cardSurface(14)
     }
 }

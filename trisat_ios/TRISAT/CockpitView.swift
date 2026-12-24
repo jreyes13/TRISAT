@@ -47,6 +47,10 @@ enum CockpitPart {
     case instruments
     /// The tiles in one row, with the "not certified" note (full width under the columns)
     case tiles
+    /// iPhone and iPad, Navigate: guidance to the target
+    case guidance
+    /// iPhone and iPad, Navigate: compass and horizon
+    case dials
 }
 
 /// Cockpit dashboard: speed, track, altitude, accuracy, OSNMA state, compass and tilt, map with the GPX route,
@@ -58,13 +62,15 @@ struct CockpitView: View {
     /// iPad and Mac: map and ring side by side, then instruments and tiles side by side.
     var wide: Bool = false
     var part: CockpitPart = .all
+    var tileColumns = 5
 
     @State private var showRoutes = false
     @State private var showPois = false
     @State private var showMaps = false
     @Environment(\.colorScheme) private var scheme
 
-    init(viewModel: GnssViewModel, wide: Bool = false, part: CockpitPart = .all) {
+    init(viewModel: GnssViewModel, wide: Bool = false, part: CockpitPart = .all, tileColumns: Int = 5) {
+        self.tileColumns = tileColumns
         self.viewModel = viewModel
         self.wide = wide
         self.part = part
@@ -91,7 +97,11 @@ struct CockpitView: View {
                     .frame(maxWidth: .infinity)
                 instrumentsView(dialHeight: 130, compact: true)
             } else if part == .tiles {
-                tilesGrid(columns: 5)
+                tilesGrid(columns: tileColumns)
+            } else if part == .guidance {
+                goTo
+            } else if part == .dials {
+                instruments
             } else if wide {
                 // iPad and Mac: map with its buttons beside the ring, then instruments beside the tiles
                 HStack(alignment: .top, spacing: 14) {
@@ -134,8 +144,7 @@ struct CockpitView: View {
             }
         }
         .padding(12)
-        .background(Color.gray.opacity(0.08))
-        .cornerRadius(16)
+        .cardSurface(16)
         .onAppear { sensors.acquire() }
         .onDisappear { sensors.release() }
         .sheet(isPresented: $showRoutes) { RoutesSheet(nav: nav) }
@@ -611,6 +620,12 @@ struct CockpitMap: View {
     let fix: NavFix?
     let heading: Double?
     var height: CGFloat = 300
+    /// Home on iPhone and iPad: the map fills the screen behind the header and the panel, without the legend.
+    var fullScreen = false
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
+    /// Kept while following, so a new position does not undo the zoom.
+    @State private var distance: Double = 3000
     @State private var camera: MapCameraPosition = .automatic
     @State private var follow = true
 
@@ -629,64 +644,75 @@ struct CockpitMap: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .topTrailing) {
-                Map(position: $camera) {
-                    ForEach(segments, id: \.id) { s in
-                        MapPolyline(coordinates: s.coords).stroke(s.trust.color, lineWidth: 4)
+        Group {
+            if fullScreen {
+                map.safeAreaPadding(.top, topInset).safeAreaPadding(.bottom, bottomInset).ignoresSafeArea()
+                    .overlay(alignment: .topTrailing) { buttons.padding(.top, topInset) }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ZStack(alignment: .topTrailing) {
+                        map
+                        buttons
                     }
-                    ForEach(nav.pois) { poi in
-                        Marker(poi.name, systemImage: "mappin", coordinate: CLLocationCoordinate2D(latitude: poi.latitude, longitude: poi.longitude))
-                            .tint(nav.target?.poi == poi ? .green : .orange)
-                    }
-                    if let t = nav.target, let f = fix {
-                        MapPolyline(coordinates: [CLLocationCoordinate2D(latitude: f.latitude, longitude: f.longitude),
-                                                  CLLocationCoordinate2D(latitude: t.poi.latitude, longitude: t.poi.longitude)])
-                            .stroke(.green, style: StrokeStyle(lineWidth: 2, dash: [6, 6]))
-                    }
-                    if let f = fix {
-                        Annotation("", coordinate: CLLocationCoordinate2D(latitude: f.latitude, longitude: f.longitude)) {
-                            ZStack {
-                                Circle().fill(Color.orange.opacity(0.25)).frame(width: 30, height: 30)
-                                Circle().fill(Color.orange).frame(width: 14, height: 14)
-                                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
-                                if let course = NavMath.isMoving(f.speedMps) ? f.courseDeg : nil {
-                                    Image(systemName: "location.north.fill").foregroundColor(.cyan)
-                                        .offset(y: -22).rotationEffect(.degrees(course))
-                                }
-                            }
-                        }
-                    }
+                    .frame(height: height)
+                    .cornerRadius(12)
+                    TrailLegend()
                 }
-                .mapStyle(nav.preferences.mapTiles ? .standard(elevation: .flat) : .hybrid(elevation: .flat))
-                // A drag or zoom by the user stops following the position
-                .onMapCameraChange(frequency: .onEnd) { _ in if camera.positionedByUser { follow = false } }
-                VStack(spacing: 8) {
-                    mapButton(follow ? "location.fill" : "location") { follow = true; recenter() }
-                    mapButton(nav.preferences.mapTiles ? "globe.europe.africa" : "map") { nav.preferences.mapTiles.toggle() }
-                }
-                .padding(8)
             }
-            .frame(height: height)
-            .cornerRadius(12)
-            HStack(spacing: 10) {
-                legend(.authenticated, "authenticated")
-                legend(.notAuthenticated, "not authenticated")
-                legend(.caution, "caution")
-                legend(.simulated, "simulated")
-            }
-            .font(.caption2)
         }
         .onAppear { recenter() }
         .onChange(of: fix?.latitude) { if follow { recenter() } }
         .onChange(of: fix?.longitude) { if follow { recenter() } }
     }
 
+    private var map: some View {
+        Map(position: $camera) {
+            ForEach(segments, id: \.id) { s in
+                MapPolyline(coordinates: s.coords).stroke(s.trust.color, lineWidth: 4)
+            }
+            ForEach(nav.pois) { poi in
+                Marker(poi.name, systemImage: "mappin", coordinate: CLLocationCoordinate2D(latitude: poi.latitude, longitude: poi.longitude))
+                    .tint(nav.target?.poi == poi ? .green : .orange)
+            }
+            if let t = nav.target, let f = fix {
+                MapPolyline(coordinates: [CLLocationCoordinate2D(latitude: f.latitude, longitude: f.longitude),
+                                          CLLocationCoordinate2D(latitude: t.poi.latitude, longitude: t.poi.longitude)])
+                    .stroke(.green, style: StrokeStyle(lineWidth: 2, dash: [6, 6]))
+            }
+            if let f = fix {
+                Annotation("", coordinate: CLLocationCoordinate2D(latitude: f.latitude, longitude: f.longitude)) {
+                    ZStack {
+                        Circle().fill(Color.orange.opacity(0.25)).frame(width: 30, height: 30)
+                        Circle().fill(Color.orange).frame(width: 14, height: 14)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                        if let course = NavMath.isMoving(f.speedMps) ? f.courseDeg : nil {
+                            Image(systemName: "location.north.fill").foregroundColor(.cyan)
+                                .offset(y: -22).rotationEffect(.degrees(course))
+                        }
+                    }
+                }
+            }
+        }
+        .mapStyle(nav.preferences.mapTiles ? .standard(elevation: .flat) : .hybrid(elevation: .flat))
+        // A drag or zoom by the user stops following the position
+        .onMapCameraChange(frequency: .onEnd) { context in
+            if camera.positionedByUser { follow = false; distance = context.camera.distance }
+        }
+    }
+
+    private var buttons: some View {
+        VStack(spacing: 8) {
+            mapButton(follow ? "location.fill" : "location") { follow = true; recenter() }
+            mapButton(nav.preferences.mapTiles ? "globe.europe.africa" : "map") { nav.preferences.mapTiles.toggle() }
+        }
+        .padding(8)
+    }
+
     private func recenter() {
         guard let f = fix else { return }
         withAnimation(.easeInOut(duration: 0.3)) {
             camera = .camera(MapCamera(centerCoordinate: CLLocationCoordinate2D(latitude: f.latitude, longitude: f.longitude),
-                                       distance: camera.camera?.distance ?? 3000))
+                                       distance: distance))
         }
     }
 
@@ -698,7 +724,21 @@ struct CockpitMap: View {
         .buttonStyle(.plain)
     }
 
-    private func legend(_ t: PointTrust, _ text: String) -> some View {
+}
+
+/// Colours of the trail on the map.
+struct TrailLegend: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            entry(.authenticated, "authenticated")
+            entry(.notAuthenticated, "not authenticated")
+            entry(.caution, "caution")
+            entry(.simulated, "simulated")
+        }
+        .font(.caption2)
+    }
+
+    private func entry(_ t: PointTrust, _ text: String) -> some View {
         HStack(spacing: 3) { Circle().fill(t.color).frame(width: 7, height: 7); Text(text).foregroundColor(.secondary) }
     }
 }
