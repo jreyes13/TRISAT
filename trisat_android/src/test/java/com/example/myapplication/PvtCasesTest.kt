@@ -1,6 +1,7 @@
 package com.example.myapplication
 
 import com.example.myapplication.data.gnss.engine.GalileoINavBitParser
+import com.example.myapplication.data.gnss.osnma.AuthenticatedEphemeris
 import com.example.myapplication.data.gnss.osnma.AuthenticatedPvtMode
 import com.example.myapplication.data.gnss.osnma.EuspaKeyFileStore
 import com.example.myapplication.data.gnss.osnma.EuspaOsnmaXmlLoader
@@ -64,8 +65,16 @@ class PvtCasesTest {
     @Test
     fun sharedCases_getTheIndependentAnswer() {
         val verifier = OsnmaLiveVerifier().also { it.applyTrustAnchors(EuspaOsnmaXmlLoader.load(merkle, key)) }
-        pages.forEach { (at, page, _) -> verifier.ingest(page, at) }
-        val ephemerides = verifier.authenticatedEphemerides()
+        // The cases were calculated with these issues of data (IODNAV in make_pvt_cases.py). This verifier also uses
+        // incomplete subframes, so it goes on to authenticate a newer one of E15.
+        val issues = mapOf(5 to 56, 13 to 56, 15 to 50, 21 to 56, 27 to 56, 34 to 56)
+        val ephemerides = HashMap<Int, AuthenticatedEphemeris>()
+        pages.forEach { (at, page, _) ->
+            verifier.ingest(page, at)
+            verifier.authenticatedEphemerides().filter { (sv, a) -> a.ephemeris.iodNav == issues[sv] }.let { ephemerides.putAll(it) }
+        }
+        assertEquals(issues.keys, ephemerides.keys)
+        assertEquals(56, verifier.authenticatedEphemerides().getValue(15).ephemeris.iodNav)
         val solver = WeakSignalPvtSolver(PvtProfile.EXTERNAL_RECEIVER, 35)
         var greenFarOff = 0
         for (c in cases) {

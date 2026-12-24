@@ -148,15 +148,15 @@ class OsnmaLiveCaptureTest {
         println("${r.summary.detailText} failed=${r.summary.failedTags} inconclusive=${r.summary.inconclusiveTags}")
         assertTrue(r.summary.hasVerifiedKroot)
         assertEquals(OsnmaLiveStatus.AUTHENTICATED, r.summary.status)
-        // Same figures as the iPad implementation on this capture
+        // The iPad verifier gets 23 tags: it does not use incomplete subframes, which give the other 8 here
         assertEquals(8, r.summary.verifiedTeslaKeys)
         assertEquals(0, r.summary.rejectedTeslaKeys)
-        assertEquals(23, r.summary.verifiedTags)
+        assertEquals(31, r.summary.verifiedTags)
         assertEquals(0, r.summary.failedTags)
         assertEquals(setOf(3, 5, 13, 23, 27), r.verifier.authenticatedEphemerides().keys)
 
         assertEquals(1, r.events.count { it.kind == OsnmaLiveEventKind.KROOT_VERIFIED })
-        assertEquals(23, r.events.count { it.kind == OsnmaLiveEventKind.TAG_AUTHENTICATED })
+        assertEquals(31, r.events.count { it.kind == OsnmaLiveEventKind.TAG_AUTHENTICATED })
         assertTrue(r.verifier.drainEvents().isEmpty())
         // Authentication expires when no fresh tag arrives for 5 minutes
         assertTrue(r.verifier.summary(true, r.last + 600_000).authenticatedSvids.isEmpty())
@@ -227,6 +227,99 @@ class OsnmaLiveCaptureTest {
         assertTrue(r.summary.failedTags > 0)
         assertEquals(OsnmaLiveStatus.TAMPER_DETECTED, r.summary.status)
         assertTrue(r.events.any { it.kind == OsnmaLiveEventKind.TAG_FAILED && it.message.contains("E03") })
+    }
+
+    // ---------- Incomplete subframes ----------
+
+    /** The capture without some pages. [lost] gets the satellite, the page slot (0 to 14) and the subframe number. */
+    private fun replayLosing(tamper: Boolean = false, clockOffsetSeconds: Double = -7.7, lost: (Int, Int, Int) -> Boolean): Replay {
+        // The page slots come from a verifier that sees every page
+        val slots = OsnmaLiveVerifier(clockOffsetSeconds).let { full -> capture.map { (at, page) -> full.ingest(page, at) } }
+        val first = slots.filterNotNull().min() / 30
+        val verifier = OsnmaLiveVerifier(clockOffsetSeconds)
+        verifier.applyTrustAnchors(EuspaOsnmaXmlLoader.load(merkleXml, publicKeyXml))
+        // The KROOT is loaded first, as at a warm start
+        val dsm = replay().verifier.verifiedDsmKroot()!!
+        assertTrue(verifier.restoreDsmKroot(dsm, capture.first().first))
+        capture.forEachIndexed { i, (at, page) ->
+            val start = slots[i]
+            if (start != null && lost(page.svid, (start % 30 / 2).toInt(), (start / 30 - first).toInt())) return@forEachIndexed
+            val sent = if (!tamper || page.svid != 3 || page.wordType != 1) page
+                else page.copy(data128 = page.data128.copyOf().also { it[6] = (it[6].toInt() xor 1).toByte() })
+            verifier.ingest(sent, at)
+        }
+        val last = capture.last().first
+        return Replay(verifier, verifier.summary(true, last), verifier.drainEvents(), last)
+    }
+
+    /** Slot 13 or 14: both carry part of the key and no ephemeris word. Half of the satellites lose each one. */
+    private fun lostSlot(svid: Int) = 13 + capture.map { it.second.svid }.distinct().sorted().indexOf(svid) % 2
+
+    private fun Replay.authenticated() = events.filter { it.kind == OsnmaLiveEventKind.TAG_AUTHENTICATED }.map { it.message }
+
+    @Test
+    fun everySubframeIncomplete_stillAuthenticatesWithKeyPiecesOfSeveralSatellites() {
+        // Each satellite loses one page of every subframe, not the same one: no subframe is complete
+        val all = replayLosing { _, _, _ -> false }
+        val r = replayLosing { svid, slot, _ -> slot == lostSlot(svid) }
+        println("whole capture: ${all.summary.verifiedTeslaKeys} keys, ${all.summary.verifiedTags} tags; every subframe " +
+            "incomplete: ${r.summary.verifiedTeslaKeys} keys, ${r.summary.verifiedTags} tags")
+        assertEquals(0, r.summary.assembledSubframes)
+        assertTrue("${r.summary.verifiedTeslaKeys} keys", r.summary.verifiedTeslaKeys in 5..all.summary.verifiedTeslaKeys)
+        assertEquals(OsnmaLiveStatus.AUTHENTICATED, r.summary.status)
+        assertEquals(0, r.summary.rejectedTeslaKeys)
+        assertEquals(0, r.summary.failedTags)
+        // Nothing authenticated that the whole capture does not authenticate, and nothing counted twice
+        assertTrue(all.authenticated().containsAll(r.authenticated()))
+        assertEquals(r.authenticated().size, r.authenticated().distinct().size)
+        assertEquals(all.verifier.authenticatedEphemerides().keys, r.verifier.authenticatedEphemerides().keys)
+    }
+
+    @Test
+    fun missingKeyPageOnEverySatellite_verifiesNoKey() {
+        val r = replayLosing { _, slot, _ -> slot == 12 }
+        assertEquals(0, r.summary.verifiedTeslaKeys)
+        assertEquals(0, r.summary.rejectedTeslaKeys)
+        assertEquals(0, r.summary.verifiedTags)
+        assertTrue(r.verifier.authenticatedEphemerides().isEmpty())
+    }
+
+    @Test
+    fun incompleteSubframes_neverAuthenticateTamperedData_norRaiseTheAlarm() {
+        val r = replayLosing(tamper = true) { svid, slot, _ -> slot == lostSlot(svid) }
+        assertTrue(r.summary.verifiedTags > 0)
+        assertFalse(3 in r.verifier.authenticatedEphemerides())
+        assertFalse(3 in r.summary.usableSvids)
+        assertTrue(r.authenticated().none { "E03 ADKD=0" in it || "E03 ADKD=12" in it })
+        assertTrue(r.events.any { it.kind == OsnmaLiveEventKind.TAG_INCONCLUSIVE && "E03" in it.message })
+        assertEquals(0, r.summary.failedTags)
+        // With complete subframes the same change is an alarm
+        assertTrue(replayLosing(tamper = true) { _, _, _ -> false }.summary.failedTags > 0)
+    }
+
+    @Test
+    fun incompleteSubframes_replayedLate_areNotAuthenticated() {
+        val r = replayLosing(clockOffsetSeconds = 600.0) { svid, slot, _ -> slot == lostSlot(svid) }
+        assertEquals(0, r.summary.verifiedTags)
+        assertEquals(0, r.summary.verifiedTeslaKeys)
+    }
+
+    @Test
+    fun pageOfAnIncompleteSubframeInTheWrongSlot_isNoAlarm() {
+        // Pages without a time word delivered 5 s late, in a stream where each satellite also loses pages
+        var n = 0
+        val delivered = capture.filterIndexed { i, _ -> i % 7 != 0 }.map { (at, page) ->
+            val late = page.decodedGst == null && page.decodedTowOnly == null && ++n % 9 == 0
+            (if (late) at + 5_100 else at) to page
+        }.sortedBy { it.first }
+        val verifier = OsnmaLiveVerifier(-7.7)
+        verifier.applyTrustAnchors(EuspaOsnmaXmlLoader.load(merkleXml, publicKeyXml))
+        assertTrue(verifier.restoreDsmKroot(replay().verifier.verifiedDsmKroot()!!, capture.first().first))
+        delivered.forEach { (at, page) -> verifier.ingest(page, at) }
+        val summary = verifier.summary(true, delivered.last().first)
+        assertEquals(summary.detailText, 0, summary.failedTags)
+        assertEquals(0, summary.rejectedTeslaKeys)
+        assertTrue(summary.verifiedTags > 0)
     }
 
     // ---------- Position ----------

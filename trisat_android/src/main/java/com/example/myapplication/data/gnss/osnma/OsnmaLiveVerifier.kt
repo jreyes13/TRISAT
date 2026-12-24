@@ -21,6 +21,10 @@ import kotlin.math.floor
 //   6. Verifies ADKD=12 (slow MAC) tags of subframe S, over the same data as ADKD=0, with the key disclosed
 //      ten subframes later (S+330). That key is still secret long after the data was broadcast, so a replay of
 //      the signal delayed by up to about five minutes cannot forge these tags.
+//   7. Phones lose pages, so incomplete subframes are used too: a key is put together with pages of any satellite (all
+//      of them disclose the same one) and counts only if it hashes to the verified chain, and a tag is checked when its
+//      own two or three pages arrived. Such a tag can authenticate; if it does not match it is inconclusive, never an
+//      alarm, because a page placed by its arrival time may be in the wrong slot. Complete subframes raise the alarms.
 //
 // Not implemented (as on iPad and Windows): MACSEQ/MAC look-up table checks, CMAC-AES, DSM-PKR.
 // Without a verified KROOT, tags are only checked for HMAC consistency and are never reported as authenticated.
@@ -109,6 +113,19 @@ class OsnmaLiveVerifier(
     companion object {
         const val SUBFRAME_SECONDS = 30L
         private const val MACK_BITS = 480
+        private const val PAGES_PER_SUBFRAME = 15
+        /** MACK bits in each page. */
+        private const val MACK_PAGE_BITS = 32
+        /**
+         * Page slots of the E1-B words in the 30 s subframe (Galileo OS SIS ICD, nominal I/NAV subframe layout; the same in
+         * the logs of the S22 and the Pixel 6 and in the official vectors). WT0, WT5 and WT6 carry their own time.
+         */
+        private val NOMINAL_SLOTS = mapOf(
+            1 to setOf(10), 2 to setOf(0), 3 to setOf(11), 4 to setOf(1), 7 to setOf(3), 8 to setOf(4), 9 to setOf(3),
+            10 to setOf(4), 16 to setOf(7, 14), 17 to setOf(5), 18 to setOf(5), 19 to setOf(6), 20 to setOf(6)
+        )
+        /** An incomplete subframe is used this long after its end, so its last pages can still arrive. */
+        private const val INCOMPLETE_SETTLE_SECONDS = 4L
         private const val AUTHENTICATION_VALIDITY_MS = 300_000L
         private const val MAX_QUEUED_EVENTS = 10_000
 
@@ -206,16 +223,28 @@ class OsnmaLiveVerifier(
          * late and placed by its arrival time, so the slot's content is uncertain.
          */
         val conflicted = HashSet<Int>()
+        /** Page slots received in time ([isPageTimeAcceptable]); used when the subframe is incomplete. */
+        val timely = BooleanArray(PAGES_PER_SUBFRAME)
+        /** Its tags were queued from the pages it had. */
+        var incompleteProcessed = false
         val isComplete get() = pages.all { it != null }
 
+        /** The 40 OSNMA bits of a slot whose content is certain, or null. */
+        fun osnma(index: Int): ByteArray? = if (index in conflicted) null
+            else pages[index]?.let { OsnmaHex.decode(it.osnma40Hex) }?.takeIf { it.size == 5 }
+
+        /** The 32 MACK bits of a slot that is certain and arrived in time, or null. */
+        fun mackWord(index: Int): Long? = if (!timely[index]) null else osnma(index)?.let { OsnmaBits.read(it, 8, MACK_PAGE_BITS) }
+
         /** [placedByTimeWord]: the page's own GST gave its position, so it is certainly in the right slot. */
-        fun set(index: Int, page: ParsedGalileoINavPage, placedByTimeWord: Boolean) {
+        fun set(index: Int, page: ParsedGalileoINavPage, placedByTimeWord: Boolean, inTime: Boolean) {
             val old = pages[index]
             if (old != null) {
                 if (placedByTimeWord) conflicted.remove(index)
                 else if (!old.osnma40Hex.equals(page.osnma40Hex, ignoreCase = true) || old.crcValid != page.crcValid) conflicted.add(index)
             }
             pages[index] = page
+            timely[index] = inTime
         }
     }
 
@@ -241,14 +270,19 @@ class OsnmaLiveVerifier(
     }
 
     private class MackTag(val index: Int, val tag: Long, val prnD: Int, val adkd: Int, val cop: Int)
-    private class Mack(val tag0: Long, val cop0: Int, val tags: List<MackTag>, val key: ByteArray)
+    /** [tag0] is null when its pages are missing. */
+    private class Mack(val tag0: Long?, val cop0: Int, val tags: List<MackTag>)
 
     private class PendingTags(
         val prnA: Int,
         val subframeStart: Long,
         val nmas: Int,
         val mack: Mack,
-        val timeOk: Boolean
+        val timeOk: Boolean,
+        /** From a subframe with missing pages: a mismatch proves nothing. */
+        val incomplete: Boolean = false,
+        /** Tags (by index) already authenticated from this subframe while it was incomplete. */
+        val authenticatedTags: MutableSet<Int> = HashSet()
     ) {
         var authenticationDone = false
         var consistencyDone = false
@@ -275,6 +309,9 @@ class OsnmaLiveVerifier(
     private val ephemerides = HashMap<Int, AuthenticatedEphemeris>()
     private val events = ArrayList<OsnmaLiveEvent>()
     private var lastRejectedDsmKroot: ByteArray? = null
+    private var latestPageStart = Long.MIN_VALUE
+    /** Last key put together from several satellites that did not verify, not to hash it again with every page. */
+    private var lastUnusableKey: ByteArray? = null
 
     private var assembledSubframes = 0
     private var verifiedTeslaKeys = 0
@@ -350,6 +387,8 @@ class OsnmaLiveVerifier(
         nextDsmKroot = null
         latestSubframeStart = null
         lastSettledHeader = null
+        latestPageStart = Long.MIN_VALUE
+        lastUnusableKey = null
     }
 
     /** A satellite counts as authenticated while it has an ADKD=0 tag verified in the last 5 minutes. */
@@ -448,7 +487,14 @@ class OsnmaLiveVerifier(
         val sfStart = pageStart - offset
         val buffer = subframes.getOrPut(page.svid to sfStart) { SubframeBuffer(page.svid, sfStart) }
         val pageIndex = (offset / 2).toInt()
-        buffer.set(pageIndex, page, placedByTimeWord = page.decodedGst != null || page.decodedTowOnly != null)
+        val placedByTimeWord = page.decodedGst != null || page.decodedTowOnly != null
+        // A page delivered late could fill the slot of a lost one, and its OSNMA bits would then look like tampering
+        if (!placedByTimeWord && NOMINAL_SLOTS[page.wordType]?.contains(pageIndex) == false) return pageStart
+        buffer.set(
+            pageIndex, page,
+            placedByTimeWord = placedByTimeWord,
+            inTime = isPageTimeAcceptable(pageStart, receivedAtMillis)
+        )
         if (pageIndex == 0) {
             OsnmaHex.decode(page.osnma40Hex)?.takeIf { it.size == 5 }?.let { latestNmaHeader = OsnmaNmaHeader(it[0].toInt() and 0xFF) }
         }
@@ -470,6 +516,15 @@ class OsnmaLiveVerifier(
             assembledSubframes++
             processCompletedSubframe(buffer, receivedAtMillis)
         }
+        if (pageStart > latestPageStart) {
+            latestPageStart = pageStart
+            val settledBefore = pageStart - SUBFRAME_SECONDS - INCOMPLETE_SETTLE_SECONDS
+            subframes.values.filter { it.start <= settledBefore && !it.isComplete && !it.incompleteProcessed }.forEach {
+                it.incompleteProcessed = true
+                processIncompleteSubframe(it, receivedAtMillis)
+            }
+        }
+        if (!buffer.isComplete && pageIndex in keyPages()) tryAssembledKey(sfStart, receivedAtMillis)
         prune(sfStart)
         return pageStart
     }
@@ -545,8 +600,7 @@ class OsnmaLiveVerifier(
      * pages are skipped. The ECDSA signature still decides.
      */
     private fun collectDsmKrootBytes(sf: SubframeBuffer, nowMillis: Long) {
-        fun hkrootByte(i: Int) = if (i in sf.conflicted) null
-            else sf.pages[i]?.let { OsnmaHex.decode(it.osnma40Hex) }?.takeIf { it.size == 5 }?.get(0)
+        fun hkrootByte(i: Int) = sf.osnma(i)?.get(0)
         // Phones lose pages, so complete subframes can be rare: the same "Don't use" header in two settled subframes in a
         // row (any satellites) is enough. One alone could be a late page placed in the wrong slot.
         hkrootByte(0)?.let {
@@ -586,25 +640,94 @@ class OsnmaLiveVerifier(
         if (header.nmas == OsnmaNmaStatus.DONT_USE) discardAuthentication(nowMillis)
         if (header.nmas == OsnmaNmaStatus.DONT_USE || header.nmas == OsnmaNmaStatus.RESERVED) return
 
-        val mack = parseMack(
-            mackBytes,
-            lt = if (hasVerifiedKroot) tagSizeBits else bcastTagSizeBits,
-            lk = if (hasVerifiedKroot) keySizeBits else bcastKeySizeBits
-        ) ?: return
+        val (nt, lt, lk) = mackLayout() ?: return
+        val key = OsnmaBits.slice(mackBytes, nt * (lt + 16), lk)
+        if (key.all { it.toInt() == 0 }) return
+        val mack = parseMack(mackBytes, nt, lt) { true }
 
         val s = sf.start
         val keys = disclosedKeys.getOrPut(s) { ArrayList() }
-        if (keys.none { it.contentEquals(mack.key) }) keys.add(mack.key)
+        if (keys.none { it.contentEquals(key) }) keys.add(key)
 
         // Loose time synchronisation (OSNMA SIS ICD v1.1 Section 6.6)
         val timeOk = isSubframeTimeAcceptable(s + SUBFRAME_SECONDS, nowMillis)
-        if (hasVerifiedKroot && timeOk && s !in verifiedKeys) tryVerifyDisclosedKey(s, mack.key, nowMillis)
+        if (hasVerifiedKroot && timeOk && s !in verifiedKeys) tryVerifyDisclosedKey(s, key, nowMillis)
 
-        pendingTags.getOrPut(s) { ArrayList() }.add(PendingTags(sf.svid, s, header.nmas.ordinal, mack, timeOk))
+        // A late page can complete a subframe already used as incomplete: its verified tags are not counted twice
+        val entries = pendingTags.getOrPut(s) { ArrayList() }
+        val earlier = entries.firstOrNull { it.prnA == sf.svid }
+        entries.remove(earlier)
+        entries.add(PendingTags(sf.svid, s, header.nmas.ordinal, mack, timeOk, authenticatedTags = earlier?.authenticatedTags ?: HashSet()))
+        processPendingTagsAround(s, nowMillis)
+    }
+
+    /** Tags that wait for the key disclosed in [s] (ADKD=0/4 and ADKD=12), and those sent in [s]. */
+    private fun processPendingTagsAround(s: Long, nowMillis: Long) {
         processPendingTags(s - SUBFRAME_SECONDS, nowMillis)
         processPendingTags(s, nowMillis)
         processPendingTags(s - SLOW_MAC_KEY_DELAY_SECONDS, nowMillis)
     }
+
+    /** Queues the tags of a subframe with missing pages: those whose own pages arrived in time. */
+    private fun processIncompleteSubframe(sf: SubframeBuffer, nowMillis: Long) {
+        val header = sf.osnma(0)?.let { OsnmaNmaHeader(u8(it, 0)) } ?: headersIn(sf.start).singleOrNull() ?: return
+        if (header.nmas == OsnmaNmaStatus.DONT_USE || header.nmas == OsnmaNmaStatus.RESERVED) return
+        val (nt, lt, _) = mackLayout() ?: return
+        val bytes = ByteArray(PAGES_PER_SUBFRAME * 4)
+        for (i in 0 until PAGES_PER_SUBFRAME) if (sf.mackWord(i) != null) System.arraycopy(sf.osnma(i)!!, 1, bytes, i * 4, 4)
+        val mack = parseMack(bytes, nt, lt) { i ->
+            val from = i * (lt + 16)
+            (from / MACK_PAGE_BITS..(from + lt + 15) / MACK_PAGE_BITS).all { sf.mackWord(it) != null }
+        }
+        if (mack.tag0 == null && mack.tags.isEmpty()) return
+        pendingTags.getOrPut(sf.start) { ArrayList() }
+            .add(PendingTags(sf.svid, sf.start, header.nmas.ordinal, mack, timeOk = true, incomplete = true))
+        processPendingTags(sf.start, nowMillis)
+    }
+
+    /** The different NMA headers received in a subframe, from any satellite. */
+    private fun headersIn(sfStart: Long): List<OsnmaNmaHeader> =
+        subframes.values.filter { it.start == sfStart }.mapNotNull { it.osnma(0) }.map { OsnmaNmaHeader(u8(it, 0)) }.distinct()
+
+    /** Pages that carry the TESLA key. */
+    private fun keyPages(): IntRange {
+        val (nt, lt, lk) = mackLayout() ?: return IntRange.EMPTY
+        return nt * (lt + 16) / MACK_PAGE_BITS..(nt * (lt + 16) + lk - 1) / MACK_PAGE_BITS
+    }
+
+    /**
+     * Every satellite discloses the same key in a subframe, so its pieces can come from different ones (the most repeated
+     * value of each page). It is used only if it hashes to the verified chain. Otherwise nothing is reported: a piece in the
+     * wrong page slot gives a wrong key without any tampering.
+     */
+    private fun tryAssembledKey(sfStart: Long, nowMillis: Long) {
+        if (!hasVerifiedKroot || sfStart in verifiedKeys) return
+        // The OSNMA status must be known, from this subframe or the one before, and allow using the MACK
+        val headers = headersIn(sfStart).ifEmpty { headersIn(sfStart - SUBFRAME_SECONDS) }
+        if (headers.isEmpty() || headers.any { it.nmas == OsnmaNmaStatus.DONT_USE || it.nmas == OsnmaNmaStatus.RESERVED }) return
+        val (nt, lt, lk) = mackLayout() ?: return
+        val keyFrom = nt * (lt + 16)
+        val sources = subframes.values.filter { it.start == sfStart }
+        val w = OsnmaBitWriter()
+        for (i in keyPages()) {
+            val from = maxOf(keyFrom - i * MACK_PAGE_BITS, 0)
+            val until = minOf(keyFrom + lk - i * MACK_PAGE_BITS, MACK_PAGE_BITS)
+            // Only the key bits are compared: the rest of the first and last page is different on each satellite
+            val piece = sources.mapNotNull { it.mackWord(i) }.map { (it shr (MACK_PAGE_BITS - until)) and ((1L shl (until - from)) - 1) }
+                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return
+            w.write(piece, until - from)
+        }
+        val key = w.toByteArray()
+        if (key.contentEquals(lastUnusableKey)) return
+        if (tryVerifyDisclosedKey(sfStart, key, nowMillis, assembled = true)) processPendingTagsAround(sfStart, nowMillis)
+        else lastUnusableKey = key
+    }
+
+    /**
+     * The time rule of [isSubframeTimeAcceptable] for one page. It is never looser: a page of the subframe is received
+     * before the subframe ends.
+     */
+    private fun isPageTimeAcceptable(pageStart: Long, nowMillis: Long): Boolean = isSubframeTimeAcceptable(pageStart + 2, nowMillis)
 
     private fun isSubframeTimeAcceptable(subframeEndGst: Long, nowMillis: Long): Boolean {
         val clockGst = GstTime.fromUtcMillis(nowMillis + (clockOffsetSeconds * 1000).toLong()).totalSeconds
@@ -627,18 +750,25 @@ class OsnmaLiveVerifier(
         verifyAndActivateDsmKroot(dsm, key, nowMillis)
     }
 
-    private fun parseMack(mack: ByteArray, lt: Int, lk: Int): Mack? {
-        // MACK = Tag0 (lt) | MACSEQ (12) | COP (4) | (nt-1) x [Tag (lt) | PRN_D (8) | ADKD (4) | COP (4)] | Key (lk) | pad
+    private data class MackLayout(val tagCount: Int, val tagBits: Int, val keyBits: Int)
+
+    /** From the verified KROOT, or from the broadcast one before that (consistency check only). */
+    private fun mackLayout(): MackLayout? {
+        val lt = if (hasVerifiedKroot) tagSizeBits else bcastTagSizeBits
+        val lk = if (hasVerifiedKroot) keySizeBits else bcastKeySizeBits
         val nt = (MACK_BITS - lk) / (lt + 16)
-        if (nt < 1 || nt * (lt + 16) + lk > MACK_BITS) return null
-        val tags = (1 until nt).map { i ->
+        return if (nt < 1 || nt * (lt + 16) + lk > MACK_BITS) null else MackLayout(nt, lt, lk)
+    }
+
+    /** [has] says whether the pages of the tag with that index arrived. */
+    private fun parseMack(mack: ByteArray, nt: Int, lt: Int, has: (Int) -> Boolean): Mack {
+        // MACK = Tag0 (lt) | MACSEQ (12) | COP (4) | (nt-1) x [Tag (lt) | PRN_D (8) | ADKD (4) | COP (4)] | Key (lk) | pad
+        val tags = (1 until nt).filter(has).map { i ->
             val off = i * (lt + 16)
             val info = OsnmaBits.read(mack, off + lt, 16).toInt()
             MackTag(i, OsnmaBits.read(mack, off, lt), (info shr 8) and 0xFF, (info shr 4) and 0x0F, info and 0x0F)
         }
-        val key = OsnmaBits.slice(mack, nt * (lt + 16), lk)
-        if (key.all { it.toInt() == 0 }) return null
-        return Mack(OsnmaBits.read(mack, 0, lt), OsnmaBits.read(mack, lt + 12, 4).toInt(), tags, key)
+        return Mack(if (has(0)) OsnmaBits.read(mack, 0, lt) else null, OsnmaBits.read(mack, lt + 12, 4).toInt(), tags)
     }
 
     // ---------- TESLA chain ----------
@@ -654,7 +784,8 @@ class OsnmaLiveVerifier(
         return cur
     }
 
-    private fun tryVerifyDisclosedKey(keyStart: Long, key: ByteArray, nowMillis: Long): Boolean {
+    /** [assembled]: put together from several satellites, so a mismatch is not evidence against the signal. */
+    private fun tryVerifyDisclosedKey(keyStart: Long, key: ByteArray, nowMillis: Long, assembled: Boolean = false): Boolean {
         if (!hasVerifiedKroot) return false
         val lastStart = lastVerifiedKeyStart
         val ok = if (lastStart != null && keyStart >= lastStart && (keyStart - lastStart) / SUBFRAME_SECONDS <= 240) {
@@ -665,6 +796,7 @@ class OsnmaLiveVerifier(
         }
 
         val keyHex = OsnmaHex.encode(key)
+        if (!ok && assembled) return false
         if (!ok) {
             rejectedTeslaKeys++
             record(
@@ -697,6 +829,8 @@ class OsnmaLiveVerifier(
             if (start < krootGst || start in verifiedKeys) continue
             keys.any { tryVerifyDisclosedKey(start, it, nowMillis) }
         }
+        lastUnusableKey = null
+        subframes.values.map { it.start }.distinct().filter { it >= krootGst }.sorted().forEach { tryAssembledKey(it, nowMillis) }
         pendingTags.keys.toList().forEach { processPendingTags(it, nowMillis) }
     }
 
@@ -719,7 +853,7 @@ class OsnmaLiveVerifier(
                         if (slow) entry.slowAuthenticationDone = true else entry.authenticationDone = true
                         verifyTags(entry, verifiedKey, tagSizeBits, true, slow, nowMillis)
                     }
-                } else if (broadcastKey != null && bcastMacFunction == 0 &&
+                } else if (broadcastKey != null && bcastMacFunction == 0 && !entry.incomplete &&
                     !(if (slow) entry.slowConsistencyDone else entry.consistencyDone)
                 ) {
                     if (slow) entry.slowConsistencyDone = true else entry.consistencyDone = true
@@ -735,7 +869,7 @@ class OsnmaLiveVerifier(
             return
         }
         // Tag0 authenticates the transmitting satellite's own ADKD=0 data (CTR = 1)
-        verifyOneTag(entry, key, lt, MackTag(0, entry.mack.tag0, entry.prnA, 0, entry.mack.cop0), authenticated, nowMillis)
+        entry.mack.tag0?.let { verifyOneTag(entry, key, lt, MackTag(0, it, entry.prnA, 0, entry.mack.cop0), authenticated, nowMillis) }
         // Reserved ADKD values are ignored
         entry.mack.tags.filter { it.adkd == 0 || it.adkd == 4 }
             .forEach { verifyOneTag(entry, key, lt, it, authenticated, nowMillis) }
@@ -745,7 +879,7 @@ class OsnmaLiveVerifier(
         entry: PendingTags, key: ByteArray, lt: Int, tag: MackTag, authenticated: Boolean, nowMillis: Long
     ) {
         val prnD = tag.prnD
-        if (prnD !in 1..36) return
+        if (prnD !in 1..36 || authenticated && tag.index in entry.authenticatedTags) return
 
         // m = [PRN_D (8)] || PRN_A (8) || GST_SF (32) || CTR (8) || NMAS (2) || NavData || zero padding
         val w = OsnmaBitWriter()
@@ -769,6 +903,7 @@ class OsnmaLiveVerifier(
             "subframe ${formatGst(entry.subframeStart)}"
 
         if (isDummy && match) {
+            if (authenticated) entry.authenticatedTags.add(tag.index)
             record(OsnmaLiveEventKind.TAG_DUMMY, "Dummy tag, as intended (navigation data NOT authenticated) · $label", nowMillis)
             return
         }
@@ -785,6 +920,7 @@ class OsnmaLiveVerifier(
         }
 
         if (match) {
+            entry.authenticatedTags.add(tag.index)
             verifiedTags++
             record(OsnmaLiveEventKind.TAG_AUTHENTICATED, "Tag AUTHENTICATED · $label", nowMillis)
             if (tag.adkd == 12) {
@@ -795,6 +931,9 @@ class OsnmaLiveVerifier(
                 satellites.getOrPut(prnD) { Tracker() }.lastAuthenticatedMillis = nowMillis
                 storeAuthenticatedEphemeris(prnD, entry.subframeStart, nowMillis)
             }
+        } else if (entry.incomplete) {
+            inconclusiveTags++
+            record(OsnmaLiveEventKind.TAG_INCONCLUSIVE, "Tag inconclusive (subframe with missing pages) · $label", nowMillis)
         } else if (fresh) {
             failedTags++
             record(OsnmaLiveEventKind.TAG_FAILED, "Tag FAILED (possible tampering) · $label", nowMillis)

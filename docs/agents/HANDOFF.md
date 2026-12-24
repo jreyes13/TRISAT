@@ -9,6 +9,13 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-24 · Claude Code · Android: OSNMA from subframes with missing pages
+- **Changed (Android only):** `OsnmaLiveVerifier.kt` puts the TESLA key together with pages of any satellite and checks each tag as soon as its own pages are there. The rules are in `docs/OSNMA_PROFILE.md`, "Incomplete subframes": a mismatch from an incomplete subframe is inconclusive, never an alarm. New check, also for complete subframes: a page without its own time in a slot where its word type is never sent is not used (a late page in the gap of a lost one gave a false alarm in a test).
+- **Verified:** the whole Android suite, with 5 new tests (every subframe incomplete, key page missing everywhere, tampered data, signal replayed late, misplaced pages), and the debug build. The official vectors give the same keys as before. The committed and the new verifier side by side on the 13 field logs above 60 kB: no tag lost, none twice, no failure and no rejected key. Tags on 2026-12-24: Pixel 6 177 to 389 and 0 to 5, S22 390 to 709 and 22 to 53. Four satellites authenticated: S22 at 16:36 after 176 s instead of 236; Pixel 6 at 13:58 after 728 s instead of 786; S22 at 13:58 the same.
+- **Not verified:** on a phone; the number of fixes (only the verifier was replayed, not the position).
+- **Tests changed:** the ZED-F9P capture gives 31 tags instead of 23 on Android. `PvtCasesTest` keeps the issue of data the cases were calculated with: the verifier now goes on to a newer one of E15.
+- **Follow-ups:** the iOS/Mac and Windows/Linux verifiers still need the 15 pages (certifier: entry above). No version change.
+
 ### 2026-12-24 · Claude Code · Field-test reports, and the logs of 2026-12-24 explained
 - **Changed:** new `tools/field_report.py` (standard library only) and its tests; one row each in `AGENTS.md` and `REPOSITORY_INVENTORY.md`. `python3 tools/field_report.py --lang es --name 2026-12-24_1358 S22=<log> "Pixel 6=<log>"` writes `report.html`, `summary.csv` and `notes.md` (never overwritten) in `field_logs/reports/<name>/`. No coordinates in them. It repeats the OSNMA results of the app; it does not verify them.
 - **Pixel 6 without a fix at 16:36 (the open question of the 2.7.4 entry):** missing pages, not an OSNMA fault. Its signal was 3.4 dB lower than on the S22 and only 2 subframes with OSNMA had their 15 pages; both TESLA keys were correct.

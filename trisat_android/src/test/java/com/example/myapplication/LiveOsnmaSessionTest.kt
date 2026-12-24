@@ -72,7 +72,7 @@ class LiveOsnmaSessionTest {
 
         assertTrue(loadRealKeys(s))
         replay(s)
-        assertEquals(23, s.state.value.summary.verifiedTags)
+        assertEquals(31, s.state.value.summary.verifiedTags)
         assertTrue(s.state.value.events.isNotEmpty())
 
         val copy = ByteArrayOutputStream()
@@ -80,7 +80,7 @@ class LiveOsnmaSessionTest {
         val text = copy.toString("UTF-8")
         assertTrue(text.startsWith("\uFEFF# TRISAT Android session log · started "))
         assertTrue(text.contains(Regex("""\n\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \[INAV] E13 GAL_E1 WT\d+ CRC OK [0-9A-F]{58}\n""")))
-        assertEquals(23, Regex("""\[OSNMA] TagAuthenticated: """).findAll(text).count())
+        assertEquals(31, Regex("""\[OSNMA] TagAuthenticated: """).findAll(text).count())
         assertEquals(1, Regex("""\[OSNMA] KrootVerified: """).findAll(text).count())
 
         // A change of receiver drops the signal, not the keys

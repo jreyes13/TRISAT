@@ -5,6 +5,8 @@ GNSS sources it can use, and how it reaches a **Galileo-only, OSNMA-authenticate
 described in [`USER_MANUAL.md`](USER_MANUAL.md) §3 and §5; this guide is the setup path.
 
 > **Status (verified on hardware):**
+> - **Next version (not published, not on a phone yet):** OSNMA keys and tags are also taken from subframes with missing pages.
+>   Replaying the field logs of 2026-12-24, about twice as many tags verify and none fails.
 > - **v2.7.4 (2026-12-24, on the website; installed on an S22 and a Pixel 6):** the OSNMA state (*AUTH FIX*, *CAUTION*, *FAILED*, *NOT AUTHENTICATED*) is back in
 >   the centre of the speedometer.
 > - **v2.7.3 (2026-12-24):** *Home* shows each value once. The altitude has its own tile,
