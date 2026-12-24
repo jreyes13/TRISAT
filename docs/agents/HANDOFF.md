@@ -9,6 +9,11 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-24 · Claude Code · Android 2.7.5 on the S22, and the certifier deployed
+- **Changed:** `versionCode 15` / `versionName 2.7.5` for the OSNMA change below. Installed over 2.7.4 on the S22 (test app `com.example.myapplication`; its logs are kept). The app from Google Play on that phone is still 2.6.2.
+- **Deployed:** the certifier's `osnma_verifier.py`, and nothing else. Backup with the database: `backup_2026-12-24_before_incomplete_subframes/`. The service is active, the file on the server is the committed one, and the 10 certificates and 10 PDFs are still there.
+- **Not verified:** 2.7.5 with satellites (it starts; the screen was off); the Pixel 6 was not connected; no certificate was issued with the new certifier on the server. Not on the website or Google Play.
+
 ### 2026-12-24 · Claude Code · iOS, Mac, Windows and Linux: OSNMA from subframes with missing pages
 - **Changed:** `OsnmaLiveVerifier.swift` (iPhone, iPad, Mac) and `OsnmaLiveVerifier.cs` (Windows, Linux) follow the rules of `docs/OSNMA_PROFILE.md`, as Android and the certifier already do.
 - **Verified:** 115 .NET tests (official vectors included), 40 Swift tests (2 skipped), 7 Mac tests, the official vectors in Swift (0 failed), the iOS simulator and Mac builds. The three captures give 31, 51 and 97 tags in the .NET, Swift and certifier tests. New tests in both as on Android.
@@ -21,7 +26,7 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 - **Tests changed:** the two S22 captures give 51 tags instead of 47, and 97 (17 ADKD 12) instead of 70 (11).
 - **Seen, older than this change:** two iPad logs of 2026-12-09 give 10 and 13 failed tags with both verifiers. In the one looked at, the app logged E5b pages as E1, so a new ephemeris word arrives before the E1-B subframe that starts using it.
 - **Not verified:** on the server. Not deployed. Deploy with the next Android version or before; certificates already issued keep their registered PDF.
-- **Follow-ups:** iOS/Mac and Windows/Linux still need the 15 pages.
+- **Follow-ups:** iOS/Mac and Windows/Linux: entry above.
 
 ### 2026-12-24 · Claude Code · Android: OSNMA from subframes with missing pages
 - **Changed (Android only):** `OsnmaLiveVerifier.kt` puts the TESLA key together with pages of any satellite and checks each tag as soon as its own pages are there. The rules are in `docs/OSNMA_PROFILE.md`, "Incomplete subframes": a mismatch from an incomplete subframe is inconclusive, never an alarm. New check, also for complete subframes: a page without its own time in a slot where its word type is never sent is not used (a late page in the gap of a lost one gave a false alarm in a test).

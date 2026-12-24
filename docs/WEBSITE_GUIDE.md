@@ -4,7 +4,7 @@ This guide is for whoever maintains the public website: the maintainer, Claude C
 (Gemini). It is not the local SDR dashboard on port 8085; that one is in
 [`WEB_SERVER_GUIDE.md`](WEB_SERVER_GUIDE.md).
 
-> **State on 2026-12-24:** the live site and the certifier match `trisat_web/` with the texts that no longer name EUSPA (AGENTS.md rule 8), with APK 2.7.4. Backups: `index.html.bak-20261224` and `-20261224b`, `release-info.json.bak-20261224b`, `-20261224c` and `-20261224d`, `manifest.json.bak-20261224` and the certifier's `backup_2026-12-24_before_official_key_texts/`.
+> **State on 2026-12-24:** the live site and the certifier match `trisat_web/` with the texts that no longer name EUSPA (AGENTS.md rule 8), with APK 2.7.4. Backups: `index.html.bak-20261224` and `-20261224b`, `release-info.json.bak-20261224b`, `-20261224c` and `-20261224d`, `manifest.json.bak-20261224` and the certifier's `backup_2026-12-24_before_official_key_texts/`. The certifier also has the OSNMA rules for subframes with missing pages (backup, database included: `backup_2026-12-24_before_incomplete_subframes/`).
 > The page was last deployed by Claude Code on 2026-12-22, the APK on 2026-12-24; the open items are in §7.
 
 ## 1. What the site is

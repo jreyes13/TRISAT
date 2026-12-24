@@ -14,8 +14,8 @@ android {
         applicationId = "net.jreyes13.trisat"
         minSdk = 24
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.7.4"
+        versionCode = 15
+        versionName = "2.7.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
