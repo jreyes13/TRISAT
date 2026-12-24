@@ -7,7 +7,7 @@ import CryptoKit
 //   1. Places each E1-B page in GST from the in-band time words (WT0/WT5/WT6) and its arrival time.
 //   2. Assembles 30 s subframes per satellite (15 pages: 120-bit HKROOT + 480-bit MACK) and keeps the latest
 //      CRC-valid navigation words (WT1..6, WT10).
-//   3. Reassembles DSM-KROOT and verifies its ECDSA P-256 signature and P_DK padding with the EUSPA public key
+//   3. Reassembles DSM-KROOT and verifies its ECDSA P-256 signature and P_DK padding with the public key
 //      loaded from the local XML files. That key is the only trust anchor.
 //   4. Verifies each disclosed TESLA key against the KROOT (or the last verified key).
 //   5. Verifies ADKD=0 and ADKD=4 tags of subframe S with the key disclosed in S+30, over the navigation data
@@ -189,7 +189,7 @@ final class OsnmaLiveVerifier {
     /// Device clock correction (seconds) from an independent source; 0 trusts the device clock.
     var networkClockOffsetSeconds: TimeInterval = 0
 
-    // Trust anchors (local EUSPA XML only)
+    // Trust anchors (local XML only)
     private(set) var merkleRootHex: String?
     private(set) var publicKeyId: Int?
     private(set) var publicKeyCompressedHex: String?
@@ -321,7 +321,7 @@ final class OsnmaLiveVerifier {
 
     // MARK: Trust anchors
 
-    /// Arms verification with the EUSPA public key (and Merkle root) read from the local XML files.
+    /// Arms verification with the public key (and Merkle root) read from the local XML files.
     func applyTrustAnchors(_ anchors: EuspaTrustAnchors, now: Date = Date()) {
         merkleRootHex = anchors.merkleRootHex
         publicKeyId = anchors.publicKeyId
@@ -880,7 +880,7 @@ final class OsnmaLiveVerifier {
 
     // MARK: DSM-KROOT
 
-    /// Verifies a complete DSM-KROOT (ECDSA P-256 signature and P_DK padding) against the local EUSPA public key.
+    /// Verifies a complete DSM-KROOT (ECDSA P-256 signature and P_DK padding) against the local public key.
     private func tryVerifyAndActivateDsmKroot(_ dsm: [UInt8], _ now: Date) -> Bool {
         guard dsm.count >= 104, let pkHex = publicKeyCompressedHex else { return false }
 

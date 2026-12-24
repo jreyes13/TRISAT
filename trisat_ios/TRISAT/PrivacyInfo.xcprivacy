@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- TRISAT does not track users. Network requests download public data (EUSPA keys, CelesTrak TLEs)
+	<!-- TRISAT does not track users. Network requests download public data (OSNMA keys, CelesTrak TLEs)
 	     and exchange Galileo navigation pages with an Assisted OSNMA server; no position or user data is sent. -->
 	<key>NSPrivacyTracking</key>
 	<false/>

@@ -151,7 +151,7 @@ struct MacMainView: View {
     private static let sites: [(name: String, latitude: Double, longitude: Double)] = [
         ("Fuentecén (Ribera del Duero, ES)", 41.6378, -3.8689),
         ("Madrid (ES)", 40.4168, -3.7038),
-        ("Prague, EUSPA (CZ)", 50.0755, 14.4378),
+        ("Prague (CZ)", 50.0755, 14.4378),
         ("Noordwijk, ESA ESTEC (NL)", 52.2179, 4.4211),
         ("Toulouse, CNES (FR)", 43.5608, 1.4810),
     ]

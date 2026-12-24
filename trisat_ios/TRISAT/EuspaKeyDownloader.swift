@@ -1,15 +1,15 @@
 import Foundation
 
-/// Downloads the EUSPA OSNMA Merkle Tree and Public Key XML files from the TRISAT website mirror.
+/// Downloads the OSNMA Merkle Tree and Public Key XML files from the TRISAT website mirror.
 ///
 /// The mirror is a convenience, never a trust anchor: the downloaded files are accepted only if the Public Key
 /// verifies as a leaf of the Merkle tree AND that tree's root equals the root compiled into this app
-/// (`pinnedMerkleRootHex`). When EUSPA publishes a new Merkle tree the root changes, the download is refused,
+/// (`pinnedMerkleRootHex`). When the GSC publishes a new Merkle tree the root changes, the download is refused,
 /// and the new files must be loaded by hand from the GSC website (or the app updated with the new root).
 enum EuspaKeyDownloader {
     static let mirrorBase = URL(string: "https://trisat.jreyes13.net/downloads/euspa/")!
 
-    /// Galileo OSNMA Merkle tree root published by EUSPA on 2025-12-10 (PKID 2 tree).
+    /// Galileo OSNMA Merkle tree root published by the GSC on 2025-12-10 (PKID 2 tree).
     static let pinnedMerkleRootHex = "832E15EDE55655EAC6E399A539477B7C034CCE24C3C93FFC904ACD9BF842F04E"
 
     struct Manifest: Decodable {

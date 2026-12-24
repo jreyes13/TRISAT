@@ -119,7 +119,7 @@ The same monitor works on a Mac or PC: run `rtl_tcp -a 0.0.0.0` there and enter 
 | No *Drivers* entry in Settings | TRISAT must ship `TRISAT/Settings.bundle` (it does since 2026-12-09); the toggle is in *Settings › Apps › TRISAT › Drivers*. |
 | USB card flips CONNECTED / NOT CONNECTED every few seconds | The driver process is crashing. Fetch crash logs with `xcrun devicectl device copy from --device <UDID> --domain-type systemCrashLogs --source / --destination <dir>` and look for `TRISATUbloxDriver-*.ips`. This was the 2026-12-09 `WriteBytes` SIGBUS: OUT buffers must be created `kIOMemoryDirectionInOut`. |
 | Connected, but no data | Read the `[USB] driver: …` log line. It shows whether the driver is reading or paused, bytes, read count/errors, last read/write IOReturn, line-state result, interface and endpoint addresses, and the last user-client selector. They come from the diagnostic fields of `TrisatUbloxRingHeader`. |
-| `OSNMA-STATUS … Load the EUSPA XML files` | No trust anchors on the device: use *Download from trisat.jreyes13.net*, or select the two XML files (Files › On My iPad › TRISAT › EUSPA). |
+| `OSNMA-STATUS … Load the key XML files` | No trust anchors on the device: use *Download from trisat.jreyes13.net*, or select the two XML files (Files › On My iPad › TRISAT). |
 | KROOT and tags verified, but `[AUTH-PVT] NO FIX … weak, below 35 dB-Hz` | Signal quality, not OSNMA. Improve the antenna view of the sky, or use the 30 dB-Hz mode. |
 | `TagFailed … from E18` | Seen on every E18 tag on 2026-12-09, while all other satellites verified. E18's OSNMA field does not verify (it is likely not in OSNMA service). TRISAT correctly rejects it. Open item: show this less alarmingly than "possible tampering". |
 

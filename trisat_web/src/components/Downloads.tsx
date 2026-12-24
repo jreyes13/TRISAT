@@ -87,7 +87,7 @@ export const Downloads: React.FC = () => {
           <p className="text-sm text-slate-300 leading-relaxed">
             TRISAT for Android and Windows. iPhone, iPad and Mac builds are compiled from source in Xcode (see{' '}
             <code>docs/IPAD_IPHONE_GUIDE.md</code>) and Linux with .NET (<code>trisat_linux/</code>). Every version
-            verifies OSNMA with the EUSPA trust files explained below.
+            verifies OSNMA with the trust files explained below.
           </p>
         </div>
       </div>
@@ -100,7 +100,7 @@ export const Downloads: React.FC = () => {
             <span>Android APK · v{android.version}</span>
           </h3>
           <p className="text-xs text-slate-300">
-            Android 9 to 15 (API 28+), debug sideload build{sizeText(android)}. With the EUSPA keys
+            Android 7.0 or later (API 24+), debug sideload build{sizeText(android)}. With the public keys
             loaded it verifies OSNMA on the device and computes a Galileo position from authenticated navigation data. Use a
             u-blox ZED-F9P over USB-C OTG; with the phone&apos;s own chip it depends on the model.
           </p>
@@ -129,7 +129,7 @@ export const Downloads: React.FC = () => {
           </h3>
           <p className="text-xs text-slate-300">
             Portable x64 build{windows ? sizeText(windows) : ''}. Self-contained: no .NET install needed. Connects to a u-blox
-            ZED-F9P over USB, verifies OSNMA live with the EUSPA keys and relays the stream to phones over Wi-Fi.
+            ZED-F9P over USB, verifies OSNMA live with the public keys and relays the stream to phones over Wi-Fi.
           </p>
           {windows ? (
             <>
@@ -152,21 +152,21 @@ export const Downloads: React.FC = () => {
               The build is not code-signed, so SmartScreen may warn: choose More info, then Run anyway.
             </Step>
             <Step n={3} title="Load the public key">
-              Download the two EUSPA XML files from the GSC portal (see below) and load them in the OSNMA panel; the app
+              Download the two key XML files from the GSC portal (see below) and load them in the OSNMA panel; the app
               checks the public key against the Merkle tree.
             </Step>
           </ol>
         </div>
       </div>
 
-      {/* EUSPA trust files */}
+      {/* OSNMA trust files */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4">
         <h3 className="text-sm font-bold uppercase tracking-wider text-amber-400 flex items-center gap-2">
           <KeyRound className="w-4 h-4" />
           <span>OSNMA public key files (PKID 2, applicable from 2025-12-10)</span>
         </h3>
         <p className="text-xs text-slate-300 leading-relaxed">
-          OSNMA needs two public files from EUSPA: the <code>OSNMA_PublicKey_*.xml</code> and the{' '}
+          OSNMA needs two public files from the GSC: the <code>OSNMA_PublicKey_*.xml</code> and the{' '}
           <code>OSNMA_MerkleTree_*.xml</code>. The originals are on the{' '}
           <a
             className="text-cyan-400 underline"
@@ -174,7 +174,7 @@ export const Downloads: React.FC = () => {
             target="_blank"
             rel="noopener noreferrer"
           >
-            official EUSPA / GSC Galileo OSNMA portal
+            official GSC Galileo OSNMA portal
           </a>
           . This page does not offer them as downloads; how each TRISAT version gets them:
         </p>

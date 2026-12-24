@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 11 and earlier. Recorded routes and points of interest hold real positions: never in a backup.
-     Session logs and EUSPA keys are in no_backup/, which Android never copies. -->
+     Session logs and keys are in no_backup/, which Android never copies. -->
 <full-backup-content>
     <exclude domain="file" path="routes/" />
     <exclude domain="file" path="poi.gpx" />

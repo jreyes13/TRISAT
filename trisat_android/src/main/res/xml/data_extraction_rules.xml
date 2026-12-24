@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 and later. Recorded routes and points of interest hold real positions: not in the cloud backup.
      A direct transfer to the user's new phone keeps them.
-     Session logs and EUSPA keys are in no_backup/, which Android never copies. -->
+     Session logs and keys are in no_backup/, which Android never copies. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="routes/" />

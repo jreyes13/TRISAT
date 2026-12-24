@@ -622,7 +622,7 @@ export const App: React.FC = () => {
         {/* Tab 6: Session log analyzer (client-side only) */}
         {activeTab === 'logs' && <LogAnalyzerPanel />}
 
-        {/* Tab 6: Downloads (Android APK, Windows build, EUSPA XML mirror) */}
+        {/* Tab 6: Downloads (Android APK, Windows build, key file mirror) */}
         {activeTab === 'downloads' && (
           <Downloads />
         )}

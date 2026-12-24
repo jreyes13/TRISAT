@@ -18,8 +18,8 @@ removal is the maintainer's decision, and the open questions are at the end.
 | `trisat_hw/zed_f9p/` | ZED-F9P USB-to-UDP bridge and factory reset | `python -m unittest discover -s trisat_hw/zed_f9p/tests` |
 | `trisat_hw/sxblue/*.py`, `run_bridge.sh` | Geneq SXblue USB-to-UDP bridge | No automated test |
 | `trisat_mac/` | Mac app: desktop features on top of the sources in `trisat_ios/TRISAT/` (`Shared` is a link to them) | Build and `swift test --package-path trisat_mac`, in CI |
-| `testdata/` | Shared captures and EUSPA files for the tests ([`testdata/README.md`](../testdata/README.md)) | `SHA256SUMS`, checked in CI |
-| `docs/` | Manuals and guides; `docs/EUSPA/` holds the public EUSPA specifications | Not tested |
+| `testdata/` | Shared captures and key files for the tests ([`testdata/README.md`](../testdata/README.md)) | `SHA256SUMS`, checked in CI |
+| `docs/` | Manuals and guides; `docs/EUSPA/` holds the public Galileo specifications | Not tested |
 
 ## 2. Legacy code (kept, not maintained)
 

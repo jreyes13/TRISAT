@@ -44,7 +44,7 @@ a u-blox receiver, and how to reach a **Galileo-only, OSNMA-authenticated positi
 | **`trisat_mac/TRISAT.xcodeproj`** | **Yes** | **TRISAT Mac**: live OSNMA, authenticated position, session log and direct USB from the shared sources, plus the desktop features of §8. |
 | `trisat_ios/TRISAT.xcodeproj`, destination **My Mac** | Also works | The iPhone and iPad app on the Mac: the same engine and screens without the desktop features. |
 
-They are two apps for macOS (different bundle identifiers) and share the session logs and the EUSPA keys. Open only one
+They are two apps for macOS (different bundle identifiers) and share the session logs and the public keys. Open only one
 at a time: a serial port and UDP `:9090` accept one program.
 
 ## 2. Requirements

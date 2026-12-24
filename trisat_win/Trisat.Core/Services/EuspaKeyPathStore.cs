@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Trisat.Core.Services;
 
 /// <summary>
-/// Remembers the local EUSPA OSNMA XML files (MerkleTree / PublicKey) the user last loaded
+/// Remembers the local OSNMA XML files (MerkleTree / PublicKey) the user last loaded
 /// successfully, so the trust anchors can be reloaded from the same local files at startup.
 /// Only file paths are stored; the key material itself is always re-read and re-verified
 /// from the XML files.

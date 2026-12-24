@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 
-// EUSPA Galileo OSNMA trust anchors (Merkle Tree XML and Public Key XML from the Galileo Service Centre).
+// Galileo OSNMA trust anchors (Merkle Tree XML and Public Key XML from the Galileo Service Centre).
 // Swift port of trisat_win/Trisat.Core/Parsers/EuspaOsnmaXmlLoader.cs. These local files are the only trust anchor:
 // a remote Assisted OSNMA server never is (AGENTS.md rule 3).
 
@@ -211,7 +211,7 @@ enum EuspaOsnmaXmlLoader {
 
 // MARK: - Persistence
 
-/// Keeps a copy of the last EUSPA XML files that loaded successfully (Application Support/TRISAT), so the anchors are
+/// Keeps a copy of the last XML files that loaded successfully (Application Support/TRISAT), so the anchors are
 /// restored at startup without picking the files again.
 enum EuspaKeyFileStore {
     private static var directory: URL? {

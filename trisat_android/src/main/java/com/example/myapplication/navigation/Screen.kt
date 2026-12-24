@@ -35,7 +35,7 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
 enum class SettingsSection(val title: String, val summary: String) {
     APPEARANCE("Appearance and units", "Theme, speed and altitude"),
     SOURCE("Position source", "Phone, USB or Wi-Fi receiver, orbital simulation"),
-    KEYS("Galileo OSNMA keys", "EUSPA public key and Merkle tree"),
+    KEYS("Galileo OSNMA keys", "Public key and Merkle tree"),
     RF("RF interference monitor", "RTL-SDR over rtl_tcp"),
     MEASUREMENTS("Measurements and Bluetooth", "Raw data and the BLE bridge"),
     TESTING("Detection and testing", "Sensitivity and simulated data"),

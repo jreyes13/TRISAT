@@ -164,7 +164,7 @@ private struct ReceiverCard: View {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
                 row("Receiver's position", position(now: now))
                 row("From authenticated data", authenticated(now: now))
-                row("OSNMA", "\(session.hasTrustAnchors ? (summary.hasVerifiedKroot ? "DSM-KROOT verified" : "DSM-KROOT \(summary.krootPercent) %") : "no EUSPA key loaded") · \(summary.verifiedTags) tags verified · \(summary.failedTags) failed")
+                row("OSNMA", "\(session.hasTrustAnchors ? (summary.hasVerifiedKroot ? "DSM-KROOT verified" : "DSM-KROOT \(summary.krootPercent) %") : "no public key loaded") · \(summary.verifiedTags) tags verified · \(summary.failedTags) failed")
                 row("Received", "\(session.nmeaLines) NMEA · \(session.pages) Galileo pages (\(session.crcOkPages) CRC OK) · \(session.rawxEpochs) pseudorange epochs · \(session.rejectedLines) bad checksums")
                 if !isReference {
                     row("To reference, receivers", text(offset))

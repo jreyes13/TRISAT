@@ -15,9 +15,9 @@ const DOC_GUIDES = [
     desc: 'Complete guide to TRISAT desktop & mobile apps, receiver setup, OSNMA status meanings, HAS PPP, and log formats.',
   },
   {
-    title: 'OSNMA Keys & EUSPA Guide',
+    title: 'OSNMA Keys Guide',
     file: 'OSNMA_KEYS_GUIDE.md',
-    desc: 'How local EUSPA Public Key and Merkle Tree XML files work, PKID rotation, and why remote servers are never trust anchors.',
+    desc: 'How local Public Key and Merkle Tree XML files work, PKID rotation, and why remote servers are never trust anchors.',
   },
   {
     title: 'Multiplatform USB Architecture',
@@ -32,7 +32,7 @@ const DOC_GUIDES = [
   {
     title: 'iPad & iPhone Guide',
     file: 'IPAD_IPHONE_GUIDE.md',
-    desc: 'Wi-Fi UDP relay from Windows/Python bridge, BLE limitations, and EUSPA key download verification on iOS.',
+    desc: 'Wi-Fi UDP relay from Windows/Python bridge, BLE limitations, and public key download verification on iOS.',
   },
   {
     title: 'Local SDR Web Server Guide',
@@ -65,7 +65,7 @@ export const DocumentationHub: React.FC<DocumentationHubProps> = ({ onOpenDownlo
             <span>1. OSNMA Cryptographic Chain</span>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
-            <strong>DSM-KROOT</strong> is verified with <strong>ECDSA P-256</strong> against the local EUSPA
+            <strong>DSM-KROOT</strong> is verified with <strong>ECDSA P-256</strong> against the local
             Public Key XML (itself checked against the pinned Merkle Root). Each subsequent{' '}
             <strong>TESLA key</strong> is verified by SHA-256 hash chaining back to KROOT before any
             navigation tag is accepted: ADKD 0 / 4 with the next key, and the delayed ADKD 12 tags with the key
@@ -93,7 +93,7 @@ export const DocumentationHub: React.FC<DocumentationHubProps> = ({ onOpenDownlo
             <span>3. Honest Provenance &amp; Android</span>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
-            Windows, Linux, macOS, iPadOS/iOS and <strong>Android</strong> verify OSNMA locally with the EUSPA
+            Windows, Linux, macOS, iPadOS/iOS and <strong>Android</strong> verify OSNMA locally with the
             keys. Without them, Android only compares 40 bits with Assisted OSNMA (<code>BITWISE_VERIFIED</code>).
             OSNMA protects the navigation data, not the pseudoranges: the position is computed from authenticated
             data, it is not an authenticated measurement.

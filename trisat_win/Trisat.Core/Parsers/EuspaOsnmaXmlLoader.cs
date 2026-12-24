@@ -6,7 +6,7 @@ using Trisat.Core.Models;
 namespace Trisat.Core.Parsers;
 
 /// <summary>
-/// Parses official public EUSPA Galileo Service Centre (GSC) OSNMA XML files
+/// Parses official public Galileo Service Centre (GSC) OSNMA XML files
 /// (Merkle Tree XML and Public Key XML per Galileo OSNMA IDD ICD).
 /// Zero third-party dependencies — uses built-in System.Xml.Linq & System.Security.Cryptography.
 /// </summary>
@@ -20,7 +20,7 @@ public static class EuspaOsnmaXmlLoader
         int RootLevel = 0,
         LoadedPublicKey? EmbeddedPublicKey = null);
 
-    /// <param name="MerkleLeafIndex">Leaf index i of the key in the Merkle tree (EUSPA &lt;PublicKey&gt;&lt;i&gt;), if given.</param>
+    /// <param name="MerkleLeafIndex">Leaf index i of the key in the Merkle tree (&lt;PublicKey&gt;&lt;i&gt;), if given.</param>
     public sealed record LoadedPublicKey(
         int PublicKeyId,
         string PublicKeyType,
@@ -108,7 +108,7 @@ public static class EuspaOsnmaXmlLoader
             .FirstOrDefault(e => e.Name.LocalName.Equals("HashFunction", StringComparison.OrdinalIgnoreCase))
             ?.Value?.Trim();
 
-        // The EUSPA Merkle Tree file also embeds the public key it authenticates
+        // The Merkle Tree file also embeds the public key it authenticates
         LoadedPublicKey? embedded = null;
         var embeddedPk = elements.FirstOrDefault(e =>
             e.Name.LocalName.Equals("PublicKey", StringComparison.OrdinalIgnoreCase) &&

@@ -62,7 +62,7 @@ How to arm it, in **Settings > OSNMA Trust Anchors (public key)**:
   `downloads/euspa/manifest.json` and the two XML files from the website mirror and accepts
   them only if the public key verifies as a leaf of the Merkle tree **and** the tree root
   equals the root compiled into the app (`EuspaKeyDownloader.pinnedMerkleRootHex`, the
-  2025-12-10 PKID 2 tree). The mirror is never a trust anchor. When EUSPA publishes a new
+  2025-12-10 PKID 2 tree). The mirror is never a trust anchor. When the GSC publishes a new
   tree the download is refused until the pinned root is updated in the app.
 - **Select key files (XML)**: pick both the Merkle Tree and the Public Key files at once
   (from the Galileo Service Centre or the Downloads page of the website; copy them to the
@@ -142,7 +142,7 @@ SparkFun GPS-RTK-SMA ZED-F9P over **hardware SPI at 2 MHz** (`D_SEL` closed):
    dual-frequency SVs to stay under 1460 B without UDP fragmentation).
 
 This network has **no internet**. Live OSNMA cryptography and the authenticated Galileo position
-run completely offline using the local EUSPA XML files. iOS usually keeps mobile data for internet
+run completely offline using the local key XML files. iOS usually keeps mobile data for internet
 traffic while joined to a Wi-Fi network without internet, so on an iPhone with mobile data the
 optional bitwise cross-check can still reach the Assisted OSNMA server. On a Wi-Fi-only iPad it
 cannot.
@@ -170,7 +170,7 @@ and the authenticated position work over this path too.
 ### Do I need internet?
 
 - **Receiving and showing data:** no.
-- **Real OSNMA cryptography** (Windows and iOS): no. The trust anchors are the local EUSPA
+- **Real OSNMA cryptography** (Windows and iOS): no. The trust anchors are the local
   XML files (Public Key and Merkle tree). The device clock must be within 30 s of GST for
   the TESLA keys to be accepted; a phone whose clock was synchronised by the network
   recently is fine.
@@ -192,7 +192,7 @@ A-series iPads cannot load DriverKit drivers; use Wi-Fi. Full guide: [USB_DRIVER
 
 ## 5. Field checklist for an iPhone/iPad test
 
-1. Load the EUSPA XML files once in **Settings > OSNMA Trust Anchors** (they stay on the
+1. Load the key XML files once in **Settings > OSNMA Trust Anchors** (they stay on the
    device). The bitwise check is optional and needs internet.
 2. Flash the current ESP32 firmware (Option A) or tick the Windows relay (Option B).
 3. Join the right Wi-Fi network, open TRISAT, select **UDP** mode.

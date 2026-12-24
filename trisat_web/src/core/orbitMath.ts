@@ -5,7 +5,7 @@ import { Satellite, ConstellationType, HourlyForecast, MissionConfig } from '../
 export const LOCATION_PRESETS = [
   { name: 'Fuentecén (Ribera del Duero / Burgos, ES)', lat: 41.6378, lon: -3.8689, alt: 837 },
   { name: 'Madrid (IGN / Geodetic Hub, ES)', lat: 40.4168, lon: -3.7038, alt: 667 },
-  { name: 'Prague (EUSPA Headquarters, CZ)', lat: 50.0755, lon: 14.4378, alt: 280 },
+  { name: 'Prague (CZ)', lat: 50.0755, lon: 14.4378, alt: 280 },
   { name: 'Noordwijk (ESA ESTEC, NL)', lat: 52.2181, lon: 4.4194, alt: 5 },
   { name: 'Toulouse (Space Center / CNES, FR)', lat: 43.6047, lon: 1.4442, alt: 145 },
   { name: 'Washington D.C. (USNO, USA)', lat: 38.9072, lon: -77.0369, alt: 72 }

@@ -1,6 +1,6 @@
-# Galileo OSNMA — Cryptographic Keys & EUSPA Public Material Guide
+# Galileo OSNMA — Cryptographic Public Key Material Guide
 
-This guide explains **Galileo OSNMA** (*Open Service Navigation Message Authentication*) key files, why they are required for cryptographic verification, and how to download the official public key material from **EUSPA** (*European Union Agency for the Space Programme*) / **European GNSS Service Centre (GSC)**.
+This guide explains **Galileo OSNMA** (*Open Service Navigation Message Authentication*) key files, why they are required for cryptographic verification, and how to download the official public key material from the **European GNSS Service Centre (GSC)**.
 
 > All information in this document is based strictly on **publicly available** Galileo OSNMA documentation (OSNMA SIS ICD and Receiver Guidelines).
 
@@ -11,7 +11,7 @@ This guide explains **Galileo OSNMA** (*Open Service Navigation Message Authenti
 Galileo OSNMA authenticates E1-B I/NAV navigation data against spoofing using a hybrid **ECDSA + TESLA** scheme:
 
 - **Without external Root-of-Trust key material:** A spoofer could fabricate a TESLA key chain and sign a fake `DSM-KROOT` using their own private key. A receiver cannot distinguish a forged key from Galileo without an out-of-band trusted root.
-- **With official EUSPA key material:** The receiver anchors every 40-bit `MACK` tag back to the official European GNSS cryptographic root.
+- **With official key material:** The receiver anchors every 40-bit `MACK` tag back to the official European GNSS cryptographic root.
 
 ---
 
@@ -39,7 +39,7 @@ Galileo OSNMA authenticates E1-B I/NAV navigation data against spoofing using a 
 
 ---
 
-## 4. How to Download Official Keys from EUSPA / GSC
+## 4. How to Download Official Keys from the GSC
 
 1. Visit the official **European GNSS Service Centre (GSC)** portal:  
    https://www.gsc-europa.eu/galileo/services/galileo-open-service-navigation-message-authentication-osnma

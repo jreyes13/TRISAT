@@ -551,7 +551,7 @@ def parse_trajectory_log(
     if inav_simulated > 0:
         raise ValueError("Log contains INAV-SIMULATED data and cannot be certified.")
     if not verifier.has_verified_kroot:
-        raise ValueError("No DSM-KROOT could be cryptographically verified from [INAV] pages with the local EUSPA Public Key.")
+        raise ValueError("No DSM-KROOT could be cryptographically verified from [INAV] pages with the local Public Key.")
 
     # Server recomputes every fix class independently using its own OSNMA verification
     auth_fixes: list[dict[str, Any]] = []

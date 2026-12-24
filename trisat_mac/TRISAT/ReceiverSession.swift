@@ -108,7 +108,7 @@ final class ReceiverSession: ObservableObject, Identifiable {
         let authenticated = verifier.currentAuthenticatedEphemerides()
         guard !authenticated.isEmpty else {
             statusText = hasTrustAnchors ? "Pseudoranges received; no authenticated ephemeris yet."
-                                         : "No EUSPA public key loaded: nothing can be authenticated."
+                                         : "No public key loaded: nothing can be authenticated."
             return
         }
         let result = solver.solve(epoch: epoch, authenticated: authenticated, receiverReference: reference)

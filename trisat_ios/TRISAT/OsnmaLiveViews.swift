@@ -1,10 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// Views for live OSNMA authentication on the device: EUSPA trust anchors (Settings), the OSNMA-authenticated
+// Views for live OSNMA authentication on the device: OSNMA trust anchors (Settings), the OSNMA-authenticated
 // Galileo position (Dashboard) and the verification event log (Threat Analysis).
 
-/// Settings card: loads the EUSPA Merkle Tree / Public Key XML files that arm live OSNMA authentication.
+/// Settings card: loads the Merkle Tree / Public Key XML files that arm live OSNMA authentication.
 struct OsnmaTrustAnchorsCard: View {
     @ObservedObject var viewModel: GnssViewModel
     @State private var showImporter = false

@@ -16,7 +16,7 @@ namespace Trisat.Core.Engines;
 ///   2. Assembles 30-second OSNMA subframes (15 x 2s pages -> 120-bit HKROOT + 480-bit MACK) per satellite and keeps
 ///      the latest CRC-valid navigation words (WT1..6, WT10) per satellite.
 ///   3. Reassembles DSM-KROOT (DSM_ID 0..11) and verifies its ECDSA P-256 signature and P_DK padding against the
-///      locally trusted EUSPA Public Key.
+///      locally trusted Public Key.
 ///   4. Parses the full MACK (Tag0, MACSEQ, COP, Tag&amp;Info list, TESLA key) and verifies each disclosed TESLA key
 ///      against the KROOT (or the last verified key).
 ///   5. Verifies ADKD=0 (ephemeris/clock, self- and cross-authentication) and ADKD=4 (timing) tags of subframe S with
@@ -154,7 +154,7 @@ public sealed class OsnmaLiveVerifier
     }
 
     /// <summary>
-    /// Loads official EUSPA Merkle Tree / Public Key XML files to arm live ECDSA P-256 verification.
+    /// Loads official Merkle Tree / Public Key XML files to arm live ECDSA P-256 verification.
     /// </summary>
     public OsnmaAssistMaterial LoadEuspaXmlKeys(string? merkleTreeXmlPath, string? publicKeyXmlPath)
     {
@@ -169,7 +169,7 @@ public sealed class OsnmaLiveVerifier
     }
 
     /// <summary>
-    /// Applies bootstrap material, either from a local trusted source (EUSPA XML, isAssistedSource=false)
+    /// Applies bootstrap material, either from a local trusted source (XML, isAssistedSource=false)
     /// or from a remote TRISAT-Assist server (isAssistedSource=true).
     ///
     /// Trust model: a remote Assist server is NOT a trust anchor (it is reached over plain HTTP and is

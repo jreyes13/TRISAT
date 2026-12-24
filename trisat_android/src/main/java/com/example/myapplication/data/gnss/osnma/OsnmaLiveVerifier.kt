@@ -13,7 +13,7 @@ import kotlin.math.floor
 //   1. Places each E1-B page in GST from the in-band time words (WT0/WT5/WT6) and its arrival time.
 //   2. Assembles 30 s subframes per satellite (15 pages: 120-bit HKROOT + 480-bit MACK) and keeps the latest
 //      CRC-valid navigation words (WT1..6, WT10).
-//   3. Reassembles DSM-KROOT and verifies its ECDSA P-256 signature and P_DK padding with the EUSPA public key
+//   3. Reassembles DSM-KROOT and verifies its ECDSA P-256 signature and P_DK padding with the public key
 //      loaded from the local XML files. That key is the only trust anchor.
 //   4. Verifies each disclosed TESLA key against the KROOT (or the last verified key).
 //   5. Verifies ADKD=0 and ADKD=4 tags of subframe S with the key disclosed in S+30, over the navigation data
@@ -168,7 +168,7 @@ class OsnmaLiveVerifier(
         private fun u8(data: ByteArray, index: Int): Int = data[index].toInt() and 0xFF
     }
 
-    // Trust anchor (local EUSPA XML only)
+    // Trust anchor (local XML only)
     private var publicKeyId: Int? = null
     private var publicKey: ByteArray? = null
 
@@ -288,7 +288,7 @@ class OsnmaLiveVerifier(
 
     // ---------- Trust anchors, events and results ----------
 
-    /** Arms verification with the EUSPA public key read from the local XML files. */
+    /** Arms verification with the public key read from the local XML files. */
     fun applyTrustAnchors(anchors: EuspaTrustAnchors, nowMillis: Long = System.currentTimeMillis()) {
         publicKeyId = anchors.publicKeyId
         publicKey = OsnmaHex.decode(anchors.publicKeyCompressedHex)
@@ -811,7 +811,7 @@ class OsnmaLiveVerifier(
 
     // ---------- DSM-KROOT ----------
 
-    /** Verifies a complete DSM-KROOT (ECDSA P-256 signature and P_DK padding) against the local EUSPA public key. */
+    /** Verifies a complete DSM-KROOT (ECDSA P-256 signature and P_DK padding) against the local public key. */
     private fun verifyAndActivateDsmKroot(dsm: ByteArray, key: ByteArray, nowMillis: Long) {
         // Byte 0: NB_DK|PKID · 1: CIDKR|res|HF|MF · 2: KS|TS · 3: MACLT · 4-5: res|WN_K · 6: TOWH_K
         // 7..12: alpha · 13..: KROOT · then DS (64 bytes, r||s) · then P_DK

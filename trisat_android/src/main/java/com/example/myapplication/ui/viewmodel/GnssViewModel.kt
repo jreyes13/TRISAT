@@ -171,7 +171,7 @@ class GnssViewModel(application: Application) : AndroidViewModel(application) {
         gnssManager.ensureHardwareCallbacks()
     }
 
-    /** Downloads the EUSPA files from the TRISAT mirror; they are refused unless they match the built-in root. */
+    /** Downloads the key files from the TRISAT mirror; they are refused unless they match the built-in root. */
     fun downloadEuspaKeys() {
         if (_isDownloadingKeys.value) return
         _isDownloadingKeys.value = true

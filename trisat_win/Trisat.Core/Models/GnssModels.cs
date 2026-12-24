@@ -134,7 +134,7 @@ public sealed record ReferenceSitePreset(
     [
         new("Fuentecén (Ribera del Duero, ES)", 41.6378, -3.8689, 837.0),
         new("Madrid (ES)", 40.4168, -3.7038, 667.0),
-        new("Prague — EUSPA HQ (CZ)", 50.0755, 14.4378, 235.0),
+        new("Prague (CZ)", 50.0755, 14.4378, 235.0),
         new("Noordwijk — ESA ESTEC (NL)", 52.2179, 4.4211, 5.0),
         new("Toulouse — CNES (FR)", 43.5608, 1.4810, 150.0)
     ];

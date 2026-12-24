@@ -98,7 +98,7 @@ class GnssViewModel: ObservableObject {
     @Published var bitwiseMismatchCount: Int = 0
     @Published var lastBitwiseReason: String? = nil
 
-    // Live OSNMA verification on this device (trust anchor: local EUSPA XML files only)
+    // Live OSNMA verification on this device (trust anchor: local key XML files only)
     private(set) var osnmaVerifier = OsnmaLiveVerifier()
     private let pvtSolver = GalileoPvtSolver()
 
@@ -286,9 +286,9 @@ class GnssViewModel: ObservableObject {
         sessionLog.write("SYS", line)
     }
 
-    // MARK: - Live OSNMA (local EUSPA keys) and OSNMA-authenticated position
+    // MARK: - Live OSNMA (local public keys) and OSNMA-authenticated position
 
-    /// Loads the EUSPA Merkle Tree / Public Key XML files. The public key must be a leaf of the Merkle tree when both
+    /// Loads the Merkle Tree / Public Key XML files. The public key must be a leaf of the Merkle tree when both
     /// are given. On success the files are kept on the device and reloaded at the next start.
     @discardableResult
     func loadEuspaKeys(merkleTreeXml: Data?, publicKeyXml: Data?, persist: Bool = true) -> Bool {
@@ -297,7 +297,7 @@ class GnssViewModel: ObservableObject {
             osnmaVerifier.applyTrustAnchors(anchors)
             euspaAnchors = anchors
             euspaKeyStatusText = "Loaded: \(anchors.summary)"
-            logSystem("[EUSPA] Trust anchors loaded: \(anchors.summary)")
+            logSystem("[KEYS] Trust anchors loaded: \(anchors.summary)")
             if persist {
                 EuspaKeyFileStore.save(merkleTreeXml: merkleTreeXml, publicKeyXml: publicKeyXml)
             }
@@ -305,12 +305,12 @@ class GnssViewModel: ObservableObject {
             return true
         } catch {
             euspaKeyStatusText = "Rejected: \(error.localizedDescription)"
-            logSystem("[EUSPA] Trust anchors rejected: \(error.localizedDescription)")
+            logSystem("[KEYS] Trust anchors rejected: \(error.localizedDescription)")
             return false
         }
     }
 
-    /// Forgets the EUSPA keys and the live OSNMA session (verified KROOT, keys, tags, authenticated ephemerides).
+    /// Forgets the public keys and the live OSNMA session (verified KROOT, keys, tags, authenticated ephemerides).
     func clearEuspaKeys() {
         EuspaKeyFileStore.clear()
         osnmaVerifier = OsnmaLiveVerifier()
@@ -1255,7 +1255,7 @@ class GnssViewModel: ObservableObject {
 // MARK: - Session log replay
 
 extension GnssViewModel {
-    /// Starts a replay: a fresh OSNMA session with the loaded EUSPA keys, the log's clock, and the UDP mode.
+    /// Starts a replay: a fresh OSNMA session with the loaded OSNMA keys, the log's clock, and the UDP mode.
     /// Live inputs are ignored and nothing is written to the session log until `endReplay()`.
     func beginReplay(fileName: String, at start: Date) {
         logSystem("[REPLAY] Replaying \(fileName) from \(start); replayed data is not written to this log")
@@ -1334,7 +1334,7 @@ extension GnssViewModel {
         handleRawxEpoch(epoch, rawHex: hex)
     }
 
-    /// Forgets everything received so far (OSNMA keys and tags, fixes, satellites, messages); keeps the EUSPA keys.
+    /// Forgets everything received so far (OSNMA keys and tags, fixes, satellites, messages); keeps the public keys.
     private func resetSessionState(at now: Date) {
         osnmaVerifier = OsnmaLiveVerifier()
         if let anchors = euspaAnchors {

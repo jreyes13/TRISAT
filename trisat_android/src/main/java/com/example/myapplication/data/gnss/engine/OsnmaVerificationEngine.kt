@@ -14,7 +14,7 @@ class OsnmaVerificationEngine {
     /**
      * Evaluates Galileo OSNMA status from live received I/NAV pages, the on-device verifier ([liveStatus])
      * and optional Assisted OSNMA results. Preserves strict provenance: VERIFIED only comes from the
-     * on-device cryptographic verification with the local EUSPA key. Without it, live pages remain
+     * on-device cryptographic verification with the local public key. Without it, live pages remain
      * UNAUTHENTICATED unless a recent bitwise match against the Assisted OSNMA reference vouches for them.
      * A tag failure or a disagreement with the reference outranks everything else.
      *

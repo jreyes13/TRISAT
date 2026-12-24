@@ -76,7 +76,7 @@ function verdictOf(a: LogAnalysis): Verdict {
     return {
       tone: 'ok',
       title: 'AUTHENTICATED (OSNMA)',
-      text: `DSM-KROOT verified with the local EUSPA key and ${tagsOk.toLocaleString('en-US')} tags authenticated, none failed.`,
+      text: `DSM-KROOT verified with the local public key and ${tagsOk.toLocaleString('en-US')} tags authenticated, none failed.`,
     };
   if (a.inav.total > 0)
     return {
@@ -84,7 +84,7 @@ function verdictOf(a: LogAnalysis): Verdict {
       title: 'NOT AUTHENTICATED',
       text:
         krootOk === 0
-          ? 'Galileo I/NAV pages were received but no DSM-KROOT was verified (missing EUSPA keys, too short a session, or an incomplete DSM).'
+          ? 'Galileo I/NAV pages were received but no DSM-KROOT was verified (missing OSNMA keys, too short a session, or an incomplete DSM).'
           : 'The KROOT was verified but no tag was authenticated yet.',
     };
   return { tone: 'none', title: 'NO GALILEO I/NAV', text: 'The log contains no Galileo I/NAV pages, so OSNMA could not run.' };

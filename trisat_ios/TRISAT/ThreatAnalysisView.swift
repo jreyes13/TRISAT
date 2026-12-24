@@ -70,7 +70,7 @@ struct ThreatAnalysisView: View {
                             .padding(.horizontal, isWideLayout ? 16 : 16)
                     }
 
-                    // MARK: - Live OSNMA verification on the device (local EUSPA keys)
+                    // MARK: - Live OSNMA verification on the device (local public keys)
                     OsnmaLiveEventsCard(viewModel: viewModel)
                         .padding(.horizontal, 16)
 
@@ -556,7 +556,7 @@ struct ThreatAnalysisView: View {
             if telemetryBridge.isSdrEngineRunning && viewModel.simulatedThreatMode == .osnmaFailure {
                 return ("SIMULATED AUTH FAILURE", .orange, "The selected scenario injects an OSNMA failure.")
             }
-            // Live cryptographic verification on this device (DSM-KROOT signed by the local EUSPA key)
+            // Live cryptographic verification on this device (DSM-KROOT signed by the local public key)
             let live = viewModel.osnmaLiveSummary
             if !telemetryBridge.isSdrEngineRunning {
                 if live.status == .tamperDetected {

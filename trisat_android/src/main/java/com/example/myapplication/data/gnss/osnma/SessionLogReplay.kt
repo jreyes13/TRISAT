@@ -104,7 +104,7 @@ data class ParsedSessionLog(
  * Reads the session logs of every TRISAT platform (`UTC timestamp [CATEGORY] message`). Replayed: `[INAV]` Galileo E1
  * pages (Android 29-byte, 240-bit and u-blox SFRBX 32-byte layouts), `[RAWX]` epochs (the phone's `PHONE WN ...` text
  * or a u-blox RAWX frame in hex) and `[RX]` NMEA. Results (`[OSNMA]`, `[AUTH-PVT]`...) are not read: the replay
- * computes them again with the local EUSPA keys.
+ * computes them again with the local public keys.
  */
 object SessionLogParser {
     private val phoneMeasurement =

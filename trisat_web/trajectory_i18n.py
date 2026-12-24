@@ -60,7 +60,7 @@ TRAJECTORY_I18N: dict[str, dict[str, str]] = {
         "row_pos": "Position:",
         "row_osnma": "OSNMA:",
         "evidence": "Evidence SHA-256:",
-        "legal": "Position computed only from Galileo satellites whose navigation data was authenticated by OSNMA. Pseudoranges and C/N0 are not cryptographically protected. The server re-verified OSNMA from the [INAV] pages with the local EUSPA Public Key and Merkle root (DSM-KROOT, TESLA, ADKD 0/4/12).",
+        "legal": "Position computed only from Galileo satellites whose navigation data was authenticated by OSNMA. Pseudoranges and C/N0 are not cryptographically protected. The server re-verified OSNMA from the [INAV] pages with the local Public Key and Merkle root (DSM-KROOT, TESLA, ADKD 0/4/12).",
     },
     "es": {
         "title": "Certificado de Trayectoria Autenticada",
@@ -119,7 +119,7 @@ TRAJECTORY_I18N: dict[str, dict[str, str]] = {
         "row_pos": "Posición:",
         "row_osnma": "OSNMA:",
         "evidence": "SHA-256 evidencia:",
-        "legal": "Posición calculada solo con satélites Galileo cuyos datos de navegación fueron autenticados por OSNMA. Las pseudodistancias y el C/N0 no tienen protección criptográfica. El servidor volvió a verificar OSNMA desde las páginas [INAV] con la clave pública y la raíz Merkle locales de EUSPA (DSM-KROOT, TESLA, ADKD 0/4/12).",
+        "legal": "Posición calculada solo con satélites Galileo cuyos datos de navegación fueron autenticados por OSNMA. Las pseudodistancias y el C/N0 no tienen protección criptográfica. El servidor volvió a verificar OSNMA desde las páginas [INAV] con la clave pública y la raíz Merkle locales (DSM-KROOT, TESLA, ADKD 0/4/12).",
     },
     "fr": {
         "title": "Certificat de Trajectoire Authentifiée",
@@ -178,7 +178,7 @@ TRAJECTORY_I18N: dict[str, dict[str, str]] = {
         "row_pos": "Position :",
         "row_osnma": "OSNMA :",
         "evidence": "SHA-256 preuve :",
-        "legal": "Position calculée uniquement avec des satellites Galileo dont les données de navigation ont été authentifiées par OSNMA. Les pseudodistances et le C/N0 ne sont pas protégés cryptographiquement. Le serveur a revérifié OSNMA à partir des pages [INAV] avec la clé publique et la racine Merkle locales de l'EUSPA (DSM-KROOT, TESLA, ADKD 0/4/12).",
+        "legal": "Position calculée uniquement avec des satellites Galileo dont les données de navigation ont été authentifiées par OSNMA. Les pseudodistances et le C/N0 ne sont pas protégés cryptographiquement. Le serveur a revérifié OSNMA à partir des pages [INAV] avec la clé publique et la racine Merkle locales (DSM-KROOT, TESLA, ADKD 0/4/12).",
     },
     "it": {
         "title": "Certificato di Traiettoria Autenticata",
@@ -237,7 +237,7 @@ TRAJECTORY_I18N: dict[str, dict[str, str]] = {
         "row_pos": "Posizione:",
         "row_osnma": "OSNMA:",
         "evidence": "SHA-256 evidenza:",
-        "legal": "Posizione calcolata solo con satelliti Galileo i cui dati di navigazione sono stati autenticati da OSNMA. Le pseudodistanze e il C/N0 non sono protetti crittograficamente. Il server ha verificato di nuovo OSNMA dalle pagine [INAV] con la chiave pubblica e la radice Merkle locali di EUSPA (DSM-KROOT, TESLA, ADKD 0/4/12).",
+        "legal": "Posizione calcolata solo con satelliti Galileo i cui dati di navigazione sono stati autenticati da OSNMA. Le pseudodistanze e il C/N0 non sono protetti crittograficamente. Il server ha verificato di nuovo OSNMA dalle pagine [INAV] con la chiave pubblica e la radice Merkle locali (DSM-KROOT, TESLA, ADKD 0/4/12).",
     },
     "cs": {
         "title": "Certifikát ověřené trajektorie",
@@ -296,6 +296,6 @@ TRAJECTORY_I18N: dict[str, dict[str, str]] = {
         "row_pos": "Poloha:",
         "row_osnma": "OSNMA:",
         "evidence": "SHA-256 důkazů:",
-        "legal": "Poloha vypočtená pouze z družic Galileo, jejichž navigační data ověřila OSNMA. Pseudovzdálenosti a C/N0 nejsou kryptograficky chráněny. Server znovu ověřil OSNMA ze stránek [INAV] místním veřejným klíčem a kořenem Merkle od EUSPA (DSM-KROOT, TESLA, ADKD 0/4/12).",
+        "legal": "Poloha vypočtená pouze z družic Galileo, jejichž navigační data ověřila OSNMA. Pseudovzdálenosti a C/N0 nejsou kryptograficky chráněny. Server znovu ověřil OSNMA ze stránek [INAV] místním veřejným klíčem a kořenem Merkle (DSM-KROOT, TESLA, ADKD 0/4/12).",
     },
 }

@@ -63,7 +63,7 @@ STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 # Audit F13/F14: every PDF variant (code, language, demo label) is registered once with the hash, date and
 # signature details of that exact file. Lookups give those registered values and check the stored copy against them.
-PDF_RENDERER_VERSION = "2026-12-23a"
+PDF_RENDERER_VERSION = "2026-12-24a"
 
 # Audit F16: the QR of a certificate carries its code and an access token after '#', which browsers never send to a
 # server by themselves. The page sends the token in this header to get the exact position and the PDF. The code alone

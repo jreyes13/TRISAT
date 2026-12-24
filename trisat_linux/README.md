@@ -1,6 +1,6 @@
 # TRISAT Linux Native Desktop Cockpit (`trisat_linux`)
 
-> **User guide:** install, receiver, EUSPA keys, authenticated position and troubleshooting are in [`docs/LINUX_GUIDE.md`](../docs/LINUX_GUIDE.md). This README covers the architecture.
+> **User guide:** install, receiver, OSNMA keys, authenticated position and troubleshooting are in [`docs/LINUX_GUIDE.md`](../docs/LINUX_GUIDE.md). This README covers the architecture.
 
 Native **Ubuntu / Linux** desktop application for **TRISAT** built with **.NET 8, Avalonia UI 11 (X11 / Wayland), Linux TTY Serial, BlueZ D-Bus, and `gpsd` / GeoClue2** — sharing the bit-exact GNSS/OSNMA/Assisted-OSNMA core (`Trisat.Core`) with `trisat_win` and providing full native access to Linux hardware and integrated launchers for **TRISAT-SDR** and **Septentrio SBF Replay**.
 
@@ -35,7 +35,7 @@ trisat_linux/
   * Mode 0 (`Linux Location + TLE`) connects automatically to local **`gpsd` (`127.0.0.1:2947`)** or falls back to Ubuntu's **GeoClue2** D-Bus location service.
   * Mode 1 (`External Hardware`) and Mode 2 (`TLE Orbit Simulation` ±12 h scrubbing).
 * **Bit-Exact Galileo I/NAV, Live OSNMA, Independent SNTP/GST Clock & Assisted OSNMA (`:8095`)**:
-  * Shares `Trisat.Core` (`CRC-24Q`, 40-bit OSNMA, EUSPA `MerkleTree.xml`/`PublicKey.xml` verifier, 6-stage **EUSPA Annex A** self-test, SNTP/HTTPS anti-time-spoofing clock, and zero-database Assisted OSNMA HTTP JSON Reference Server & Client).
+  * Shares `Trisat.Core` (`CRC-24Q`, 40-bit OSNMA, `MerkleTree.xml`/`PublicKey.xml` verifier, 6-stage **official Annex A** self-test, SNTP/HTTPS anti-time-spoofing clock, and zero-database Assisted OSNMA HTTP JSON Reference Server & Client).
 * **Integrated TRISAT-SDR & Septentrio SBF Replay Panel**:
   * Auto-detects `python3` (or repo `.venv/bin/python3`) to launch and monitor `trisat_sdr/main.py` (`:8085`) and `trisat_sdr.replay_sbf` (`:8090`).
 

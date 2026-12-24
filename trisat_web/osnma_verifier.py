@@ -1,7 +1,7 @@
 """Server-side Galileo OSNMA cryptographic verifier for TRISAT.
 
 Ports EuspaTrustAnchors.kt and OsnmaLiveVerifier.kt (OSNMA SIS ICD v1.1, Receiver Guidelines v1.3):
-  - Trust anchor: local EUSPA Merkle Tree XML + Public Key XML (never an external server).
+  - Trust anchor: local Merkle Tree XML + Public Key XML (never an external server).
   - Verifies DSM-KROOT ECDSA P-256 signature + P_DK padding.
   - Verifies TESLA key chain one-way steps.
   - Verifies ADKD=0, ADKD=4, and ADKD=12 (slow MAC, S + 330 s) tags, plus dummy tags (COP=0).
@@ -150,12 +150,12 @@ class EuspaTrustAnchors:
 
 
 def load_euspa_trust_anchors(euspa_dir: Path | None = None, pinned_root: str | None = PINNED_MERKLE_ROOT_HEX) -> EuspaTrustAnchors:
-    """Load and Merkle-verify local EUSPA XML trust anchors."""
+    """Load and Merkle-verify local XML trust anchors."""
     folder = euspa_dir or DEFAULT_EUSPA_DIR
     merkle_files = sorted(folder.glob("*MerkleTree*.xml"))
     pk_files = sorted(folder.glob("*PublicKey*.xml"))
     if not pk_files and not merkle_files:
-        raise FileNotFoundError(f"No EUSPA XML files found in {folder}")
+        raise FileNotFoundError(f"No key XML files found in {folder}")
 
     nodes: dict[tuple[int, int], str] = {}
     max_level = -1
@@ -176,7 +176,7 @@ def load_euspa_trust_anchors(euspa_dir: Path | None = None, pinned_root: str | N
                         root_hex = hx
 
     if pinned_root and root_hex and root_hex != pinned_root.upper():
-        raise ValueError(f"EUSPA Merkle root {root_hex} does not match pinned root {pinned_root}")
+        raise ValueError(f"Merkle root {root_hex} does not match pinned root {pinned_root}")
 
     pk_root = ET.fromstring((pk_files[-1] if pk_files else merkle_files[-1]).read_bytes())
     pk_el = next((el for el in pk_root.iter() if el.tag.endswith("PublicKey")), pk_root)
@@ -207,7 +207,7 @@ def load_euspa_trust_anchors(euspa_dir: Path | None = None, pinned_root: str | N
             cur = hashlib.sha256((cur + sib) if (idx & 1) == 0 else (sib + cur)).digest()
             idx >>= 1
         if cur.hex().upper() != root_hex:
-            raise ValueError("EUSPA Public Key failed Merkle tree inclusion proof")
+            raise ValueError("Public Key failed Merkle tree inclusion proof")
         merkle_verified = True
 
     return EuspaTrustAnchors(
@@ -586,7 +586,7 @@ class OsnmaLiveVerifier:
             if dsm != self._last_rejected_dsm:
                 self._last_rejected_dsm = dsm
                 self.kroot_rejected += 1
-                self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": f"DSM-KROOT PKID {pkid} does not match local EUSPA key PKID {self.anchors.public_key_id}"})
+                self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": f"DSM-KROOT PKID {pkid} does not match local public key PKID {self.anchors.public_key_id}"})
             return False
         ks_code = (dsm[2] >> 4) & 0x0F
         ts_code = dsm[2] & 0x0F
@@ -612,7 +612,7 @@ class OsnmaLiveVerifier:
             if dsm != self._last_rejected_dsm:
                 self._last_rejected_dsm = dsm
                 self.kroot_rejected += 1
-                self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": "DSM-KROOT ECDSA P-256 signature failed against local EUSPA key"})
+                self.alerts.append({"kind": "KrootRejected", "prn": None, "adkd": None, "utc_s": received_s, "message": "DSM-KROOT ECDSA P-256 signature failed against local public key"})
             return False
 
         self.latest_nma_header = hdr_ok

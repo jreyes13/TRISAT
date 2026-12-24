@@ -776,7 +776,7 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <!-- EUSPA Annex A Cryptographic Self-Test -->
+                            <!-- official Annex A Cryptographic Self-Test -->
                             <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
                                 <Grid>
                                     <Grid.RowDefinitions>

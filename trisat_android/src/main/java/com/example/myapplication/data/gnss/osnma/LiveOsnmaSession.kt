@@ -71,7 +71,7 @@ class LiveOsnmaSession(
 
     // ---------- Trust anchors ----------
 
-    /** Loads EUSPA XML files. On success they are kept on the device and restored at the next start. */
+    /** Loads XML files. On success they are kept on the device and restored at the next start. */
     fun loadKeys(merkleTreeXml: ByteArray?, publicKeyXml: ByteArray?): Boolean = synchronized(lock) {
         if (!applyKeys(merkleTreeXml, publicKeyXml, "Loaded")) return false
         try {
@@ -94,7 +94,7 @@ class LiveOsnmaSession(
         } catch (e: EuspaKeyException) {
             // Keys already in use stay in use
             _state.value = _state.value.copy(keyStatusText = "Rejected: ${e.message}")
-            log.write("SYS", "[EUSPA] Trust anchors rejected: ${e.message}")
+            log.write("SYS", "[KEYS] Trust anchors rejected: ${e.message}")
             return false
         }
         val previous = _state.value.anchors
@@ -108,12 +108,12 @@ class LiveOsnmaSession(
             if (verifier.restoreDsmKroot(it, clock())) {
                 savedDsmKroot = it
                 log.write("SYS", "[OSNMA] Saved DSM-KROOT verified again: warm start")
-                // The signed message itself, so a replay or the web certifier can verify it with the EUSPA key
-                log.write("OSNMA-DSM", "$DSM_KROOT_PREFIX${OsnmaHex.encode(it)} · saved by an earlier session, signature verified again with the local EUSPA key")
+                // The signed message itself, so a replay or the web certifier can verify it with the key
+                log.write("OSNMA-DSM", "$DSM_KROOT_PREFIX${OsnmaHex.encode(it)} · saved by an earlier session, signature verified again with the local public key")
             }
         }
         _state.value = _state.value.copy(anchors = anchors, keyStatusText = "$verb: ${anchors.summary}")
-        log.write("SYS", "[EUSPA] Trust anchors loaded: ${anchors.summary}")
+        log.write("SYS", "[KEYS] Trust anchors loaded: ${anchors.summary}")
         refresh()
         return true
     }
@@ -125,7 +125,7 @@ class LiveOsnmaSession(
         verifier = OsnmaLiveVerifier()
         clearSession()
         _state.value = _state.value.copy(anchors = null, keyStatusText = LiveOsnmaUiState.NO_KEYS)
-        log.write("SYS", "[EUSPA] Trust anchors removed")
+        log.write("SYS", "[KEYS] Trust anchors removed")
         refresh()
     }
 
@@ -291,12 +291,12 @@ class LiveOsnmaSession(
     }
 
     /**
-     * A separate session for replaying a recorded log, with the same EUSPA keys and C/N0 limit. It starts cold (no
+     * A separate session for replaying a recorded log, with the same keys and C/N0 limit. It starts cold (no
      * saved DSM-KROOT; a warm start written in the log is replayed through [restoreLoggedDsmKroot]), runs on [logClock], writes nothing to the session log and saves nothing for live use.
      */
     /**
      * Replay only: a signed DSM-KROOT written in the log by a warm start (`[OSNMA-DSM]`). Its ECDSA signature is
-     * verified with the local EUSPA key and its age checked on the log's clock, as for a saved one.
+     * verified with the local key and its age checked on the log's clock, as for a saved one.
      */
     fun restoreLoggedDsmKroot(dsm: ByteArray): Boolean = synchronized(lock) {
         if (persistent) return false

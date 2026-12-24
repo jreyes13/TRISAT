@@ -80,7 +80,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-// Live OSNMA on the device: EUSPA trust anchors and session log (Settings), the OSNMA-authenticated Galileo
+// Live OSNMA on the device: OSNMA trust anchors and session log (Settings), the OSNMA-authenticated Galileo
 // position (Dashboard) and the verification events (Threat Analysis). Same content as the iPad app.
 
 @Composable
@@ -116,7 +116,7 @@ internal fun Note(text: String, color: Color = MaterialTheme.colorScheme.onSurfa
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(vertical = 3.dp))
 }
 
-/** Settings: loads the EUSPA XML files that arm live OSNMA authentication. */
+/** Settings: loads the key XML files that arm live OSNMA authentication. */
 @Composable
 fun OsnmaTrustAnchorsCard(
     state: LiveOsnmaUiState,
@@ -490,7 +490,7 @@ fun ReplayStrip(state: ReplayUiState) {
 
 /**
  * Settings: plays a recorded session log back through a separate OSNMA session at 1x to 60x. OSNMA, the start lights
- * and the authenticated position are computed again with the local EUSPA keys; nothing is written to the session log.
+ * and the authenticated position are computed again with the local public keys; nothing is written to the session log.
  */
 @Composable
 fun SessionLogReplayCard(

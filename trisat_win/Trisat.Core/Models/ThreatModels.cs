@@ -14,7 +14,7 @@ public enum OsnmaReceptionStatus
 }
 
 /// <summary>
-/// Result of the standalone EUSPA Annex A cryptographic self-test vector (separate from live session status).
+/// Result of the standalone official Annex A cryptographic self-test vector (separate from live session status).
 /// </summary>
 public sealed record OsnmaSelfTestResult(
     bool Passed,

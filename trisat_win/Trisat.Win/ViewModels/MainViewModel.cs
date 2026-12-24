@@ -1283,7 +1283,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Reloads the EUSPA XML files saved after the last successful load, if they still exist.</summary>
+    /// <summary>Reloads the key XML files saved after the last successful load, if they still exist.</summary>
     private void RestoreEuspaXmlKeys()
     {
         var saved = _euspaKeyPathStore.Load();

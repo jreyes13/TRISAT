@@ -123,7 +123,7 @@ python admin.py link CODE
   `orphans/`. Nothing is deleted: look at them and delete them yourself.
 * Retention: certificates, their evidence and their PDFs are kept until the operator removes them; nothing expires on
   its own. The uploaded log itself is not stored, only its SHA-256 and the evidence taken from it.
-* `python euspa_material.py FOLDER --ca CA_FOLDER` checks EUSPA key files against EUSPA's own certificates
+* `python euspa_material.py FOLDER --ca CA_FOLDER` checks the key files against their publisher's certificates
   ([`docs/OSNMA_PROFILE.md`](../docs/OSNMA_PROFILE.md)). It changes nothing.
 
 ## 7. Tests

@@ -86,7 +86,7 @@ struct LogAnalysisView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Log Analysis")
                     .font(.tHeadline)
-                Text("Runs whole session logs through the OSNMA verification and the authenticated position, \(LogAnalyzer.parallel) at a time, with the EUSPA keys loaded in Settings and the times in the log. The logs stay on this Mac. A log is a plain file: this shows what it contains, not that nobody changed it.")
+                Text("Runs whole session logs through the OSNMA verification and the authenticated position, \(LogAnalyzer.parallel) at a time, with the public keys loaded in Settings and the times in the log. The logs stay on this Mac. A log is a plain file: this shows what it contains, not that nobody changed it.")
                     .font(.tCaption)
                     .foregroundColor(.secondary)
                 HStack {
@@ -151,7 +151,7 @@ struct LogAnalysisView: View {
     private func details(_ r: SessionReport) -> some View {
         Text("\(minutes(r.durationSeconds)) · \(r.nmeaLines) NMEA · \(r.galileoPages) Galileo pages (\(r.crcOkPages) CRC OK) · \(r.rawxEpochs) pseudorange epochs")
         if !r.hasTrustAnchors {
-            Text("No EUSPA key loaded in Settings: nothing could be authenticated.").foregroundColor(.orange)
+            Text("No public key loaded in Settings: nothing could be authenticated.").foregroundColor(.orange)
         } else {
             Text("DSM-KROOT \(r.krootVerified ? "verified after \(minutes(r.secondsToKroot ?? 0))" : "not verified") · \(r.verifiedTags) tags verified · \(r.failedTags) failed · \(r.slowMacTags) slow MAC")
                 .foregroundColor(r.failedTags > 0 ? .red : .primary)

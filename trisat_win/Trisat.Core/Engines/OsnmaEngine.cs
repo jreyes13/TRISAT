@@ -7,12 +7,12 @@ namespace Trisat.Core.Engines;
 /// <summary>
 /// Galileo OSNMA status & cryptographic Annex A self-test engine.
 /// Maintains strict provenance separation: live received I/NAV pages are reported as Unverified
-/// unless externally authenticated, while the EUSPA Annex A reference vector self-test runs real
+/// unless externally authenticated, while the official Annex A reference vector self-test runs real
 /// SHA-256, ECDSA P-256, TESLA chain, and HMAC-SHA-256 verification independently.
 /// </summary>
 public sealed class OsnmaEngine
 {
-    // Official EUSPA Galileo OSNMA Annex A Reference Constants (RX Guidelines v1.3, Sat E02, WN=1248)
+    // Official Galileo OSNMA Annex A Reference Constants (RX Guidelines v1.3, Sat E02, WN=1248)
     public const string AnnexAMerkleRoot = "A10C440F3AA62453526DB4AF76DF8D9410D35D8277397D7053C700D192702B0D";
     public const string AnnexANpkCompressed = "0303B2CE64BC207BDD8BC4DF859187FCB686320D63FFA091410FC158FBB77980EA";
     public const string AnnexALeafM1 = "120303B2CE64BC207BDD8BC4DF859187FCB686320D63FFA091410FC158FBB77980EA";
@@ -162,7 +162,7 @@ public sealed class OsnmaEngine
     }
 
     /// <summary>
-    /// Runs the full 6-stage EUSPA Galileo OSNMA Annex A cryptographic self-test vector.
+    /// Runs the full 6-stage Galileo OSNMA Annex A cryptographic self-test vector.
     /// </summary>
     public OsnmaSelfTestResult RunAnnexASelfTest()
     {

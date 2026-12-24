@@ -158,7 +158,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
     <a href="/" style="text-decoration:none; color:#22d3ee; background:rgba(6,182,212,0.2); border:1px solid #06b6d4; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:700;">Live Cockpit</a>
     <a href="/hardware" style="text-decoration:none; color:#f1f5f9; background:#1e293b; border:1px solid #334155; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:600;">Hardware &amp; Platforms</a>
-    <a href="/osnma-keys" style="text-decoration:none; color:#f1f5f9; background:#1e293b; border:1px solid #334155; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:600;">OSNMA Keys (EUSPA)</a>
+    <a href="/osnma-keys" style="text-decoration:none; color:#f1f5f9; background:#1e293b; border:1px solid #334155; padding:5px 10px; border-radius:8px; font-size:11.5px; font-weight:600;">OSNMA Keys</a>
     <span class="badge badge-amber">SIMULATED DATA</span>
     <span id="fixBadge" class="badge badge-cyan">INITIALIZING...</span>
     <span id="epochBadge" class="badge badge-cyan">EPOCH 0</span>

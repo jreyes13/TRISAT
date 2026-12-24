@@ -49,7 +49,7 @@ export const LandingHome: React.FC<LandingHomeProps> = ({ onSelectTab }) => {
 
         <p className="text-slate-400 leading-relaxed text-sm sm:text-base max-w-2xl mx-auto">
           Multiplatform GNSS laboratory for signal processing and PNT engineering: real-time raw
-          measurement analysis, cryptographic Galileo OSNMA verification against local EUSPA trust
+          measurement analysis, cryptographic Galileo OSNMA verification against local trust
           anchors, Galileo HAS PPP, and RF anti-spoofing diagnostics.
         </p>
       </section>
@@ -116,7 +116,7 @@ export const LandingHome: React.FC<LandingHomeProps> = ({ onSelectTab }) => {
           </h3>
           <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
             OSNMA cryptographic chain, Galileo PVT solver, supported receivers (ZED-F9P, mosaic-H,
-            SDR, iPad DriverKit), EUSPA trust model, and links to full GitHub manuals.
+            SDR, iPad DriverKit), trust model, and links to full GitHub manuals.
           </p>
         </button>
 
@@ -136,7 +136,7 @@ export const LandingHome: React.FC<LandingHomeProps> = ({ onSelectTab }) => {
             Downloads &amp; Releases
           </h3>
           <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-            Android APK, portable Windows build, and instructions for loading official EUSPA/GSC
+            Android APK, portable Windows build, and instructions for loading official GSC
             OSNMA Public Key &amp; Merkle Tree files.
           </p>
         </button>
@@ -224,7 +224,7 @@ export const LandingHome: React.FC<LandingHomeProps> = ({ onSelectTab }) => {
             </div>
             <h3 className="text-base font-bold text-white">OSNMA Trust Model</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Trust anchors (EUSPA Public Key &amp; Merkle Root) live locally. Remote Assisted OSNMA
+              Trust anchors (Public Key &amp; Merkle Root) live locally. Remote Assisted OSNMA
               servers are never trust anchors: every DSM-KROOT is cryptographically verified.
             </p>
           </div>

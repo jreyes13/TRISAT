@@ -20,7 +20,7 @@ today, which is listed below. The official test vectors were run on 2026-12-21 (
 | Item | Supported | Notes |
 | :--- | :--- | :--- |
 | Signal | Galileo E1-B I/NAV | E5b I/NAV pages are used for navigation only, not for OSNMA |
-| Trust anchor | Local EUSPA Public Key and Merkle Tree XML | Never a remote server (`AGENTS.md` rule 3) |
+| Trust anchor | Local Public Key and Merkle Tree XML | Never a remote server (`AGENTS.md` rule 3) |
 | DSM-KROOT signature | ECDSA P-256 with SHA-256, plus the P_DK padding check | P-521 is not implemented: the apps refuse such a key when it is loaded, the web certifier loads it but never authenticates with it |
 | Hash function (HF) | SHA-256 | The HF field is read but not enforced. SHA3-256 is not implemented, so a SHA3 chain fails key verification and is never authenticated |
 | MAC function (MF) | HMAC-SHA-256 (MF = 0) | Tags are only verified when MF = 0. CMAC-AES is not implemented |
@@ -48,14 +48,14 @@ today, which is listed below. The official test vectors were run on 2026-12-21 (
 ## Tests and their limits
 
 - Unit tests replay real captures (`testdata/osnma`, inventory in `testdata/README.md`: ZED-F9P SFRBX, Samsung S22 `TYPE_GAL_I`)
-  with the real EUSPA public key on Android, .NET, iOS/macOS and the web certifier. The Apple tests are a Swift package
+  with the real public key on Android, .NET, iOS/macOS and the web certifier. The Apple tests are a Swift package
   that compiles the app's own sources ([`trisat_ios/Tests/README.md`](../trisat_ios/Tests/README.md)).
 - `Trisat.Core.Tests` checks the Merkle tree against the ICD Annex A example.
 - No revocation, chain change or key change has been seen live: they are covered by the official vectors only.
 
 ## Official test vectors
 
-The vectors of the Receiver Guidelines v1.3, Annex B, belong to EUSPA/GSC and are not in the repository. Put them in
+The vectors of the Receiver Guidelines v1.3, Annex B, belong to the GSC and are not in the repository. Put them in
 `docs/EUSPA/test_vectors` (git-ignored); without them these tests are skipped, so CI does not run them. Their keys are
 test keys, loaded in the tests only: never use them as trust anchors.
 
@@ -84,9 +84,9 @@ implemented", and it is not a conformance claim: MACSEQ, for example, could be w
 
 ## Where the trust anchors come from (audit F20)
 
-The apps pin EUSPA's public key and Merkle root, and the XML files match each other. `trisat_web/euspa_material.py`
-checks one step further: that each XML file matches EUSPA's certificate or signature for it, that the certificate
-chains to the EUSPA root, and that it is not revoked. It only reads and reports. For the **test-phase** files of tree 1
+The apps pin the official public key and Merkle root, and the XML files match each other. `trisat_web/euspa_material.py`
+checks one step further: that each XML file matches the publisher's certificate or signature for it, that the certificate
+chains to the publisher's root, and that it is not revoked. It only reads and reports. For the **test-phase** files of tree 1
 the whole chain was proved. For the **production** key (PKID 2, 2025-12-10) it has not been: the `.crt`, `.crl` and
 `.p256` files that the GSC publishes with the XML are not in our copy, and neither is the `OSNMA ICA-001` certificate.
 The two authorities above it were downloaded from `pki.euspa.europa.eu` on 2026-12-22 and checked: the root

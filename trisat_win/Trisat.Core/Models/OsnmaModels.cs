@@ -131,7 +131,7 @@ public sealed record GstClockStatus(
     string Summary);
 
 /// <summary>
-/// Assisted or XML-loaded OSNMA public cryptographic bootstrap material (100% open EUSPA standard fields).
+/// Assisted or XML-loaded OSNMA public cryptographic bootstrap material (100% open standard fields).
 /// </summary>
 public sealed record OsnmaAssistMaterial(
     string? MerkleRootHex = null,

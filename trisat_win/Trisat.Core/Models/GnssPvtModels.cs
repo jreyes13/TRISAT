@@ -68,7 +68,7 @@ public sealed record GalileoEphemeris(
 
 /// <summary>
 /// Ephemeris whose words 1..5 were covered by a verified OSNMA ADKD=0 tag (authenticated with a TESLA key that chains
-/// to a DSM-KROOT signed by the local EUSPA public key).
+/// to a DSM-KROOT signed by the local public key).
 /// </summary>
 public sealed record AuthenticatedEphemeris(
     GalileoEphemeris Ephemeris,

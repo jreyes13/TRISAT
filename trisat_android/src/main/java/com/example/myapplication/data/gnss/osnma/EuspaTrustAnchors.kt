@@ -14,7 +14,7 @@ import java.net.URL
 import java.util.Locale
 import javax.xml.parsers.SAXParserFactory
 
-// EUSPA Galileo OSNMA trust anchors (Merkle Tree XML and Public Key XML from the Galileo Service Centre).
+// Galileo OSNMA trust anchors (Merkle Tree XML and Public Key XML from the Galileo Service Centre).
 // Port of trisat_ios/TRISAT/EuspaTrustAnchors.swift and EuspaKeyDownloader.swift. These local files are the only
 // trust anchor: a remote Assisted OSNMA server never is (AGENTS.md rule 3).
 
@@ -231,7 +231,7 @@ internal class XmlNode(val name: String) {
     }
 }
 
-/** Keeps the last EUSPA XML files that loaded successfully, so the anchors are restored at startup. */
+/** Keeps the last XML files that loaded successfully, so the anchors are restored at startup. */
 class EuspaKeyFileStore(private val directory: File) {
     private val merkleFile get() = File(directory, "euspa_merkle_tree.xml")
     private val publicKeyFile get() = File(directory, "euspa_public_key.xml")
@@ -280,10 +280,10 @@ class EuspaKeyFileStore(private val directory: File) {
 }
 
 /**
- * Downloads the EUSPA Merkle Tree and Public Key XML files from the TRISAT website mirror.
+ * Downloads the Merkle Tree and Public Key XML files from the TRISAT website mirror.
  *
  * The mirror is a convenience, never a trust anchor: the files are accepted only if the Public Key is a
- * verified leaf of the Merkle tree AND the tree's root equals the root compiled into this app. When EUSPA
+ * verified leaf of the Merkle tree AND the tree's root equals the root compiled into this app. When the GSC
  * renews the tree the download is refused and the new files must be loaded by hand from the GSC website.
  */
 object EuspaKeyDownloader {
@@ -292,7 +292,7 @@ object EuspaKeyDownloader {
     const val MAX_FILE_BYTES = 1 shl 20
     private val FILE_NAME = Regex("^[A-Za-z0-9_.-]+\\.xml$")
 
-    /** Galileo OSNMA Merkle tree root published by EUSPA on 2025-12-10 (PKID 2 tree). */
+    /** Galileo OSNMA Merkle tree root published by the GSC on 2025-12-10 (PKID 2 tree). */
     const val PINNED_MERKLE_ROOT_HEX = "832E15EDE55655EAC6E399A539477B7C034CCE24C3C93FFC904ACD9BF842F04E"
 
     class DownloadedFiles(val merkleTreeXml: ByteArray, val publicKeyXml: ByteArray)
@@ -335,7 +335,7 @@ object EuspaKeyDownloader {
         }
     }
 
-    /** Reads a stream, refusing anything larger than an EUSPA file can reasonably be. */
+    /** Reads a stream, refusing anything larger than a key file can reasonably be. */
     fun readLimited(input: java.io.InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(8192)

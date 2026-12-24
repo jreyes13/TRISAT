@@ -30,7 +30,7 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
           </h2>
           <p className="text-sm text-slate-300 leading-relaxed">
             Supported host operating systems, physical GNSS receivers (u-blox ZED-F9P, Septentrio mosaic-H), wireless
-            bridges, pending SDR hardware, and the public EUSPA Galileo OSNMA trust-anchor workflow.
+            bridges, pending SDR hardware, and the public Galileo OSNMA trust-anchor workflow.
           </p>
         </div>
       </div>
@@ -65,7 +65,7 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
             </div>
             <p className="text-slate-400">
               Native <code>trisat_win</code> desktop app + <code>f9p_bridge.py</code> over USB CDC-ACM (<code>COMx</code>)
-              for u-blox / Septentrio and live OSNMA verification against local EUSPA XML keys.
+              for u-blox / Septentrio and live OSNMA verification against local XML keys.
             </p>
           </div>
 
@@ -93,7 +93,7 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
             </div>
             <p className="text-slate-400">
               <code>trisat_android/</code> reads internal GNSS HAL (<code>TYPE_GAL_I</code>, AGC, RINEX) and external
-              u-blox receivers over USB-C OTG (<code>UsbManager</code>). With the EUSPA keys loaded it
+              u-blox receivers over USB-C OTG (<code>UsbManager</code>). With the public keys loaded it
               verifies OSNMA on the device (ECDSA, TESLA chain, ADKD 0/4/12 tags); otherwise the strongest status is{' '}
               <code>BITWISE_VERIFIED</code>.
             </p>
@@ -250,7 +250,7 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
         </div>
       </div>
 
-      {/* Section 4: Galileo OSNMA Keys & EUSPA Guide */}
+      {/* Section 4: Galileo OSNMA Keys Guide */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-sm font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
@@ -269,7 +269,7 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
         <p className="text-xs text-slate-300 leading-relaxed">
           Galileo OSNMA authenticates E1-B I/NAV navigation data using a hybrid <strong>ECDSA + TESLA</strong> scheme
           defined in the public OSNMA SIS ICD. A receiver cannot trust RF navigation bits alone without an out-of-band{' '}
-          <strong>Root of Trust</strong> from <strong>EUSPA</strong> (<em>European GNSS Service Centre — GSC</em>):
+          <strong>Root of Trust</strong> from the <strong>European GNSS Service Centre (GSC)</strong>:
         </p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -315,7 +315,7 @@ export const HardwareAndKeys: React.FC<HardwareAndKeysProps> = ({ onOpenDownload
               app; they are not offered as open web downloads).
             </li>
             <li>
-              In every TRISAT version (Android, iPhone, iPad, Mac, Windows, Linux), the local EUSPA XML files are the
+              In every TRISAT version (Android, iPhone, iPad, Mac, Windows, Linux), the local key XML files are the
               sole trust anchor. Offline replay with the SDR engine:
             </li>
           </ol>

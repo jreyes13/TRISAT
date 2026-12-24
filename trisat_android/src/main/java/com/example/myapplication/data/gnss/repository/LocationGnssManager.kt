@@ -87,7 +87,7 @@ class LocationGnssManager(private val context: Context) {
 
     private val preferences = context.getSharedPreferences("trisat_settings", Context.MODE_PRIVATE)
 
-    /** On-device OSNMA verification (trust anchor: local EUSPA XML files) and the authenticated position. */
+    /** On-device OSNMA verification (trust anchor: local key XML files) and the authenticated position. */
     val liveOsnma = LiveOsnmaSession.create(
         baseDirectory = context.noBackupFilesDir,
         minCnoDbHz = preferences.getInt(PREF_MIN_CNO, LiveOsnmaSession.DEFAULT_MIN_CNO)

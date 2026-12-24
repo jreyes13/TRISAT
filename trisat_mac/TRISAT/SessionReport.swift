@@ -111,7 +111,7 @@ struct SessionReport: Codable, Equatable {
 
     // MARK: Command line
 
-    /// `--session-report FILE [--min-cno 30]`: prints the report as JSON. It uses the EUSPA keys loaded in the app.
+    /// `--session-report FILE [--min-cno 30]`: prints the report as JSON. It uses the public keys loaded in the app.
     static func runCommandLine(_ arguments: [String]) -> Int32 {
         guard let i = arguments.firstIndex(of: argument), i + 1 < arguments.count else {
             FileHandle.standardError.write(Data("Usage: \(argument) FILE [--min-cno DBHZ]\n".utf8))

@@ -1,6 +1,6 @@
 # TRISAT Windows Native Desktop Cockpit (`trisat_win`)
 
-> **User guide:** install, receiver, EUSPA keys, authenticated position and troubleshooting are in [`docs/WINDOWS_GUIDE.md`](../docs/WINDOWS_GUIDE.md). This README covers the architecture.
+> **User guide:** install, receiver, OSNMA keys, authenticated position and troubleshooting are in [`docs/WINDOWS_GUIDE.md`](../docs/WINDOWS_GUIDE.md). This README covers the architecture.
 
 Native **Windows 10 / 11** desktop application for **TRISAT** built with **.NET 8, WPF, and Windows Runtime (WinRT)** — providing full native access to Windows hardware (`COM*` serial ports, WinRT Bluetooth Low Energy, Windows Location API, UDP/TCP telemetry sockets) and integrated launchers for **TRISAT-SDR** and **Septentrio SBF Replay**.
 
@@ -31,10 +31,10 @@ trisat_win/
 * **Bit-Exact Galileo I/NAV Parser & Independent GST Clock**:
   * Decodes u-blox ZED-F9P 228-bit `UBX-RXM-SFRBX` and full 240-bit nominal Galileo E1-B I/NAV pages per Galileo OS SIS ICD v2.1: validates `CRC-24Q` (`0x1864CFB`), extracts the 40-bit OSNMA field (`8b HKROOT` + `32b MACK`), `SAR`, `SSP`, and decodes `GST` (`WN`/`TOW`) from `WT 0`, `WT 5`, and `WT 6`.
   * Built-in `GstClockService` performs independent network time synchronization via SNTP (RFC 4330 UDP `:123`) with HTTPS `Date` header fallback, flagging **Time-Spoofing / Meaconing** when `|Δt(RX - Net)| > 5 s` and enforcing the 30-second OSNMA loose time-synchronization window before accepting TESLA keys.
-* **Live OSNMA Verifier & EUSPA Annex A Cryptographic Self-Test**:
-  * Loads official public EUSPA GSC XML files (`MerkleTree.xml` and `PublicKey.xml`) and reassembles 30-second OSNMA subframes (`120b HKROOT` + `480b MACK`) to verify `DSM-KROOT` (ECDSA P-256 + SHA-256 `P_DK` padding), TESLA key chains, and HMAC-SHA-256 tags in real time.
+* **Live OSNMA Verifier & official Annex A Cryptographic Self-Test**:
+  * Loads official public GSC XML files (`MerkleTree.xml` and `PublicKey.xml`) and reassembles 30-second OSNMA subframes (`120b HKROOT` + `480b MACK`) to verify `DSM-KROOT` (ECDSA P-256 + SHA-256 `P_DK` padding), TESLA key chains, and HMAC-SHA-256 tags in real time.
   * Preserves strict data provenance (`NO I/NAV DATA`, `UNVERIFIED`, `BITWISE VERIFIED (2s)`, `AUTHENTICATED (LIVE/ASSISTED)`, `OSNMA TAMPER / BITWISE MISMATCH`).
-  * Includes a standalone 6-stage **EUSPA Annex A** cryptographic self-test (SHA-256 `P_DP`/`P_DK`, ECDSA P-256 `DSM-KROOT`, TESLA `K14→K0` chain, `MACSEQ 0xB08`, `ADKD=4 Tag2`).
+  * Includes a standalone 6-stage **official Annex A** cryptographic self-test (SHA-256 `P_DP`/`P_DK`, ECDSA P-256 `DSM-KROOT`, TESLA `K14→K0` chain, `MACSEQ 0xB08`, `ADKD=4 Tag2`).
 * **Assisted OSNMA (Open-Source HTTP JSON Reference Server & Client)**:
   * Zero-database, in-memory 60-second sliding-window Reference Server (`http://127.0.0.1:8095` by default) allowing a Windows PC with a u-blox ZED-F9P to serve TRISAT clients on Windows, macOS, iOS, and Android:
     * `GET /api/osnma/status` — service health, active GST, NMA header, cached epochs
@@ -44,7 +44,7 @@ trisat_win/
     * `GET /api/osnma/satellites` — per-satellite OSNMA availability and authentication status
     * `POST /api/osnma/bitwise-check` — 2-second 40-bit OSNMA bitwise anti-spoofing cross-check
     * `POST /api/osnma/ingest` — reference page ingestion for external hardware bridges
-  * **Trust model:** the Assist server is not a trust anchor (plain HTTP, no authentication). Clients must first load the official EUSPA `PublicKey.xml` (and optionally `MerkleTree.xml`) locally. Remote bootstrap material is accepted only when its `DSM-KROOT` passes ECDSA P-256 and `P_DK` verification against that local key. Unsigned KROOT parameters, and Public Keys or Merkle Roots that differ from the local ones, are rejected.
+  * **Trust model:** the Assist server is not a trust anchor (plain HTTP, no authentication). Clients must first load the official `PublicKey.xml` (and optionally `MerkleTree.xml`) locally. Remote bootstrap material is accepted only when its `DSM-KROOT` passes ECDSA P-256 and `P_DK` verification against that local key. Unsigned KROOT parameters, and Public Keys or Merkle Roots that differ from the local ones, are rejected.
 * **Integrated TRISAT-SDR & Septentrio SBF Replay Panel**:
   * Launch and monitor `trisat_sdr/main.py` (Dual-HackRF E1/E6/E5 bands + `:8085` Web Cockpit) and `trisat_sdr.replay_sbf` (with optional `MerkleTree.xml`, `PublicKey.xml`, and `OSNMAlib` path) directly from the **SDR & SBF Tools** tab.
 

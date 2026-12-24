@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<!-- Keys Xcode cannot generate from INFOPLIST_KEY_ settings; merged with the generated Info.plist. -->
-	<!-- Shows TRISAT's Documents folder (Logs, EUSPA) in Files › On My iPad › TRISAT. -->
+	<!-- Shows TRISAT's Documents folder (Logs) in Files › On My iPad › TRISAT. -->
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<!-- Only standard encryption: HTTPS, and OSNMA signature and MAC checks (authentication, exempt). -->

@@ -126,7 +126,7 @@ HARDWARE_HTML = f"""<!DOCTYPE html>
   <nav class="nav-links">
     <a class="nav-link" href="/">Live Cockpit</a>
     <a class="nav-link active" href="/hardware">Hardware &amp; Platforms</a>
-    <a class="nav-link" href="/osnma-keys">OSNMA Keys (EUSPA)</a>
+    <a class="nav-link" href="/osnma-keys">OSNMA Keys</a>
   </nav>
 </header>
 
@@ -251,20 +251,20 @@ OSNMA_KEYS_HTML = f"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>TRISAT | Galileo OSNMA Keys &amp; EUSPA Guide</title>
+<title>TRISAT | Galileo OSNMA Keys Guide</title>
 <style>{SHARED_STYLES}</style>
 </head>
 <body>
 
 <header>
   <div class="title-block">
-    <h1>🔐 Galileo OSNMA — Cryptographic Keys &amp; EUSPA Material</h1>
-    <p>Public Reference Guide: ECDSA Public Key, Merkle Tree XML, TESLA Key Chain &amp; Official EUSPA / GSC Download Workflow</p>
+    <h1>🔐 Galileo OSNMA — Cryptographic Key Material</h1>
+    <p>Public Reference Guide: ECDSA Public Key, Merkle Tree XML, TESLA Key Chain &amp; Official GSC Download Workflow</p>
   </div>
   <nav class="nav-links">
     <a class="nav-link" href="/">Live Cockpit</a>
     <a class="nav-link" href="/hardware">Hardware &amp; Platforms</a>
-    <a class="nav-link active" href="/osnma-keys">OSNMA Keys (EUSPA)</a>
+    <a class="nav-link active" href="/osnma-keys">OSNMA Keys</a>
   </nav>
 </header>
 
@@ -275,7 +275,7 @@ OSNMA_KEYS_HTML = f"""<!DOCTYPE html>
     <p style="margin-top:8px;">A receiver cannot verify satellite authenticity from RF signals alone without an initial <strong>Root of Trust</strong> provisioned from outside the RF channel:</p>
     <ul>
       <li><strong>Without the Public Key / Merkle Tree:</strong> A spoofer could generate a fake TESLA key chain and sign a fake <code>DSM-KROOT</code> with their own private key, and the receiver would have no way to distinguish it from Galileo.</li>
-      <li><strong>With Official EUSPA Material:</strong> The receiver anchors every 40-bit <code>MACK</code> tag back to the official European Union Agency for the Space Programme (<strong>EUSPA</strong>) cryptographic root.</li>
+      <li><strong>With Official Key Material:</strong> The receiver anchors every 40-bit <code>MACK</code> tag back to the official Galileo OSNMA cryptographic root.</li>
     </ul>
   </div>
 
@@ -306,7 +306,7 @@ OSNMA_KEYS_HTML = f"""<!DOCTYPE html>
 </div>
 
 <div class="card">
-  <h2><span>4. How to Download Official Keys from EUSPA / GSC</span><span class="badge badge-amber">OFFICIAL PORTAL</span></h2>
+  <h2><span>4. How to Download Official Keys from the GSC</span><span class="badge badge-amber">OFFICIAL PORTAL</span></h2>
   <ol>
     <li>Open the official <strong>European GNSS Service Centre (GSC)</strong> portal: <a class="ext" href="https://www.gsc-europa.eu/galileo/services/galileo-open-service-navigation-message-authentication-osnma" target="_blank" rel="noopener">gsc-europa.eu &rarr; Galileo OSNMA</a>.</li>
     <li>Create or sign in with a free public <strong>GSC User Portal</strong> account (required to access the OSNMA Information &amp; Key Material repository).</li>
