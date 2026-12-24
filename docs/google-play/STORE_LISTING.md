@@ -37,8 +37,8 @@ Draft texts for the maintainer to paste into Play Console. Nothing here has been
 
 **Category:** Tools. **Images** in [`images/`](images/): icon, feature graphic and five phone screenshots (1080 × 1920) on the
 emulator: *Home* open, *Navigate*, *Signal*, *Security* and *Home* with the map. The two of *Home* are of v2.7.4, the
-others of v2.7.0, whose screens have not changed. No real position appears: the location is a test one in the centre of
-Madrid, the OSNMA result of *Home* is a replay and says so, and those of *Signal* and *Security* are marked *PREDICTED* and *SIMULATED*.
+others of v2.7.0, whose screens have not changed. No real position appears: the location of *Home* is a test one in
+Fuentecén (Burgos), its satellites are recorded ones, its OSNMA result is a replay and says so, and those of *Signal* and *Security* are marked *PREDICTED* and *SIMULATED*.
 
 ## Data safety form
 
