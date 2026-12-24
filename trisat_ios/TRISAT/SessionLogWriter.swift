@@ -114,8 +114,10 @@ final class SessionLogWriter {
         return isActive ? "Recording to \(name) · \(saved)" : "Closed · \(name) · \(saved)"
     }
 
+    /// Not through `queue`: a queued write can hold the last reference, and then this runs on that queue. Nothing else
+    /// can be using the file here, since every queued write keeps the writer alive.
     deinit {
-        close()
+        closeFile()
     }
 
     func write(_ category: String, _ message: String, at date: Date = Date()) {
@@ -125,19 +127,21 @@ final class SessionLogWriter {
     }
 
     func close() {
-        queue.sync {
-            guard let h = handle else { return }
-            let local = Self.localFormatter("yyyy-MM-dd HH:mm:ss").string(from: Date())
-            try? h.write(contentsOf: Data("# session closed \(local) local\n".utf8))
-            try? h.close()
-            handle = nil
-        }
+        queue.sync { closeFile() }
+    }
+
+    private func closeFile() {
+        guard let h = handle else { return }
+        let local = Self.localFormatter("yyyy-MM-dd HH:mm:ss").string(from: Date())
+        try? h.write(contentsOf: Data("# session closed \(local) local\n".utf8))
+        try? h.close()
+        handle = nil
     }
 
     private func append(_ text: String) {
         let data = Data(text.utf8)
-        queue.async { [weak self] in
-            guard let self, let h = self.handle else { return }
+        queue.async { [self] in // strong: with a weak reference the lines still queued at the end were lost
+            guard let h = self.handle else { return }
             do {
                 try h.write(contentsOf: data)
                 self.lastSavedAt = Date()
