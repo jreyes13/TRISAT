@@ -9,6 +9,14 @@ Shared log between Claude Code, Google Antigravity and the maintainer. Rules: se
 
 ## Handoff entries
 
+### 2026-12-24 · Claude Code · Field-test reports, and the logs of 2026-12-24 explained
+- **Changed:** new `tools/field_report.py` (standard library only) and its tests; one row each in `AGENTS.md` and `REPOSITORY_INVENTORY.md`. `python3 tools/field_report.py --lang es --name 2026-12-24_1358 S22=<log> "Pixel 6=<log>"` writes `report.html`, `summary.csv` and `notes.md` (never overwritten) in `field_logs/reports/<name>/`. No coordinates in them. It repeats the OSNMA results of the app; it does not verify them.
+- **Pixel 6 without a fix at 16:36 (the open question of the 2.7.4 entry):** missing pages, not an OSNMA fault. Its signal was 3.4 dB lower than on the S22 and only 2 subframes with OSNMA had their 15 pages; both TESLA keys were correct.
+- **Finding, code not changed:** `OsnmaLiveVerifier.ingest` uses the MACK of a satellite only when its 15 pages arrived. The TESLA key is in pages 11 to 15 and is the same on every satellite; each tag needs 2 or 3 pages. Offline replay with real HMAC and chain checks, KROOT taken as known, ADKD 0 and 4 tags verified now and with incomplete subframes: 136 to 296 and 0 to 5 (Pixel 6, 13:58 and 16:36), 284 to 502 and 21 to 50 (S22). No tag failed. The Pixel 6 at 16:36 would still have had no fix (2 satellites). The iOS/Mac and Windows/Linux verifiers have the same rule.
+- **Also seen, not changed:** the log header has no app version or phone model; recording stops when the app is not in front (86 min gap on the Pixel 6 at 11:39 local; the cause is not in the log, but the app has no foreground service); the S22 clock was 4.4 to 5.3 s behind satellite time and the Pixel 6 2 s ahead (OSNMA accepts 30 s).
+- **Verified:** 4 tests of the tool; the report of 13:58 looked at in the browser.
+- **Not verified:** the tool with iPad, Mac or u-blox logs.
+
 ### 2026-12-24 · Claude Code · Android 2.7.4: the OSNMA state is back in the speedometer
 - **Changed (Android only):** 2.7.3 had removed the OSNMA state from the centre of the speedometer as a repeated value; the maintainer wants it there. `Speedometer.kt` shows it under the speed. `versionCode 14` / `versionName 2.7.4`.
 - **Verified:** 130 Android tests (2 skipped); debug, release and bundle build. On the Pixel 9 emulator, at 360 dp: not authenticated, caution and authenticated (replay of the log of 2026-12-15); the optimized release build opens every tab without closing.
