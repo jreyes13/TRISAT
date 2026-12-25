@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import gc
 import importlib
 import io
 import json
@@ -90,6 +91,9 @@ class IssuanceRulesTest(unittest.TestCase):
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+        # SQLite connection cycles can keep the temporary database open on Windows.
+        if sys.platform == "win32":
+            gc.collect()
         self._tmp.cleanup()
 
     def _declared_request(self, session_id: str = "field_session_1"):
@@ -99,6 +103,49 @@ class IssuanceRulesTest(unittest.TestCase):
             pvt=s.PvtData(latitude=50.08, longitude=14.42, altitude_m=250.0, gst_wn=1400, gst_tow=1000),
             osnma=s.OsnmaData(authenticated_sv_count=6),
         )
+
+    def test_sdr_client_reaches_local_api_without_issuing_a_certificate(self) -> None:
+        import asyncio
+        import socket
+
+        from unittest.mock import patch
+
+        import uvicorn
+
+        with patch.object(sys, "path", [str(WEB_DIR.parent), *sys.path]):
+            from trisat_sdr.certify_client import CertifierError, submit_certification
+
+        snapshot = {
+            "source": "simulated",
+            "pvt": {"valid_fix": True, "latitude_deg": 0.0, "longitude_deg": 0.0},
+        }
+
+        async def exercise_api() -> None:
+            # Bind once on loopback. Keep the port reserved until Uvicorn takes over.
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+                api = uvicorn.Server(uvicorn.Config(self.server.app, log_level="error", ws="none"))
+                task = asyncio.create_task(api.serve(sockets=[sock]))
+                try:
+                    while not api.started:
+                        if task.done():
+                            await task
+                            self.fail("Local API stopped during startup")
+                        await asyncio.sleep(0.01)
+                    for key, expected in ((None, 403), ("operator-test-key", 401)):
+                        if key:
+                            os.environ["TRISAT_CERTIFY_API_KEY"] = key
+                        with self.assertRaises(CertifierError) as ctx:
+                            await asyncio.to_thread(submit_certification, snapshot, certifier_url=url, timeout_s=5)
+                        self.assertEqual(ctx.exception.status_code, expected)
+                finally:
+                    api.should_exit = True
+                    await task
+
+        with patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}):
+            asyncio.run(asyncio.wait_for(exercise_api(), timeout=20))
+        self.assertEqual(list(self.server.STORAGE_DIR.iterdir()), [])
 
     def test_single_position_is_disabled_without_operator_key(self) -> None:
         with self.assertRaises(HTTPException) as ctx:

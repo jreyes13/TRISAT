@@ -371,6 +371,12 @@ left as it is (maintainer's decision); use this table to find or revert the work
 
 **Not verified**: Android not rerun (only a comment changed); `Trisat.Win` not built on macOS; no unit test drives a fix above PDOP 20 on iOS/C#. The certifier change is not deployed. The app does not warn before upload that the certificate is stricter (the reason shows only on `/verify` and in the PDF).
 
+### 2026-12-21 · Codex · Independent module checks
+
+- **Changed** Added path-filtered F9P, web, Android, desktop and Apple workflows. Tested the SDR client's HTTP errors against the local API and released temporary SQLite files on Windows.
+- **Verified locally** F9P tests, web tests, Vite production build and Android debug assembly with unit tests. The private S22 log was absent.
+- **Runner checks** Windows and Linux solutions need .NET 8. Both Apple destinations use the shared TRISAT project on macOS. No device, signing or deployment checks.
+
 ### 2026-12-21 · Claude Code · Audit F06/F21 (SDR sources), F08/F09 (PDOP), F12 (first authenticated fix)
 
 **Changed**

@@ -1,0 +1,31 @@
+name: Apple builds
+
+on:
+  push: &changes
+    paths:
+      - '.github/workflows/apple-builds.yml'
+      - 'trisat_ios/**'
+  pull_request: *changes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        destination: ['generic/platform=iOS Simulator', 'platform=macOS,arch=arm64']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the shared Apple target without signing
+        env:
+          DESTINATION: ${{ matrix.destination }}
+        run: |
+          xcodebuild -project trisat_ios/TRISAT.xcodeproj -scheme TRISAT \
+            -destination "$DESTINATION" -configuration Debug CODE_SIGNING_ALLOWED=NO build
